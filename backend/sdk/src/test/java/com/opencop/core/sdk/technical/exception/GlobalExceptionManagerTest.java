@@ -6,18 +6,26 @@ package com.opencop.core.sdk.technical.exception;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.opencop.core.sdk.ports.exception.ErrorDetail;
 import com.opencop.core.sdk.ports.exception.GlobalErrorResponse;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.context.request.ServletWebRequest;
 import tools.jackson.databind.json.JsonMapper;
 
 class GlobalExceptionManagerTest {
@@ -95,25 +103,60 @@ class GlobalExceptionManagerTest {
 
   /** A connection failure carries no SQL state; it is still answered as an internal error. */
   @Test
-  void answersAFailureCausedByASqlErrorWithoutAStateAsAnInternalError() {
+  void answersAFailureCausedByASqlErrorWithoutAStateAsAnInternalError() throws Exception {
     var failure =
         new IllegalStateException("Unable to commit", new SQLException("I/O error", (String) null));
 
-    var response = manager.handleInternalServer(failure, null);
+    var response = manager.handleInternalServer(failure, null, new MockHttpServletResponse());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
   }
 
   @Test
-  void answersALifecycleTriggerRejectionAsAConflict() {
+  void answersALifecycleTriggerRejectionAsAConflict() throws Exception {
     var failure =
         new IllegalStateException("Unable to commit", new SQLException("rejected", "23U01"));
 
-    var response = manager.handleInternalServer(failure, null);
+    var response = manager.handleInternalServer(failure, null, new MockHttpServletResponse());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(response.getBody().code()).isEqualTo("LIFECYCLE_CONFLICT");
+  }
+
+  /**
+   * A response already started, such as a file part-way through its download, cannot take an error
+   * body: written into it, the error would read as part of the file. Rethrown, the failure reaches
+   * the server, which drops the connection instead; the warning names the request, whose path says
+   * what was being sent.
+   */
+  @Test
+  void rethrowsAFailureOnceTheResponseHasStartedNamingTheRequest() throws Exception {
+    var response = new MockHttpServletResponse();
+    response.flushBuffer();
+    var request =
+        new ServletWebRequest(new MockHttpServletRequest("GET", "/v1/connections/c1/content"));
+    var failure = new IOException("The content failed");
+    var logger = (Logger) LoggerFactory.getLogger(GlobalExceptionManager.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+
+    try {
+      assertThatThrownBy(() -> manager.handleInternalServer(failure, request, response))
+          .isSameAs(failure);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(response.getContentAsByteArray()).isEmpty();
+    assertThat(appender.list)
+        .singleElement()
+        .satisfies(
+            line ->
+                assertThat(line.getFormattedMessage())
+                    .contains("/v1/connections/c1/content")
+                    .contains("The content failed"));
   }
 
   /** A body the endpoint does not read is the client's mistake, not a server failure. */

@@ -307,6 +307,12 @@ export class Element<G extends Geometry = Geometry, S extends Style = Style> ext
      * Serialize to a GeoJSON {@link PartialOCFeature} for the wire format.
      * Geometry extras (e.g. radius) and style properties are nested under
      * `properties.opencop.element`.
+     *
+     * Emits only what the element holds. `version`, `kind`, `contacts`, `author` and `extensions`
+     * are never emitted: the WebSocket doesn't deliver them (the per-event REST detail has them),
+     * so a caller that needs them must overlay them. `attributes` is whatever the element was
+     * constructed with, and an element decoded from the WebSocket or a historical replay is
+     * constructed with none, so it emits `{}`.
      */
     toFeature(): PartialOCFeature {
         return {
@@ -352,7 +358,12 @@ export class Element<G extends Geometry = Geometry, S extends Style = Style> ext
      * @param stale Optional stale time. Defaults to `this.stale`.
      */
     clone(sameEvent: boolean = false, stale: number = this.stale): Element<G, S> {
-        return new Element({
+        return new Element(this.cloneProps(sameEvent, stale));
+    }
+
+    /** The construction properties of a {@link clone}: a subclass's copy builds from them too. */
+    protected cloneProps(sameEvent: boolean, stale: number): ElementProps<G, S> {
+        return {
             type: this.type,
             id: uuid.v4(),
             objectId: sameEvent ? this.objectId : uuid.v4(),
@@ -375,6 +386,6 @@ export class Element<G extends Geometry = Geometry, S extends Style = Style> ext
             hae: this.hae,
             modifiers: { ...this._modifiers },
             attributes: { ...this._attributes },
-        });
+        };
     }
 }

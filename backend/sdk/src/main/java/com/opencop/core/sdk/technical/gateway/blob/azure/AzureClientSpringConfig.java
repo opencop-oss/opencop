@@ -10,6 +10,7 @@ import com.azure.storage.common.StorageSharedKeyCredential;
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import com.opencop.core.sdk.technical.gateway.media.azure.AzureBlobMediaStore;
+import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -45,7 +46,11 @@ public class AzureClientSpringConfig {
   @Conditional(BeanCondition.class)
   public BlobClient azureClient(
       final AzureProperties azureProperties, final BlobServiceClient blobServiceClient) {
-    return new AzureBlobStorageClient(azureProperties.getContainerName(), blobServiceClient);
+    return new AzureBlobStorageClient(
+        azureProperties.getContainerName(),
+        blobServiceClient,
+        azureProperties.getEndpoint(),
+        azureProperties.getPublicEndpoint());
   }
 
   @Bean
@@ -53,12 +58,17 @@ public class AzureClientSpringConfig {
   public MediaStore mediaStore(
       final AzureProperties azureProperties, final BlobServiceClient blobServiceClient) {
     var media = azureProperties.getMedia();
-    return new AzureBlobMediaStore(
-        blobServiceClient,
-        media.getContainerName(),
-        media.getSasExpiryMinutes(),
-        azureProperties.getEndpoint(),
-        azureProperties.getPublicEndpoint());
+    var store =
+        new AzureBlobMediaStore(
+            blobServiceClient,
+            media.getContainerName(),
+            media.getSasExpiryMinutes(),
+            media.getPlaybackSasExpiryMinutes(),
+            azureProperties.getEndpoint(),
+            azureProperties.getPublicEndpoint(),
+            Clock.systemUTC());
+    store.allowBrowserUploadsFrom(media.getUploadCorsOrigins());
+    return store;
   }
 
   public static class BeanCondition implements Condition {

@@ -38,6 +38,13 @@ final class MtlsTcpSessions {
 
   private static final Logger log = LoggerFactory.getLogger(MtlsTcpSessions.class);
 
+  /**
+   * How long closing a session waits for a write in progress before abandoning the TLS goodbye and
+   * closing the socket under it. A TLS close sends its goodbye after the record being written, so
+   * without a bound it waits as long as an upstream that stopped reading leaves that write stuck.
+   */
+  private static final int CLOSE_WAIT_FOR_WRITE_SECONDS = 1;
+
   private final MtlsSslContextFactory sslContexts;
   private final ConnectProperties connectProperties;
 
@@ -118,6 +125,7 @@ final class MtlsTcpSessions {
         tcp.readTimeoutMs() != null ? tcp.readTimeoutMs() : socketConfig.getReadTimeoutMs();
     socket.setSoTimeout(readTimeoutMs);
     socket.setKeepAlive(socketConfig.isTcpKeepalive());
+    socket.setSoLinger(true, CLOSE_WAIT_FOR_WRITE_SECONDS);
 
     if (Boolean.TRUE.equals(tcp.tcpNoDelay())) {
       socket.setTcpNoDelay(true);

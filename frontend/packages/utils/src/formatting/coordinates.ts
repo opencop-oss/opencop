@@ -1,7 +1,14 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { forward, toPoint } from "mgrs";
+import * as mgrsModule from "mgrs";
+
+// mgrs is an ES module to a bundler but CommonJS to Node, whose named exports Node cannot see.
+// A plugin's tests run this package from node_modules in plain Node, so take the functions
+// from the namespace a bundler gives, else from the CommonJS module itself.
+const mgrs: typeof mgrsModule =
+    "toPoint" in mgrsModule ? mgrsModule : Reflect.get(mgrsModule, "default");
+const { forward, toPoint } = mgrs;
 
 export type CoordFormat = "DD" | "DMS" | "DDM" | "MGRS" | "UTM";
 

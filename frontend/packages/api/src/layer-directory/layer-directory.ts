@@ -19,7 +19,8 @@ export interface LayerDirectoryEntryBase {
     accessScope: AccessScope;
     createdAt?: string;
     updatedAt?: string | null;
-    // The admin Layers grid can expose this as Last Event once the trigger flow populates it.
+    // TODO: wire lastEventAt into a Last Event column on the admin Layers grid once the backend's
+    // trigger flow populates it.
     lastEventAt?: string | null;
 }
 

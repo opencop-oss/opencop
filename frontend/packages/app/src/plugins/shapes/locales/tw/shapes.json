@@ -1,0 +1,75 @@
+{
+    "contextMenu": {
+        "dropPoint": "在此放置點"
+    },
+    "coordinates": {
+        "angle": "角度",
+        "angleUnit": "角度單位",
+        "centralLocation": "中心位置",
+        "end": "終點",
+        "matchLengths": "對齊線段長度",
+        "position": "位置",
+        "radius": "半徑",
+        "segment1": "線段 1",
+        "segment1Bearing": "線段 1 方位角（° 從北）",
+        "segment2": "線段 2",
+        "segment2Bearing": "線段 2 方位角（° 從北）",
+        "segment2LinkedHint": "唯讀：長度連動時與線段 1 相同。",
+        "start": "起點",
+        "unit": "單位"
+    },
+    "events": {
+        "fieldAngle": "角度",
+        "fieldArea": "面積",
+        "fieldCenterPoint": "中心點",
+        "fieldCentralLocation": "中心位置",
+        "fieldLength": "長度",
+        "fieldPerimeter": "周長",
+        "fieldRadius": "半徑",
+        "fieldSegment1": "線段 1",
+        "fieldSegment2": "線段 2",
+        "shapeDetails": "形狀詳情"
+    },
+    "mapSettings": {
+        "angleFormats": {
+            "both": "{{degrees}} | {{mils}}",
+            "degrees": "{{value}} {{unit}}",
+            "mils": "{{value}} {{unit}}"
+        },
+        "angleUnits": {
+            "both": "度數 + 密位",
+            "degrees": "度",
+            "mils": "密位"
+        },
+        "angleUnitsShort": {
+            "degrees": "度",
+            "mils": "密位"
+        },
+        "textLabels": {
+            "angle": "角度文字",
+            "arrow": "箭頭文字",
+            "circle": "圓形文字",
+            "ellipse": "橢圓文字",
+            "line": "線條文字",
+            "point": "點文字",
+            "polygon": "多邊形文字",
+            "rectangle": "矩形文字"
+        }
+    },
+    "style": {
+        "fillColor": "填充顏色",
+        "radius": "半徑",
+        "strokeColor": "筆畫顏色",
+        "strokePattern": "筆畫樣式",
+        "strokeWeight": "筆畫粗細"
+    },
+    "toolbar": {
+        "angleTool": "角度",
+        "arrowTool": "箭頭",
+        "circleTool": "圓形",
+        "lineTool": "線",
+        "pointTool": "點",
+        "polygonTool": "多邊形",
+        "rectangleTool": "矩形"
+    }
+}

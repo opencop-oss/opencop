@@ -7,7 +7,7 @@ import { TileKind, getStyleUrl } from "@opencop/api";
 import { getTileConfig, getTileKind, getTileType } from "./tile-config.util";
 import type { TFunction } from "i18next";
 import type { RoleDescriptor } from "~/features/layer-groups/layer-groups.util";
-import type { SelectItem } from "@opencop/ui";
+import type { OcSelectItem } from "@opencop/ui";
 
 /**
  * Resolves a MapTile into the appropriate MapLibre style input.
@@ -100,7 +100,7 @@ export const TILE_ACCESS_SCOPE_DESCRIPTIONS: RoleDescriptor[] = [
 ];
 
 /** Scope choices for the tile create and edit forms. */
-export function accessScopeOptions(t: TFunction): SelectItem[] {
+export function accessScopeOptions(t: TFunction): OcSelectItem[] {
     return [
         { label: t("adminLayers.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayers.scopeGlobal"), value: "GLOBAL" },

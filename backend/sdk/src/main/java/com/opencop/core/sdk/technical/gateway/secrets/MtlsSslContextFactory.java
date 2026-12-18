@@ -52,6 +52,23 @@ public final class MtlsSslContextFactory {
    *     be read or opened, or no authority can be found to trust
    */
   public SSLContext create(MtlsConfig mtls) {
+    return create(mtls, false);
+  }
+
+  /**
+   * The context for a client that checks the peer's hostname itself whatever it is told, such as
+   * Java's HTTP client, on a connection that turns hostname verification off: it trusts the peer by
+   * its certificate chain alone. Checked that way, without the handshake, the chain is held to the
+   * default certificate path constraints rather than those the handshake negotiated, so only a
+   * client that cannot skip the hostname otherwise should use it.
+   *
+   * @throws MtlsMaterialException as {@link #create(MtlsConfig)}
+   */
+  public SSLContext createTrustingChain(MtlsConfig mtls) {
+    return create(mtls, true);
+  }
+
+  private SSLContext create(MtlsConfig mtls, boolean chainOnly) {
     Security.addProvider(new BouncyCastleProvider());
     try {
       var client =
@@ -65,9 +82,13 @@ public final class MtlsSslContextFactory {
       keys.init(keyStore, client.get(PASSWORD_KEY).toCharArray());
       var trust = TrustManagerFactory.getInstance(MANAGER_ALGORITHM);
       trust.init(trusted);
+      var trustManagers = trust.getTrustManagers();
+      if (chainOnly) {
+        trustManagers = ChainOnlyTrustManager.wrap(trustManagers);
+      }
 
       var context = SSLContext.getInstance(PROTOCOL);
-      context.init(keys.getKeyManagers(), trust.getTrustManagers(), null);
+      context.init(keys.getKeyManagers(), trustManagers, null);
       return context;
     } catch (MtlsMaterialException e) {
       throw e;

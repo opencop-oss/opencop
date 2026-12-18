@@ -50,10 +50,27 @@ export type StorePickTarget = PickTarget & {
 };
 
 /**
- * What a click on a store's objects does. A response is registered under its
- * store's id, so it only ever receives refs to that store's objects.
+ * What a click on a store's objects does, and optionally what hovering one does. A
+ * response is registered under its store's id, so it only ever receives refs to that
+ * store's objects.
  */
 export interface PickResponse {
     /** A primary click landed on an object of the store registered under this response's id. */
     onClick(target: StorePickTarget): void;
+    /**
+     * The pointer's nearest hit became one of this store's objects (its ref), or stopped
+     * being the one it was (`null`). Called only on a change, never per pointer move, and
+     * with `null` once the response is removed while it holds the hover. A hover clear is
+     * withheld while a surface over the map owns the pointer, as an element's is.
+     */
+    onHover?(ref: PickedRef | null): void;
+}
+
+/**
+ * A pick response as an owner registers it: the short id of the store it answers for, and
+ * the response. The id names one of the owner's own pipelines.
+ */
+export interface PickResponseContribution {
+    readonly id: string;
+    readonly response: PickResponse;
 }

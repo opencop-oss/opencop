@@ -4,7 +4,13 @@
 import { Alert, Button, Flex, Separator, Stack, Text } from "@chakra-ui/react";
 import { getErrorMessage, isRuntimeFeatureConflict } from "@opencop/api";
 import { assertNever } from "assert-never";
-import { ConfirmDialog, DetailTable, DrawerSectionHeader, DrawerSideNavLayout } from "@opencop/ui";
+import {
+    ConfirmDialog,
+    DrawerSectionHeader,
+    DrawerSideNavLayout,
+    FieldGroups,
+    type DetailTableRow,
+} from "@opencop/ui";
 import type { DrawerSideNavSection } from "@opencop/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
@@ -223,7 +229,7 @@ export function RuntimeFeatureDrawerContent({
         ? t(`runtimeFeatures.audienceModes.${undoTarget.mode}` as never)
         : "";
 
-    const overviewRows = [
+    const details: DetailTableRow[] = [
         { key: "name", label: t("runtimeFeatures.name"), value: row.name },
         {
             key: "status",
@@ -252,6 +258,8 @@ export function RuntimeFeatureDrawerContent({
             label: t("runtimeFeatures.consumer"),
             value: record ? t(consumerClassLabelKey(record.consumerClass) as never) : EMPTY_CELL,
         },
+    ];
+    const configuration: DetailTableRow[] = [
         {
             key: "audience",
             label: t("runtimeFeatures.audience"),
@@ -261,6 +269,8 @@ export function RuntimeFeatureDrawerContent({
                 <AudienceModeSelect value={mode} onChange={handleModeChange} disabled={isSaving} />
             ),
         },
+    ];
+    const activity: DetailTableRow[] = [
         {
             key: "revision",
             label: t("runtimeFeatures.revision"),
@@ -279,7 +289,17 @@ export function RuntimeFeatureDrawerContent({
 
     const overview = (
         <Stack gap={4}>
-            <DetailTable rows={overviewRows} compact />
+            <FieldGroups
+                groups={[
+                    { key: "details", title: t("drawerSections.group.details"), rows: details },
+                    {
+                        key: "configuration",
+                        title: t("drawerSections.group.configuration"),
+                        rows: configuration,
+                    },
+                    { key: "activity", title: t("drawerSections.group.activity"), rows: activity },
+                ]}
+            />
             {conflict && (
                 // Chakra's Alert.Root renders a bare div. This one appears in response to the
                 // admin's own Save and carries the only Retry/Discard affordance, so a screen
@@ -307,7 +327,7 @@ export function RuntimeFeatureDrawerContent({
                                     loading={isSaving}
                                     onClick={() => save(conflict.mode, conflict.groupIds)}
                                 >
-                                    {t("common.retry")}
+                                    {t("common:retry")}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -320,7 +340,7 @@ export function RuntimeFeatureDrawerContent({
                                     disabled={isSaving}
                                     onClick={reset}
                                 >
-                                    {t("common.discard")}
+                                    {t("common:discard")}
                                 </Button>
                             </Flex>
                         )}
@@ -361,7 +381,7 @@ export function RuntimeFeatureDrawerContent({
                                 disabled={isSaving}
                                 onClick={dismissUndo}
                             >
-                                {t("common.close")}
+                                {t("common:close")}
                             </Button>
                         </Flex>
                     </Alert.Content>
@@ -453,21 +473,12 @@ export function RuntimeFeatureDrawerContent({
 }
 
 /**
- * Copy for features whose real-world effect is not obvious from "loses access".
- *
- * Keyed by catalog name rather than read from the frontend manifest, because a backend-enforced
- * feature is deliberately absent from that manifest. A feature with no entry falls back to the
- * reason-based copy, which is accurate but generic.
+ * What turning `name` off does beyond "loses access", from the feature's declared copy. A
+ * feature that declares none falls back to the reason-based copy, accurate but generic.
  */
-const FEATURE_CONSEQUENCES = {
-    watchbox: { turnOff: "runtimeFeatures.watchboxTurnOffConsequence" },
-} as const satisfies Record<string, { turnOff: TranslationKey }>;
-
-type TranslationKey = Parameters<TFunction>[0];
-
 function featureConsequence(t: TFunction, name: string): string | undefined {
-    const keys = FEATURE_CONSEQUENCES[name as keyof typeof FEATURE_CONSEQUENCES];
-    return keys ? t(keys.turnOff) : undefined;
+    const key = findFeatureCopy(name)?.turnOffConsequenceKey;
+    return key ? t(key as never) : undefined;
 }
 
 /** Joins the generic consequence with a feature-specific one when there is one to add. */

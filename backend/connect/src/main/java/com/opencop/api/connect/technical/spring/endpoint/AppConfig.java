@@ -16,19 +16,26 @@ import com.opencop.api.connect.business.connector.ConnectionLifecycleService;
 import com.opencop.api.connect.business.connector.ConnectionManager;
 import com.opencop.api.connect.business.connector.ConnectorListener;
 import com.opencop.api.connect.business.connector.DefaultConnectorListener;
+import com.opencop.api.connect.business.model.ConnectInstance;
 import com.opencop.api.connect.business.reconciliation.DesiredOwnershipReconciler;
 import com.opencop.api.connect.business.reconciliation.DesiredStateOutagePolicy;
 import com.opencop.api.connect.business.usecase.event.RawBytesEventHandler;
+import com.opencop.api.connect.business.usecase.reconciliation.ReconciliationNudgesUsecase;
+import com.opencop.api.connect.ports.gateway.dataimport.ImportPublisher;
+import com.opencop.api.connect.ports.gateway.hostrecord.HostRecordPublisher;
 import com.opencop.api.connect.ports.gateway.observability.AccessModeTransitionRecorder;
 import com.opencop.api.connect.ports.gateway.observability.integration.IntegrationAvailabilityRecorder;
 import com.opencop.api.connect.ports.gateway.repository.DesiredSocketSourceRepository;
 import com.opencop.api.connect.ports.usecase.event.EventHandler;
 import com.opencop.api.connect.technical.config.ConnectProperties;
 import com.opencop.api.connect.technical.config.ConnectionBehaviorRuntimeConfiguration;
+import com.opencop.api.connect.technical.config.ConnectionTaskRuntimeConfiguration;
 import com.opencop.api.connect.technical.config.RtspConnectorDefaults;
+import com.opencop.api.connect.technical.gateway.kafka.KafkaHostRecordPublisher;
+import com.opencop.api.connect.technical.gateway.kafka.KafkaImportPublisher;
 import com.opencop.api.connect.technical.gateway.postgres.ConnectInstanceRegistrar;
+import com.opencop.api.connect.technical.gateway.postgres.PostgresNudgeListener;
 import com.opencop.api.connect.technical.gateway.postgres.PostgresNudgeListenerConnectionSource;
-import com.opencop.api.connect.technical.gateway.postgres.PostgresSocketNudgeListener;
 import com.opencop.api.connect.technical.gateway.reconciliation.DesiredOwnershipReconciliationScheduler;
 import com.opencop.api.connect.technical.gateway.redis.ConnectPushSubscriber;
 import com.opencop.api.connect.technical.gateway.resolver.TcpFramingResolver;
@@ -37,6 +44,7 @@ import com.opencop.api.connect.technical.gateway.socket.ConnectorRegistry;
 import com.opencop.api.connect.technical.gateway.socket.factory.rtsp.RtspKlvConnectorFactory;
 import com.opencop.api.connect.technical.gateway.socket.factory.tcp.TcpConnectorFactory;
 import com.opencop.api.connect.technical.gateway.socket.factory.udp.UdpConnectorFactory;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskLanes;
 import com.opencop.api.connect.technical.observability.access.MicrometerAccessModeTransitionRecorder;
 import com.opencop.api.connect.technical.observability.integration.MicrometerIntegrationAvailabilityRecorder;
 import com.opencop.api.connect.technical.observability.rtsp.RtspKlvObservability;
@@ -54,12 +62,16 @@ import com.opencop.core.sdk.technical.config.integration.connection.mapping.Conn
 import com.opencop.core.sdk.technical.gateway.api.PostgresConnectWorkerHealthRepository;
 import com.opencop.core.sdk.technical.gateway.api.PostgresSourceRestartEpochRepository;
 import com.opencop.core.sdk.technical.gateway.api.PostgresSourceRuntimeObservationRepository;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.AcknowledgingKafkaProducer;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.CoordinatedProducerFactoryResetter;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaProducer;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.config.BaseKafkaConfig;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.trace.Tracer;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.HashMap;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
@@ -102,7 +114,11 @@ import tools.jackson.databind.ObjectMapper;
   "com/opencop/core/sdk/technical/gateway/secrets",
   "com/opencop/core/sdk/technical/gateway/broker"
 })
-@Import({ConnectionBehaviorRuntimeConfiguration.class, ConnectionMappingConfiguration.class})
+@Import({
+  ConnectionBehaviorRuntimeConfiguration.class,
+  ConnectionTaskRuntimeConfiguration.class,
+  ConnectionMappingConfiguration.class
+})
 public class AppConfig {
 
   public static final String RTSP_KLV_TRACER_BEAN = "rtspKlvTracer";
@@ -112,20 +128,24 @@ public class AppConfig {
   private static final long REDIS_SUBSCRIPTION_RECOVERY_INITIAL_MS = 1_000L;
   private static final long REDIS_SUBSCRIPTION_RECOVERY_MAX_MS = 30_000L;
 
+  /**
+   * Longer than the client's default delivery timeout of two minutes, which bounds each send of an
+   * import or a host record: when the wait ends, every send has landed or failed, so none lands
+   * after a retry.
+   */
+  private static final Duration ACKNOWLEDGEMENT_TIMEOUT = Duration.ofMinutes(3);
+
   private final BaseKafkaConfig baseKafkaConfig;
   private final String instanceId = InstanceIdentity.resolveInstanceId("connect");
 
   public AppConfig(BaseKafkaConfig baseKafkaConfig) {
     this.baseKafkaConfig = baseKafkaConfig;
+    log.info("Connect instance ID: {}", instanceId);
   }
 
   @Bean
   Clock clock() {
     return Clock.systemUTC();
-  }
-
-  {
-    log.info("Connect instance ID: {}", instanceId);
   }
 
   @Bean(RTSP_KLV_TRACER_BEAN)
@@ -197,11 +217,41 @@ public class AppConfig {
     return new RawBytesEventHandler(messageBrokerProducer);
   }
 
+  /**
+   * Over the producer of what connections receive, so imports and the host's records about a source
+   * keep their place among it, each waiting for the broker's acknowledgement: a task records an
+   * import done only once all of it is on the raw topic. Shared, so its resetter is the only one
+   * over that producer.
+   */
   @Bean
+  AcknowledgingKafkaProducer<byte[]> acknowledgingRawProducer(
+      KafkaTemplate<String, byte[]> kafkaTemplate) {
+    return new AcknowledgingKafkaProducer<>(
+        KafkaNaming.RAW_TOPIC,
+        kafkaTemplate,
+        ACKNOWLEDGEMENT_TIMEOUT,
+        new CoordinatedProducerFactoryResetter(kafkaTemplate.getProducerFactory()::reset));
+  }
+
+  @Bean
+  ImportPublisher importPublisher(
+      AcknowledgingKafkaProducer<byte[]> acknowledgingRawProducer, ObjectMapper objectMapper) {
+    return new KafkaImportPublisher(acknowledgingRawProducer, objectMapper);
+  }
+
+  @Bean
+  HostRecordPublisher hostRecordPublisher(
+      AcknowledgingKafkaProducer<byte[]> acknowledgingRawProducer, ObjectMapper objectMapper) {
+    return new KafkaHostRecordPublisher(acknowledgingRawProducer, objectMapper);
+  }
+
+  /** What connections receive goes through it; publishers that wait name their own producer. */
+  @Bean
+  @Primary
   MessageBrokerProducer<byte[]> byteArrayMessageBrokerProducer(
       KafkaTemplate<String, byte[]> kafkaTemplate) {
     // TODO inject the topic from config
-    return new KafkaProducer<>(kafkaTemplate, "opencop.event.external.raw");
+    return new KafkaProducer<>(kafkaTemplate, KafkaNaming.RAW_TOPIC);
   }
 
   @Bean
@@ -232,6 +282,12 @@ public class AppConfig {
       ConnectorListener defaultListener) {
     return new ConnectionLifecycleService(
         connectionManager, desiredSocketSourceRepository, defaultListener, instanceId);
+  }
+
+  /** This instance, for the configurations that name it but resolve no id of their own. */
+  @Bean
+  ConnectInstance connectInstance() {
+    return new ConnectInstance(instanceId);
   }
 
   @Bean
@@ -278,15 +334,19 @@ public class AppConfig {
       name = "opencop.connect.nudge.enabled",
       havingValue = "true",
       matchIfMissing = true)
-  PostgresSocketNudgeListener postgresSocketNudgeListener(
+  PostgresNudgeListener postgresNudgeListener(
       PostgresNudgeListenerConnectionSource connectionSource,
       ObjectMapper objectMapper,
       DesiredOwnershipReconciler reconciler,
+      ConnectionBehaviorRegistry behaviorRegistry,
+      ConnectionTaskLanes connectionTaskLanes,
       ConnectProperties connectProperties) {
-    return new PostgresSocketNudgeListener(
+    return new PostgresNudgeListener(
         connectionSource,
         objectMapper,
         reconciler,
+        new ReconciliationNudgesUsecase(behaviorRegistry.extensionsReadByActions()),
+        connectionTaskLanes,
         connectProperties.getPostgresListener().getShutdown().getJoinTimeout());
   }
 

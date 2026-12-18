@@ -43,8 +43,8 @@ public record AuditEntry(
    * act is not called three things; which subset each resource may use is enforced by its own
    * database constraint.
    *
-   * <p>{@code name()} is the stored and wire value, and V61's CHECK constraints list the same
-   * names: append new constants, never rename one.
+   * <p>{@code name()} is the stored and wire value, and the CHECK constraints V61 created and V65
+   * widened list the same names: append new constants, never rename one.
    */
   public enum Operation {
     /** A resource was created. */
@@ -84,6 +84,8 @@ public record AuditEntry(
     /** A data import into a layer was accepted, not necessarily finished. */
     IMPORT_REQUESTED,
     /** A layer was restored because evicting its cache failed right after it was archived. */
-    UNARCHIVE
+    UNARCHIVE,
+    /** A data source's Object Group was created, renamed, deleted or reactivated. */
+    OBJECT_GROUPS_CHANGED
   }
 }

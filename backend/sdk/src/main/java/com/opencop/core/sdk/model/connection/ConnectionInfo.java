@@ -7,6 +7,7 @@ import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSche
 import com.opencop.core.sdk.model.connection.add.SecurityKind;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.datasource.AccessMode;
+import com.opencop.core.sdk.model.objectgroup.ObjectGroup;
 import com.opencop.core.sdk.ports.exception.ErrorDetail;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorStateReason;
@@ -33,6 +34,7 @@ import java.util.UUID;
  *     settingsStatus} is {@code REJECTED}
  * @param setup the connection's setup in the shape a create request takes, to fill a setup form
  *     with
+ * @param objectGroups the connection's Object Groups, in key order
  */
 public record ConnectionInfo(
     UUID id,
@@ -58,9 +60,14 @@ public record ConnectionInfo(
     Map<String, Map<String, Object>> effectiveSettings,
     ConnectionSettingsStatus settingsStatus,
     List<ErrorDetail> settingsViolations,
-    ConnectionSetupInfo setup) {
+    ConnectionSetupInfo setup,
+    List<ObjectGroup> objectGroups) {
 
   public ConnectionInfo {
     settingsViolations = settingsViolations == null ? List.of() : List.copyOf(settingsViolations);
+    if (objectGroups == null) {
+      objectGroups = List.of();
+    }
+    objectGroups = List.copyOf(objectGroups);
   }
 }

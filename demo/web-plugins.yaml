@@ -1,0 +1,15 @@
+# Copyright 2026 NexTech Solutions LLC
+# SPDX-License-Identifier: Apache-2.0
+
+# Optional overlay: load built web plugins from a host directory.
+# Use it with compose.yaml: docker compose -f compose.yaml -f web-plugins.yaml up --build --wait
+# The web server reads the directory read-only when it starts; see README.md, "Web plugins".
+services:
+  opencop-web:
+    volumes:
+      - type: bind
+        source: ${OPENCOP_WEB_PLUGIN_DIR:?OPENCOP_WEB_PLUGIN_DIR must name the absolute host directory of web plugins}
+        target: /usr/share/caddy/plugins/external
+        read_only: true
+        bind:
+          create_host_path: false

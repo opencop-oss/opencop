@@ -36,7 +36,7 @@ vi.mock("@opencop/ui", async (importOriginal) => {
     return {
         ...(await importOriginal<typeof import("@opencop/ui")>()),
         // The real tooltip mounts content only on hover, so render it inline for assertions.
-        Tooltip: (props: TooltipProps) =>
+        OcTooltip: (props: TooltipProps) =>
             createElement("div", null, props.children as never, props.content),
         FormDialog: (props: DialogProps) =>
             props.open === false

@@ -132,7 +132,7 @@ export function ExportDataSourcesDialog({
             secondaryText={t("dataSources.exportSelectedSources")}
             onSubmit={handleSubmit}
             submitLabel={t("dataSources.exportCsv")}
-            cancelLabel={t("common.cancel")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={isSubmitting}
             submitDisabled={subjects.length === 0}
             size="sm"

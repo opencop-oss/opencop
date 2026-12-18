@@ -12,6 +12,7 @@ import { buildRasterLayer, type RasterLayerEntry } from "~/features/imagery/rast
 import { useTileReconcile } from "~/features/imagery/use-tile-reconcile.hook";
 import { useTileTokens } from "~/features/imagery/use-tile-tokens.hook";
 import { useRegisterLayers } from "./DeckLayerContext";
+import { useRastersSuspended } from "./core/slices/terrain/terrain.hook";
 import { DECK_PRIORITY_WEATHER } from "./deck-layer-priorities";
 
 export function WeatherLayer(): ReactNode {
@@ -43,9 +44,14 @@ export function WeatherLayer(): ReactNode {
         [activeSources],
     );
 
-    const tokenById = useTileTokens(tokenizedSourceIds, hasActiveLayers);
+    // Flat rasters can't drape on a terrain mesh, so they are suspended while one is drawn.
+    // Suspension rebuilds the layers rather than withholding cached ones: deck.gl finalizes a
+    // removed layer, and a finalized instance never draws again.
+    const suspended = useRastersSuspended();
+    const tokenById = useTileTokens(tokenizedSourceIds, hasActiveLayers && !suspended);
 
     const layers = useMemo((): Layer[] => {
+        if (suspended) return [];
         if (!hasActiveLayers) return [];
         const data = activeSources.flatMap((source): RasterLayerEntry[] => {
             const opacity = storeLayers.find((l) => l.id === source.id)?.opacity ?? DEFAULT_OPACITY;
@@ -57,7 +63,7 @@ export function WeatherLayer(): ReactNode {
             return [{ opacity, tile: source, time: null }];
         });
         return data.length > 0 ? [buildRasterLayer("weather", data)] : [];
-    }, [activeSources, hasActiveLayers, storeLayers, tokenById]);
+    }, [activeSources, hasActiveLayers, storeLayers, tokenById, suspended]);
 
     useRegisterLayers("weather", layers, DECK_PRIORITY_WEATHER);
 

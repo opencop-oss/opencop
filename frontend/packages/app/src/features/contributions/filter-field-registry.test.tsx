@@ -3,14 +3,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Logger from "js-logger";
-import type { FilterField, Predicate } from "@opencop/ui";
+import { noop } from "lodash";
+import type { Predicate } from "@opencop/ui";
+import type { ContributedFilterField } from "@opencop/contributions";
 import { act, render, renderHook, screen } from "~/test";
-import { nativeOwner, pluginOwner, __resetContributionFailureLog } from "./contribution-guard";
-import {
-    registerFilterField,
-    getRegisteredFilterFields,
-    useRegisteredFilterFields,
-} from "./filter-field-registry";
+import { nativeOwner, pluginOwner } from "./contribution-guard";
+import { useHostFilterFields } from "./filter-field-registry";
+import { getRegisteredFilterFields, registerFilterField } from "~/test/registries";
 
 const disposers: Array<() => void> = [];
 const register = (...items: Array<() => void>) => disposers.push(...items);
@@ -18,15 +17,14 @@ const register = (...items: Array<() => void>) => disposers.push(...items);
 const PLUGIN = pluginOwner("acme.plugin");
 
 /** A well-formed plugin field; tests break one member at a time. */
-const field = (overrides: Partial<FilterField> = {}): FilterField =>
+const field = (overrides: Partial<ContributedFilterField> = {}): ContributedFilterField =>
     ({
-        id: "acme.plugin:code",
+        id: "code",
         // A key the host bundle has, so the label resolves.
-        labelKey: "filter.fields.kind",
+        labelKey: "contributions:element.kind",
         path: "properties.opencop.element.symbol",
-        order: 30,
         ...overrides,
-    }) as FilterField;
+    }) as ContributedFilterField;
 
 const SAVED: Predicate = {
     path: "properties.opencop.element.symbol",
@@ -35,7 +33,6 @@ const SAVED: Predicate = {
 };
 
 beforeEach(() => {
-    __resetContributionFailureLog();
     vi.spyOn(Logger.get("plugins"), "error").mockImplementation(() => undefined);
 });
 
@@ -59,7 +56,16 @@ describe("filter-field registry — validation", () => {
         ["an empty operator list", { operators: [] }, /at least one operator/],
         ["an unknown operator", { operators: ["MATCHES"] }, /operator "MATCHES" unknown/],
         ["a prototype key as operator", { operators: ["toString"] }, /operator "toString" unknown/],
-        ["an order that is not a finite number", { order: Number.NaN }, /order missing/],
+        [
+            "an order that is not a finite number",
+            { placement: { order: Number.NaN } },
+            /placement is not/,
+        ],
+        [
+            "an anchor that is no landmark",
+            { placement: { at: { anchor: "sidc", side: "after" } } },
+            /not a landmark of its list/,
+        ],
         [
             "a value editor that is not a component",
             { ValueEditor: "Editor" },
@@ -68,7 +74,10 @@ describe("filter-field registry — validation", () => {
         ["a member that is not a function", { claims: "yes" }, /claims is not a function/],
     ] as const)("refuses %s", (_case, overrides, reason) => {
         expect(() =>
-            registerFilterField(PLUGIN, field(overrides as unknown as Partial<FilterField>)),
+            registerFilterField(
+                PLUGIN,
+                field(overrides as unknown as Partial<ContributedFilterField>),
+            ),
         ).toThrow(reason);
     });
 
@@ -97,16 +106,13 @@ describe("filter-field registry — validation", () => {
     it("refuses an id another owner holds", () => {
         register(registerFilterField(PLUGIN, field()));
 
-        expect(() => registerFilterField(PLUGIN, field())).toThrow(/already held by "acme.plugin"/);
+        expect(() => registerFilterField(PLUGIN, field())).toThrow(
+            /"acme.plugin:code" is already held by "acme.plugin"/,
+        );
     });
 
     it("accepts a native subject's field under its own name", () => {
-        register(
-            registerFilterField(
-                nativeOwner("opencop.shapes"),
-                field({ id: "opencop.shapes:hull" }),
-            ),
-        );
+        register(registerFilterField(nativeOwner("opencop.shapes"), field({ id: "hull" })));
 
         expect(getRegisteredFilterFields().map((f) => f.id)).toEqual(["opencop.shapes:hull"]);
     });
@@ -140,7 +146,7 @@ describe("filter-field registry — containment", () => {
     it("leaves a row unchanged when newDraft throws", () => {
         register(registerFilterField(PLUGIN, field({ newDraft: throwing })));
 
-        expect(getRegisteredFilterFields()[0]?.newDraft?.("row")).toBeUndefined();
+        expect(getRegisteredFilterFields()[0]?.newDraft?.("row", "field")).toBeUndefined();
     });
 
     it("contains a throwing value editor and reports it with its owner", () => {
@@ -198,15 +204,19 @@ describe("filter-field registry — re-arming", () => {
 
 describe("filter-field registry — removal", () => {
     it("removes the field on dispose, and readers re-render", () => {
-        const { result } = renderHook(() => useRegisteredFilterFields());
+        const { result } = renderHook(() =>
+            useHostFilterFields({ attributeNames: [], addAttribute: noop, removeAttribute: noop }),
+        );
+        const contributed = () =>
+            result.current.fields.map((f) => f.id).filter((id) => id.startsWith("acme."));
         let dispose: () => void = () => undefined;
 
         act(() => {
             dispose = registerFilterField(PLUGIN, field());
         });
-        expect(result.current.map((f) => f.id)).toEqual(["acme.plugin:code"]);
+        expect(contributed()).toEqual(["acme.plugin:code"]);
 
         act(() => dispose());
-        expect(result.current).toEqual([]);
+        expect(contributed()).toEqual([]);
     });
 });

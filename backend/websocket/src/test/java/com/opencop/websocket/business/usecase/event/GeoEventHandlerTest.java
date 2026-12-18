@@ -6,6 +6,7 @@ package com.opencop.websocket.business.usecase.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -18,6 +19,7 @@ import com.opencop.websocket.ports.gateway.websocket.SocketProducer;
 import com.opencop.websocket.technical.spring.websocket.UserSession;
 import com.opencop.websocket.technical.spring.websocket.WsSessionRegistry;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import opencop.core.proto.websocket.SocketProtos.SocketMessage;
 import org.junit.jupiter.api.Test;
@@ -44,7 +46,12 @@ class GeoEventHandlerTest {
 
     var topicCaptor = ArgumentCaptor.forClass(String.class);
     var payloadCaptor = ArgumentCaptor.forClass(byte[].class);
-    verify(producer).broadcast(topicCaptor.capture(), payloadCaptor.capture(), eq(false));
+    verify(producer)
+        .broadcast(
+            topicCaptor.capture(),
+            payloadCaptor.capture(),
+            eq(Map.of("event-type", "objects", "event-version", "1")),
+            eq(false));
     assertThat(topicCaptor.getValue()).isEqualTo("/topic/queue/event/source/one");
     var message = SocketMessage.MultiPayload.parseFrom(payloadCaptor.getValue());
     assertThat(message.getPayloadCount()).isEqualTo(2);
@@ -81,6 +88,6 @@ class GeoEventHandlerTest {
     new GeoEventHandler(sessionRegistry, reader, producer)
         .handle(SOURCE, List.of("missing"), DESTINATION);
 
-    verify(producer, never()).broadcast(any(), any(), anyBoolean());
+    verify(producer, never()).broadcast(any(), any(), anyMap(), anyBoolean());
   }
 }

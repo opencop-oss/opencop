@@ -54,6 +54,13 @@
 		<dependency>
 			<groupId>org.jmisb</groupId>
 			<artifactId>jmisb-api</artifactId>
+			<exclusions>
+				<!-- Only jmisb's video package uses FFmpeg, and Processor never loads it; KLV parsing doesn't need it. -->
+				<exclusion>
+					<groupId>org.bytedeco</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 
 		<dependency>
@@ -282,6 +289,20 @@
 			<scope>test</scope>
 		</dependency>
 
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>kafka</artifactId>
+			<version>${testcontainers.version}</version>
+			<scope>test</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>toxiproxy</artifactId>
+			<version>${testcontainers.version}</version>
+			<scope>test</scope>
+		</dependency>
+
     </dependencies>
 
 	<build>
@@ -290,6 +311,31 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-enforcer-plugin</artifactId>
+				<executions>
+					<execution>
+						<!-- Processor only parses KLV; FFmpeg natives would add LGPL obligations to its image. -->
+						<id>ban-bytedeco</id>
+						<phase>validate</phase>
+						<goals>
+							<goal>enforce</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<bannedDependencies>
+									<excludes>
+										<exclude>org.bytedeco</exclude>
+									</excludes>
+									<message>Processor must not depend on org.bytedeco (FFmpeg/JavaCPP). Only Connect decodes video.</message>
+								</bannedDependencies>
+							</rules>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 
 			<plugin>

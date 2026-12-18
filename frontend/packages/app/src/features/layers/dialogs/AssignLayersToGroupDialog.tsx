@@ -140,8 +140,8 @@ export function AssignLayersToGroupDialog({
             title={t("adminLayerGroups.layerGroups")}
             secondaryText={t("adminLayers.assignToLayerGroup")}
             onSubmit={handleAssign}
-            submitLabel={t("common.add")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:add")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={assignToGroups.isPending}
             submitDisabled={selectedGroupCount === 0 || role === ""}
             size="lg"

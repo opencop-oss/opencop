@@ -404,7 +404,7 @@ function AdminUsersViewContent() {
         isRefreshing: isFetching,
         actions: [
             {
-                label: t("common.create"),
+                label: t("common:create"),
                 icon: <FaPlus />,
                 showLabel: true,
                 menuItems: [
@@ -427,7 +427,7 @@ function AdminUsersViewContent() {
                     }),
             },
             {
-                label: t("common.delete"),
+                label: t("common:delete"),
                 icon: <FaTrash />,
                 disabled: !allSelectedAreGroups,
                 disabledReason: t("adminUsers.usersNotDeletable", {

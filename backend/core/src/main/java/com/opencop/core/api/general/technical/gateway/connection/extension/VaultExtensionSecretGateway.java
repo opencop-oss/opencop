@@ -5,20 +5,18 @@ package com.opencop.core.api.general.technical.gateway.connection.extension;
 
 import com.opencop.core.api.general.ports.gateway.connection.extension.ExtensionSecretGateway;
 import com.opencop.core.sdk.ports.gateway.secrets.SecretStore;
+import com.opencop.core.sdk.technical.gateway.secrets.ExtensionSecretEntryPath;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Keeps each extension's secret entry in the secret store, beside the connection's own material,
- * under a path built from the connection, the integration and the extension alone. Two integrations
- * declaring one extension name never share an entry.
+ * Keeps each extension's secret entry in the secret store, at the {@link ExtensionSecretEntryPath}
+ * Connect also reads it from.
  */
 @Component
 public class VaultExtensionSecretGateway implements ExtensionSecretGateway {
-
-  private static final String ENTRY_PATH = "opencop/shared/connect/%s/extensions/%s/%s";
 
   private final SecretStore secretStore;
 
@@ -52,6 +50,6 @@ public class VaultExtensionSecretGateway implements ExtensionSecretGateway {
   }
 
   private static String path(UUID sourceId, UUID integrationId, String extensionId) {
-    return ENTRY_PATH.formatted(sourceId, integrationId, extensionId);
+    return ExtensionSecretEntryPath.of(sourceId, integrationId, extensionId);
   }
 }

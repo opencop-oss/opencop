@@ -34,10 +34,10 @@ export const genericDragModel: EditModel = {
         }
     },
 
-    hitTest(element, screen, lngLat, project, tolerancePx): EditIntent {
-        const cp = hitControlPoint(vertexControlPoints(element), screen, project, tolerancePx);
+    hitTest(element, screen, lngLat, project, tolerance): EditIntent {
+        const cp = hitControlPoint(vertexControlPoints(element), screen, project, tolerance);
         if (cp) return { kind: "handle", controlPoint: cp };
-        if (hitBody(element, screen, lngLat, project, tolerancePx)) return { kind: "body" };
+        if (hitBody(element, screen, lngLat, project, tolerance)) return { kind: "body" };
         return { kind: "none" };
     },
 

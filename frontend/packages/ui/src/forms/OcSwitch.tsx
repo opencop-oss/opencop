@@ -1,7 +1,14 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { mergeRefs, Switch, Text, VStack, type SwitchRootProps } from "@chakra-ui/react";
+import {
+    mergeRefs,
+    Switch,
+    Text,
+    useFieldContext,
+    VStack,
+    type SwitchRootProps,
+} from "@chakra-ui/react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { useEffect, useRef } from "react";
 
@@ -29,8 +36,12 @@ export interface OcSwitchProps {
     description?: ReactNode;
     /** Hide the label visually (kept for a11y / Playwright). For icon-only switches. */
     srOnlyLabel?: boolean;
-    /** Visual variant. Use `"placeholder"` for non-interactive disabled toggles. */
-    variant?: "placeholder";
+    /**
+     * `"placeholder"` for a non-interactive disabled toggle. `"row"` for a row's trailing switch:
+     * smaller than extra-small, white when on, natural width, label visually hidden (still the
+     * accessible name); it overrides `fullWidth` and `srOnlyLabel`.
+     */
+    variant?: "placeholder" | "row";
     /** Color palette token. Defaults to `"cyan"`. Use `"brand"` in mapper-builder contexts. */
     colorPalette?: SwitchRootProps["colorPalette"];
     /** Override Switch.Root style props (e.g. `size`, `cursor`). */
@@ -43,14 +54,21 @@ export function OcSwitch({
     label,
     onCheckedChange,
     disabled,
-    fullWidth = true,
+    fullWidth: fullWidthProp = true,
     description,
-    srOnlyLabel,
+    srOnlyLabel: srOnlyLabelProp,
     variant,
-    colorPalette = "cyan",
+    colorPalette: colorPaletteProp,
     rootProps,
 }: OcSwitchProps) {
+    const compact = variant === "row";
+    const fullWidth = compact ? false : fullWidthProp;
+    const srOnlyLabel = compact || srOnlyLabelProp;
+    const colorPalette = colorPaletteProp ?? (compact ? "brand" : "cyan");
     const isPlaceholder = variant === "placeholder";
+    // In a field (a `PanelField` row) the field's label names the switch; a hidden second label
+    // would make it read twice.
+    const labelledByField = !!useFieldContext() && srOnlyLabel;
     const inputRef = useRef<HTMLInputElement>(null);
     // zag renders the hidden checkbox uncontrolled (`defaultChecked`) and re-syncs the DOM node only
     // when its own machine value changes. When the owner rejects a toggle (`checked` never moves) the
@@ -68,15 +86,17 @@ export function OcSwitch({
             // Right inset reserves space for the focus ring on the control —
             // many of our panels (Collapsible.Content, settings dropdowns) clip
             // overflow at the right edge and would otherwise crop the ring.
-            pr="1"
+            pr={compact ? undefined : "1"}
             colorPalette={colorPalette}
+            size={compact ? "row" : undefined}
+            variant={compact ? "row" : undefined}
             checked={checked}
             disabled={disabled}
             cursor={isPlaceholder ? "not-allowed" : undefined}
             onCheckedChange={(details) => onCheckedChange(details.checked)}
             {...rootProps}
         >
-            <Switch.Label srOnly={srOnlyLabel}>{label}</Switch.Label>
+            {!labelledByField && <Switch.Label srOnly={srOnlyLabel}>{label}</Switch.Label>}
             {fullWidth && (
                 // Switch.Root is a <label>, so any blank space inside it forwards
                 // clicks to the input via HTML label activation. A non-interactive

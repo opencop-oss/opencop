@@ -163,6 +163,23 @@ describe("AuditHistorySection", () => {
         expect(screen.queryByText(/→/)).not.toBeInTheDocument();
     });
 
+    /** A newer server can record an operation this build has no label for. */
+    it("shows an operation it has no label for by its name", async () => {
+        server.use(
+            http.get(`${API_BASE}/admin/audit-history`, () =>
+                HttpResponse.json({
+                    ...page([]),
+                    content: [{ ...row({ id: 6 }), operation: "FUTURE_OPERATION" }],
+                    totalElements: 1,
+                    totalPages: 1,
+                }),
+            ),
+        );
+        renderSection();
+
+        expect(await screen.findByText("FUTURE_OPERATION")).toBeInTheDocument();
+    });
+
     it("renders an operation's own details without needing to know the operation", async () => {
         serveHistory(
             page([

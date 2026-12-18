@@ -16,10 +16,10 @@ import {
     type SelectTriggerProps,
     type SelectValueTextProps,
 } from "@chakra-ui/react";
-import { groupLabelStyleProps } from "../surfaces/groupLabel.ts";
+import { groupLabelStyleProps } from "../surfaces/group-label.util.ts";
 import { DialogContainerContext } from "../overlays/BaseDialog.tsx";
 
-export interface SelectItem {
+export interface OcSelectItem {
     label: string;
     value: string;
     color?: string;
@@ -28,13 +28,13 @@ export interface SelectItem {
 }
 
 /** A labeled section of items rendered as a `Select.ItemGroup`. */
-export interface SelectGroup<T extends SelectItem = SelectItem> {
+export interface SelectGroup<T extends OcSelectItem = OcSelectItem> {
     label: string;
     items: T[];
 }
 
 /** Props shared by both the single- and multi-select shapes. */
-interface OcSelectBaseProps<T extends SelectItem = SelectItem> {
+interface OcSelectBaseProps<T extends OcSelectItem = OcSelectItem> {
     items?: T[];
     /**
      * Optional labeled sections. When provided, items render under group headers
@@ -44,15 +44,18 @@ interface OcSelectBaseProps<T extends SelectItem = SelectItem> {
     groups?: SelectGroup<T>[];
     placeholder?: string;
     disabled?: boolean;
-    size?: "xs" | "sm" | "md" | "lg";
+    size?: "xs" | "sm" | "compact" | "panel" | "row" | "md" | "lg";
     renderItem?: (item: T) => ReactNode;
     portal?: boolean;
     /** Pass dialog content ref for proper stacking in modals. Auto-detected when inside BaseDialog. */
     containerRef?: RefObject<HTMLElement | null>;
     /** Message to display when items array is empty */
     emptyMessage?: string;
-    /** Visual variant. "plain" renders as minimal text with no border or background. */
-    variant?: "outline" | "subtle" | "plain";
+    /**
+     * Visual variant. "plain" renders as minimal text with no border or background; "flushed" as
+     * an underline only.
+     */
+    variant?: "outline" | "subtle" | "flushed" | "plain";
     controlProps?: SelectControlProps;
     /** Props for the dropdown content (the open menu). Use to widen it past the trigger. */
     contentProps?: SelectContentProps;
@@ -78,7 +81,7 @@ interface OcSelectSingleProps {
  * disallowed; use `values`/`onValuesChange` and `renderValueText` to collapse
  * the trigger label (e.g. to "Multiple").
  */
-interface OcSelectMultiProps<T extends SelectItem = SelectItem> {
+interface OcSelectMultiProps<T extends OcSelectItem = OcSelectItem> {
     multiple: true;
     /** Selected values in multi-select mode. */
     values?: string[];
@@ -100,11 +103,11 @@ interface OcSelectMultiProps<T extends SelectItem = SelectItem> {
  * multi-select callers pass `multiple` + `values`/`onValuesChange`. Mixing the
  * two shapes is a compile error.
  */
-export type OcSelectProps<T extends SelectItem = SelectItem> = OcSelectBaseProps<T> &
+export type OcSelectProps<T extends OcSelectItem = OcSelectItem> = OcSelectBaseProps<T> &
     (OcSelectSingleProps | OcSelectMultiProps<T>);
 
 /** Select wrapper supporting single- and multi-select, discriminated on `multiple`. */
-export function OcSelect<T extends SelectItem = SelectItem>({
+export function OcSelect<T extends OcSelectItem = OcSelectItem>({
     items,
     groups,
     value,
@@ -221,15 +224,17 @@ export function OcSelect<T extends SelectItem = SelectItem>({
             variant={isPlain ? undefined : variant}
         >
             <Select.HiddenSelect />
-            <Select.Control bg="bg" minW="0" {...rest.controlProps}>
+            {/* `panel` and `row` selects sit among transparent inputs and comboboxes, so they drop the fill. */}
+            <Select.Control minW="0" {...rest.controlProps}>
                 <Select.Trigger
                     minW="0"
                     overflow="hidden"
+                    // Before the caller's props, so a `triggerProps.minH` can override it.
+                    minH={isPlain ? "auto" : undefined}
                     {...rest.triggerProps}
                     borderColor={isPlain ? "transparent" : undefined}
                     bg={isPlain ? "transparent" : undefined}
                     px={isPlain ? "1" : undefined}
-                    minH={isPlain ? "auto" : undefined}
                     _hover={isPlain ? { color: "fg" } : undefined}
                 >
                     <Select.ValueText

@@ -6,6 +6,7 @@ package com.opencop.websocket.technical.spring.websocket;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -217,6 +218,17 @@ public class WsSessionRegistry {
       }
       return null;
     }
+  }
+
+  /** The registered session with this websocket session id, if it is still registered. */
+  public Optional<UserSession> findSession(String websocketSessionId) {
+    if (websocketSessionId == null) {
+      return Optional.empty();
+    }
+    return userSessions.values().stream()
+        .flatMap(Set::stream)
+        .filter(session -> session.getWebsocketSession().getId().equals(websocketSessionId))
+        .findFirst();
   }
 
   public Set<UserSession> getUserSessions(UUID userId) {

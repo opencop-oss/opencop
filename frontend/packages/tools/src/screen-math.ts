@@ -6,8 +6,8 @@
  * Pure math, no host handles — a tool author's `hitTest` needs these and would
  * otherwise re-derive them.
  *
- * Deliberately no tolerance constant: grab tolerance is host policy and arrives
- * as `hitTest`'s `tolerancePx` argument.
+ * Deliberately no tolerance constant: hit tolerance is host policy and arrives
+ * as `hitTest`'s `tolerance` argument.
  */
 
 import type { Geometry, PointGeometry } from "@opencop/elements";

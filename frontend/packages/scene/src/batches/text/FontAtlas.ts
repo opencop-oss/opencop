@@ -3,8 +3,12 @@
 
 import type { Constructor } from "type-fest";
 import type { FontRenderer } from "./FontRenderer";
+import type { FontSettings } from "./FontSettings";
 import { TinySDFRenderer } from "./TinySDFRenderer";
 import type { PixelChange, PlacementChange } from "../../gpu/AtlasTexture";
+import Logger from "js-logger";
+
+const logger = Logger.get("text-render-store");
 
 export type CharacterPlacement = {
     x: number;
@@ -18,59 +22,48 @@ export type CharacterPlacement = {
 
 export type CharacterPlacements = Record<string, CharacterPlacement>;
 
-export type FontSettings = {
-    /** CSS font family
-     * @default 'Monaco, monospace'
-     */
-    fontFamily?: string;
-    /** CSS font weight
-     * @default 'normal'
-     */
-    fontWeight?: string | number;
-    /** Font size in pixels.
-     * @default 64
-     */
-    fontSize?: number;
-    /** Whitespace buffer around each side of the character. In general, bigger `fontSize` requires bigger `buffer`.
-     * @default 4
-     */
-    buffer?: number;
-    /** Flag to enable / disable `sdf`.
-     * @default false
-     */
-    sdf?: boolean;
-    /** How much of the radius (relative) is used for the inside part the glyph.
-     * @default 0.25
-     */
-    cutoff?: number;
-    /** How many pixels around the glyph shape to use for encoding distance. Bigger radius yields higher quality outcome. Only applies when `sdf: true`.
-     * @default 12
-     */
-    radius?: number;
-    /**
-     * How much smoothing to apply to the text edges. Only applies when `sdf: true`.
-     * @default 0.1
-     */
-    smoothing?: number;
-};
-
 export type FontAtlasProps = {
     settings?: FontSettings;
     renderer?: Constructor<FontRenderer>;
     createCanvas?: (size: number) => HTMLCanvasElement | OffscreenCanvas;
     size?: number;
+    /**
+     * Largest size the atlas doubles to when the glyphs in use no longer fit.
+     * @default size
+     */
+    maxSize?: number;
 };
 
+/** Past this many glyphs placed in one frame, uploading the whole atlas is cheaper. */
+const MAX_DIRTY_RECTS = 256;
+
+/**
+ * Glyphs packed in rows on one canvas, each drawn once and reference counted.
+ *
+ * When a glyph does not fit, the atlas repacks only if that frees real space (at least an eighth
+ * of the placed glyphs are unused), then grows up to `maxSize`. Past that the glyph stays counted
+ * but unplaced, drawing blank, so it can never trigger another repack on its own.
+ *
+ * At `maxSize`, a repack places glyphs most used first, so the least used are the ones left blank.
+ * A blank glyph is retried only when some unplaced glyph is acquired: labels already drawn blank
+ * stay blank after other text is removed, until new text arrives.
+ */
 export class FontAtlas {
-    /** Map from character to reference count */
+    /** Map from character to reference count, including characters in use but not placed. */
     private characters: Record<string, number> = {};
+    /** Placed glyphs with no references: what a repack would free. */
+    private idle = 0;
+    private placedCount = 0;
+    /** Glyphs that failed to fit since the last repack; offsets only advance, so they still fail. */
+    private unfit = new Set<string>();
+    private warned = new Set<string>();
     private _placements: Record<string, CharacterPlacement> = {};
 
     // Current offsets for next placement.
     private xOffset: number = 0;
     private yMinOffset: number = 0;
     private yMaxOffset: number = 0;
-    private pixelsChanged: Exclude<PixelChange, { kind: "rects" }> = { kind: "none" };
+    private pixelsChanged: PixelChange = { kind: "none" };
     private placementsChanged: PlacementChange = { kind: "none" };
 
     public readonly settings: Required<FontSettings>;
@@ -78,11 +71,12 @@ export class FontAtlas {
     private readonly renderer: FontRenderer;
 
     public canvas: HTMLCanvasElement | OffscreenCanvas;
-    private readonly _size: number;
+    private _size: number;
+    private readonly maxSize: number;
     private readonly ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
     constructor(props: FontAtlasProps = {}) {
-        const { settings = {}, renderer, size, createCanvas } = props;
+        const { settings = {}, renderer, size, maxSize, createCanvas } = props;
 
         this.settings = {
             fontFamily: settings.fontFamily ?? "Monaco, monospace",
@@ -95,15 +89,10 @@ export class FontAtlas {
             smoothing: settings.smoothing ?? 0.1,
         };
         this._size = size ?? 2048;
+        this.maxSize = Math.max(this._size, maxSize ?? this._size);
         this.canvas = (createCanvas ?? defaultCanvas)(this.size);
         this.ctx = this.canvas.getContext("2d") as CanvasRenderingContext2D;
-
-        const { fontWeight, fontSize, fontFamily } = this.settings;
-        // Initialize styling for the context.
-        this.ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-        this.ctx.fillStyle = "#000";
-        this.ctx.textBaseline = "alphabetic";
-        this.ctx.textAlign = "left";
+        this.applyFont();
 
         this.renderer = new (renderer ?? TinySDFRenderer)(this.ctx, this.settings);
         const { ascent, descent } = this.renderer.measure();
@@ -118,51 +107,35 @@ export class FontAtlas {
         return this._placements;
     }
 
+    /** Counts a use of `char` and places it if absent; one that does not fit stays counted and draws blank. */
     public acquire(char: string) {
         const refs = this.characters[char];
         if (refs !== undefined) {
+            if (refs === 0) this.idle--;
             this.characters[char]++;
+            if (!this._placements[char]) this.fit(char);
             return;
         }
 
-        const next = this.getNextPlacement(char);
-        if (next) {
-            this.place(char, next);
-            this.characters[char] = 1;
-            if (this.pixelsChanged.kind === "none") this.pixelsChanged = { kind: "all" };
-            if (this.placementsChanged.kind === "none")
-                this.placementsChanged = { kind: "keys", keys: [char] };
-            else if (this.placementsChanged.kind === "keys") this.placementsChanged.keys.push(char);
-        } else {
-            // Replace all characters to make next fit.
-            this.xOffset = 0;
-            this.yMinOffset = 0;
-            this.yMaxOffset = 0;
-            this._placements = {};
-            this.ctx.clearRect(0, 0, this.size, this.size);
-            const chars = Object.keys(this.characters)
-                .filter((c) => this.characters[c] > 0)
-                .concat(char);
-            const nextChars: Record<string, number> = {};
-
-            for (const char of chars) {
-                const next = this.getNextPlacement(char);
-                if (!next) continue;
-
-                nextChars[char] = this.characters[char] ?? 1;
-                this.place(char, next);
-            }
-
-            this.characters = nextChars;
-            this.pixelsChanged = { kind: "all" };
-            this.placementsChanged = { kind: "all" };
-        }
+        this.characters[char] = 1;
+        this.fit(char);
     }
 
+    /**
+     * Drops a use of `char`. At zero, a placed glyph stays drawn as idle so acquiring it again is
+     * free, until a repack drops it; an unplaced one is forgotten.
+     */
     public release(char: string) {
         const refs = this.characters[char];
         if (refs === undefined || refs === 0) return;
-        this.characters[char]--; // may reach 0; entry and placement both kept
+        if (refs > 1) {
+            this.characters[char]--;
+        } else if (this._placements[char]) {
+            this.characters[char] = 0;
+            this.idle++;
+        } else {
+            delete this.characters[char];
+        }
     }
 
     public placement(char: string): Readonly<CharacterPlacement> | undefined {
@@ -170,7 +143,7 @@ export class FontAtlas {
     }
 
     public consumePixels(): typeof this.pixelsChanged {
-        const res = { ...this.pixelsChanged };
+        const res = this.pixelsChanged;
         this.pixelsChanged = { kind: "none" };
         return res;
     }
@@ -179,6 +152,89 @@ export class FontAtlas {
         const res = { ...this.placementsChanged };
         this.placementsChanged = { kind: "none" };
         return res;
+    }
+
+    /** Places a counted glyph, repacking or growing only when that makes room. */
+    private fit(char: string) {
+        const canRepack = this.idle > 0 && this.idle * 8 >= this.placedCount;
+        if (this.unfit.has(char) && !canRepack && this.size >= this.maxSize) return;
+
+        const next = this.getNextPlacement(char);
+        if (next) {
+            this.place(char, next);
+            this.markPlaced(char);
+            if (this.placementsChanged.kind === "none")
+                this.placementsChanged = { kind: "keys", keys: [char] };
+            else if (this.placementsChanged.kind === "keys") this.placementsChanged.keys.push(char);
+            return;
+        }
+
+        this.unfit.add(char);
+        if (canRepack) this.repack();
+        if (!this._placements[char] && this.size < this.maxSize) this.grow();
+        if (!this._placements[char]) this.warnBlank(char);
+    }
+
+    /** Redraws every glyph in use onto a cleared canvas, most used first, dropping unused ones. */
+    private repack() {
+        this.xOffset = 0;
+        this.yMinOffset = 0;
+        this.yMaxOffset = 0;
+        this._placements = {};
+        this.placedCount = 0;
+        this.unfit.clear();
+        this.ctx.clearRect(0, 0, this.size, this.size);
+
+        const inUse = Object.keys(this.characters)
+            .filter((c) => this.characters[c] > 0)
+            .sort((a, b) => this.characters[b] - this.characters[a]);
+        const nextChars: Record<string, number> = {};
+        for (const char of inUse) {
+            // Counted even when it does not fit, so acquiring it again is not a new glyph.
+            nextChars[char] = this.characters[char];
+            const next = this.getNextPlacement(char);
+            if (next) this.place(char, next);
+            else this.unfit.add(char);
+        }
+
+        this.characters = nextChars;
+        this.idle = 0;
+        this.pixelsChanged = { kind: "all" };
+        this.placementsChanged = { kind: "all" };
+    }
+
+    private grow() {
+        this._size = Math.min(this.size * 2, this.maxSize);
+        // Resizing clears the canvas and resets its context state.
+        this.canvas.width = this.size;
+        this.canvas.height = this.size;
+        this.applyFont();
+        this.repack();
+    }
+
+    private markPlaced(char: string) {
+        if (this.pixelsChanged.kind === "all") return;
+        const { x, y, width, height } = this._placements[char];
+        const rect = { x, y, width, height };
+        if (this.pixelsChanged.kind === "none")
+            this.pixelsChanged = { kind: "rects", rects: [rect] };
+        else if (this.pixelsChanged.rects.length >= MAX_DIRTY_RECTS)
+            this.pixelsChanged = { kind: "all" };
+        else this.pixelsChanged.rects.push(rect);
+    }
+
+    private warnBlank(char: string) {
+        if (this.warned.has(char)) return;
+        this.warned.add(char);
+        logger.warn(`Font atlas full; drawing blank: ${char} (${char.codePointAt(0)})`);
+    }
+
+    private applyFont() {
+        const { fontWeight, fontSize, fontFamily } = this.settings;
+        this.ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+        this.ctx.fillStyle = "#000";
+        this.ctx.textBaseline = "alphabetic";
+        this.ctx.textAlign = "left";
     }
 
     private getNextPlacement(char: string):
@@ -221,6 +277,7 @@ export class FontAtlas {
     ) {
         const { placement, xOffset, yMinOffset, yMaxOffset } = next;
         this._placements[char] = placement;
+        this.placedCount++;
         this.xOffset = xOffset;
         this.yMinOffset = yMinOffset;
         this.yMaxOffset = yMaxOffset;

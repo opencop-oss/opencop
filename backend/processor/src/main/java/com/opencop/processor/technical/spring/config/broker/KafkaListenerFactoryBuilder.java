@@ -50,7 +50,8 @@ public class KafkaListenerFactoryBuilder {
    * pattern as {@link ProcessorMetrics#noop()}. Production wiring passes the watchbox tracker; this
    * builder deliberately knows only the {@link RetryListener} contract, not the tracker type.
    */
-  static final RetryListener NOOP_RETRY_LISTENER = (record, exception, deliveryAttempt) -> {};
+  static final RetryListener NOOP_RETRY_LISTENER =
+      (consumerRecord, exception, deliveryAttempt) -> {};
 
   private final ProcessorMetrics metrics;
   private final RetryListener retainedRetryListener;
@@ -102,11 +103,15 @@ public class KafkaListenerFactoryBuilder {
     return factory;
   }
 
+  /**
+   * A factory for the geo pipeline topics. A record that could not be read reaches the dead-letter
+   * topic as its original bytes, so the template's serializer must write those back as they are.
+   */
   public ConcurrentKafkaListenerContainerFactory<String, Feature> featureFactory(
       Map<String, Object> baseProps,
       KafkaConsumersProperties.ListenerProps listenerProps,
       long pollTimeoutMs,
-      KafkaTemplate<String, Feature> dltTemplate) {
+      KafkaTemplate<String, ?> dltTemplate) {
     ConsumerFactory<String, GeoJsonObject> consumerFactory =
         new DefaultKafkaConsumerFactory<>(
             consumerConfig(baseProps, listenerProps),

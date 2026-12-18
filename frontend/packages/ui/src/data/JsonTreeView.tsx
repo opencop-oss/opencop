@@ -207,7 +207,7 @@ export function JsonTreeView({ data }: JsonTreeViewProps) {
             ref={containerRef}
             as="pre"
             role="tree"
-            aria-label={t("jsonTreeView.label")}
+            aria-label={t("ui:jsonTreeView.label")}
             fontFamily="mono"
             fontSize="xs"
             lineHeight="tall"
@@ -273,8 +273,8 @@ export function JsonTreeView({ data }: JsonTreeViewProps) {
                                     fontFamily="body"
                                     aria-label={
                                         isCollapsed
-                                            ? t("jsonTreeView.expand")
-                                            : t("jsonTreeView.collapse")
+                                            ? t("ui:jsonTreeView.expand")
+                                            : t("ui:jsonTreeView.collapse")
                                     }
                                     aria-controls={`${treeId}-${line.collapsiblePath}`}
                                     onClick={() => toggle(line.collapsiblePath!)}
@@ -304,7 +304,7 @@ export function JsonTreeView({ data }: JsonTreeViewProps) {
                                 {line.text}
                                 {isCollapsible && isCollapsed && (
                                     <Text as="span" color="fg.subtle" ms="1">
-                                        {t("jsonTreeView.collapsedCount", {
+                                        {t("ui:jsonTreeView.collapsedCount", {
                                             count: line.childCount,
                                         })}
                                     </Text>

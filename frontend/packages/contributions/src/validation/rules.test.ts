@@ -9,10 +9,9 @@ const NOTHING_RESOLVES = { translationExists: () => false };
 
 const field = (overrides: Record<string, unknown> = {}) =>
     ({
-        id: "acme.plugin:sector",
+        id: "sector",
         labelKey: "acme.plugin:sector",
         path: "properties.opencop.element.symbol",
-        order: 60,
         ...overrides,
     }) as never;
 
@@ -26,14 +25,18 @@ describe("validateFilterField", () => {
 
     it("reports every problem, not the first", () => {
         const rules = validateFilterField(
-            field({ id: "kind", path: "properties.opencop.location", order: Number.NaN }),
+            field({
+                id: "kind",
+                path: "properties.opencop.location",
+                placement: { order: Number.NaN },
+            }),
             { translationExists: () => true },
         ).map((p) => p.rule);
 
         expect(rules).toEqual([
             "filterFields.id-reserved",
             "filterFields.path-not-filterable",
-            "filterFields.order-missing",
+            "filterFields.placement-invalid",
         ]);
     });
 });

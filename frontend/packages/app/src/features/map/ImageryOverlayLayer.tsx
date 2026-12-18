@@ -14,6 +14,7 @@ import { buildRasterLayer, type RasterLayerEntry } from "~/features/imagery/rast
 import { useTileReconcile } from "~/features/imagery/use-tile-reconcile.hook";
 import { useTileTokens } from "~/features/imagery/use-tile-tokens.hook";
 import { useRegisterLayers } from "./DeckLayerContext";
+import { useRastersSuspended } from "./core/slices/terrain/terrain.hook";
 import { DECK_PRIORITY_IMAGERY_OVERLAY } from "./deck-layer-priorities";
 
 export function ImageryOverlayLayer(): ReactNode {
@@ -47,9 +48,14 @@ export function ImageryOverlayLayer(): ReactNode {
         [activeSources],
     );
 
-    const tokenById = useTileTokens(tokenizedIds, hasActive);
+    // Flat rasters can't drape on a terrain mesh, so they are suspended while one is drawn.
+    // Suspension rebuilds the layers rather than withholding cached ones: deck.gl finalizes a
+    // removed layer, and a finalized instance never draws again.
+    const suspended = useRastersSuspended();
+    const tokenById = useTileTokens(tokenizedIds, hasActive && !suspended);
 
     const layers = useMemo((): Layer[] => {
+        if (suspended) return [];
         if (!hasActive || activeSources.length === 0) return [];
 
         const data = activeSources.flatMap((source): RasterLayerEntry[] => {
@@ -64,7 +70,7 @@ export function ImageryOverlayLayer(): ReactNode {
         });
 
         return data.length > 0 ? [buildRasterLayer("imagery-overlay", data)] : [];
-    }, [activeSources, hasActive, tokenById]);
+    }, [activeSources, hasActive, tokenById, suspended]);
 
     useRegisterLayers("imagery-overlay", layers, DECK_PRIORITY_IMAGERY_OVERLAY);
 

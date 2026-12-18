@@ -3,11 +3,12 @@
 
 /**
  * Frontend mirror of Core's access-mode rules. Only TCP may write (`W` / `RW`), and Core stores a
- * writing connection only with the egress mapper chosen at creation, so a source's setup proves
- * its write support. A metadata PATCH can neither make a connection writable nor change a writable
- * one's access (`ACCESS_CHANGE_UNSUPPORTED`). If those Core rules change, this module must change
- * with them. Core remains authoritative and fails closed on its own; this module exists so the UI
- * never offers a choice the backend would reject.
+ * writing connection only with an egress mapper, so a source's setup proves its write support.
+ * Access changes go through the configuration endpoint with their mappers, since a metadata PATCH
+ * can neither make a connection writable nor change a writable one's access
+ * (`ACCESS_CHANGE_UNSUPPORTED`). If those Core rules change, this module must change with them.
+ * Core remains authoritative and fails closed on its own; this module exists so the UI never offers
+ * a choice the backend would reject.
  */
 import type { AccessMode, ConnectionSetup, TransportType } from "@opencop/api";
 import { assertNever } from "assert-never";
@@ -72,6 +73,28 @@ export function getAccessIncompatibilityNotice(
         access: getAccessModePresentation(access, t).label,
         transport: t(TRANSPORT_LABEL_KEYS[transportType]),
     });
+}
+
+/**
+ * Why a source can't change to an access mode, or undefined when it can. `allowedModes` is what
+ * its integration lets it change to.
+ */
+export function accessModeUnavailableReason(
+    access: AccessMode,
+    {
+        transportType,
+        allowedModes,
+    }: { transportType: TransportType; allowedModes: readonly AccessMode[] },
+    t: TFunction,
+): string | undefined {
+    if (allowedModes.includes(access)) return undefined;
+    const label = getAccessModePresentation(access, t).label;
+    return isAccessModeIncompatibleByTransport(transportType, access)
+        ? t("dataSources.accessTransportUnsupportedChoice", {
+              access: label,
+              transport: t(TRANSPORT_LABEL_KEYS[transportType]),
+          })
+        : t("dataSources.accessIntegrationUnsupported", { access: label });
 }
 
 /**

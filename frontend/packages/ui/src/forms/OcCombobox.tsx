@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { use, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { Combobox, Portal, Wrap, createListCollection } from "@chakra-ui/react";
+import { Combobox, Portal, createListCollection, type ComboboxRootProps } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { DialogContainerContext } from "../overlays/BaseDialog.tsx";
-import { OcTag } from "./OcTag.tsx";
+import { OcTagList } from "./OcTagList.tsx";
 
-export interface ComboboxItem {
+export interface OcComboboxItem {
     label: string;
     value: string;
 }
 
-export interface OcComboboxProps<T extends ComboboxItem = ComboboxItem> {
+export interface OcComboboxProps<T extends OcComboboxItem = OcComboboxItem> {
     items: T[];
     value: string | string[];
     onValueChange: (value: string | string[]) => void;
@@ -37,10 +37,14 @@ export interface OcComboboxProps<T extends ComboboxItem = ComboboxItem> {
     containerRef?: RefObject<HTMLElement | null>;
     /** Fires when the input loses focus — wire to a form's blur-triggered validation. */
     onBlur?: () => void;
+    /** Control size; `"compact"` matches the 32px compact inputs and selects. */
+    size?: ComboboxRootProps["size"];
+    /** Visual variant; `"flushed"` is the underline-only look of the map-panel forms. */
+    variant?: ComboboxRootProps["variant"];
 }
 
 /** Searchable select with optional multi-select and tag display. */
-export function OcCombobox<T extends ComboboxItem = ComboboxItem>({
+export function OcCombobox<T extends OcComboboxItem = OcComboboxItem>({
     items,
     value,
     onValueChange,
@@ -56,6 +60,8 @@ export function OcCombobox<T extends ComboboxItem = ComboboxItem>({
     openOnClick = true,
     containerRef,
     onBlur,
+    size,
+    variant,
 }: OcComboboxProps<T>) {
     const { t } = useTranslation();
     // Use provided containerRef, or fall back to dialog context (if inside a dialog)
@@ -113,7 +119,7 @@ export function OcCombobox<T extends ComboboxItem = ComboboxItem>({
     const positionerContent = (
         <Combobox.Positioner data-oc-combobox-portal>
             <Combobox.Content>
-                <Combobox.Empty>{emptyMessage ?? t("common.noResults")}</Combobox.Empty>
+                <Combobox.Empty>{emptyMessage ?? t("common:noResults")}</Combobox.Empty>
                 {renderContent
                     ? renderContent(filteredItems)
                     : collection.items.map((item) => (
@@ -139,24 +145,11 @@ export function OcCombobox<T extends ComboboxItem = ComboboxItem>({
             onInputValueChange={(d) => setInputValue(d.inputValue)}
             openOnClick={openOnClick}
             disabled={disabled}
+            size={size}
+            variant={variant}
         >
-            {shouldShowTags && valueArray.length > 0 && (
-                <Wrap gap="2" mb="2">
-                    {valueArray.map((val) => {
-                        const item = items.find((o) => o.value === val);
-                        const label = item?.label ?? val;
-                        return (
-                            <OcTag
-                                key={val}
-                                closable
-                                closeLabel={t("common.removeItem", { item: label })}
-                                onClose={() => handleRemoveTag(val)}
-                            >
-                                {label}
-                            </OcTag>
-                        );
-                    })}
-                </Wrap>
+            {shouldShowTags && (
+                <OcTagList values={valueArray} items={items} onRemove={handleRemoveTag} mb="2" />
             )}
             <Combobox.Control flexWrap="wrap">
                 <Combobox.Input placeholder={placeholder} onBlur={onBlur} />

@@ -1,10 +1,16 @@
 # Copyright 2026 NexTech Solutions LLC
 # SPDX-License-Identifier: Apache-2.0
 
-FROM eclipse-temurin:25-jdk-alpine AS applicationinsights-agent
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS applicationinsights-agent
 
 ARG APPLICATIONINSIGHTS_AGENT_VERSION=3.7.8
 ARG APPLICATIONINSIGHTS_AGENT_SHA256=e8c494f3f9a36f6b99790a4741b03f51988dc5c4244c14cc24be51874ef72e6b
+
+# The verified download below needs wget and CA certificates. This stage only
+# produces the agent jar, so it can use the same pinned Debian image as runtime.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates wget \
+ && rm -rf /var/lib/apt/lists/*
 
 RUN set -eu; \
     name="applicationinsights-agent-${APPLICATIONINSIGHTS_AGENT_VERSION}.jar"; \
@@ -28,26 +34,59 @@ RUN set -eu; \
     echo "failed to download verified Application Insights agent ${APPLICATIONINSIGHTS_AGENT_VERSION}" >&2; \
     exit 1
 
-FROM eclipse-temurin:25-jdk-alpine AS opencop-base
+# Collects the checkout's plugin modules and their bundle (each one's pom.xml and src), checks
+# how they're wired, and keeps the wiring guard's records. The checkout is mounted, not copied, so
+# no layer stores it. This stage reruns on any change to the checkout, but the base below copies
+# only its output, so the base's plugin layers rebuild only when that output changes. A tree
+# without plugins collects nothing.
+FROM alpine:3.24 AS plugin-sources
+RUN --mount=type=bind,target=/context --network=none \
+    set -eu; \
+    mkdir -p /plugins; \
+    sh /context/scripts/list-plugin-modules.sh /context --with-bundle > /plugins/plugin-install-order.txt; \
+    sh /context/scripts/check-plugin-wiring.sh checkout /context /plugins > /dev/null; \
+    while read -r module; do \
+      mkdir -p "/plugins/${module}"; \
+      cp "/context/${module}/pom.xml" "/plugins/${module}/pom.xml"; \
+      if [ -d "/context/${module}/src" ]; then cp -a "/context/${module}/src" "/plugins/${module}/src"; fi; \
+    done < /plugins/plugin-install-order.txt
 
-RUN apk update && apk add --no-cache binutils
+# A glibc JDK, so the jlink'd runtime below runs on the Debian runtime image.
+# The image already ships the binutils jlink needs.
+FROM eclipse-temurin:25-jdk-noble@sha256:847485bed395e7159821278f62e75615f5ecb3b963d81f39c0cb768af7d96215 AS opencop-base
+
+# The plugin wiring check lists each service jar's members with unzip, which this image lacks.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends unzip \
+ && rm -rf /var/lib/apt/lists/*
 
 # -----------------------------------------------------------------------------
 # 1) Build minimal JRE once with jlink
 #
-# Ordering constraint: jlink reads only $JAVA_HOME/jmods and the binutils above,
-# so it must stay ABOVE the Maven steps. Below them it was discarded and rebuilt
-# on every POM or sdk/src change, which is most base rebuilds.
+# Ordering constraint: jlink reads only the JDK in this image, so it must stay
+# ABOVE the Maven steps. Below them it was discarded and rebuilt on every POM
+# or sdk/src change, which is most base rebuilds.
+#
+# --release-info adds the JDK's vendor and exact build (IMPLEMENTOR,
+# JAVA_RUNTIME_VERSION) to the runtime's release file, which a plain jlink
+# leaves out: a release's source bundle finds the runtime's source by them.
+# Only those two are added; the JDK's other entries, such as IMAGE_TYPE="JDK",
+# would describe the JDK rather than this runtime.
 # -----------------------------------------------------------------------------
-RUN "$JAVA_HOME"/bin/jlink \
-    --verbose \
-    --module-path "$JAVA_HOME/jmods" \
-    --add-modules java.se,jdk.unsupported,jdk.management,jdk.net \
-    --strip-debug \
-    --no-man-pages \
-    --no-header-files \
-    --compress=2 \
-    --output /opt/jre/jre-25
+RUN set -eu; \
+    implementor="$(sed -n 's/^IMPLEMENTOR=//p' "$JAVA_HOME/release")"; \
+    runtime_version="$(sed -n 's/^JAVA_RUNTIME_VERSION=//p' "$JAVA_HOME/release")"; \
+    [ -n "$implementor" ] && [ -n "$runtime_version" ] \
+      || { echo "the JDK's release file names no IMPLEMENTOR or JAVA_RUNTIME_VERSION" >&2; exit 1; }; \
+    "$JAVA_HOME"/bin/jlink \
+      --verbose \
+      --add-modules java.se,jdk.unsupported,jdk.management,jdk.net \
+      --strip-debug \
+      --no-man-pages \
+      --no-header-files \
+      --compress=2 \
+      --release-info "add:IMPLEMENTOR=${implementor}:JAVA_RUNTIME_VERSION=${runtime_version}" \
+      --output /opt/jre/jre-25
 
 # Same ordering constraint: the agent stage is pinned by version + SHA-256, so
 # this layer is stable and belongs above anything that churns.
@@ -87,8 +126,10 @@ RUN chmod +x mvnw \
 # 3) Build/install opencop-parent (so children can resolve parent from local .m2)
 COPY opencop-parent/pom.xml opencop-parent/pom.xml
 
+# The shared cache can hold other checkouts' OpenCOP artifacts, plugins included; start without them.
 RUN --mount=type=cache,id=opencop-maven-repository,target=/root/.m2-cache/repository,sharing=locked \
-    ./mvnw -Dmaven.repo.local="$MAVEN_CACHE_REPO" -f opencop-parent/pom.xml clean install -Dskip.unit.tests=true -Dskip.component.tests=true \
+    rm -rf "$MAVEN_CACHE_REPO/com/opencop" \
+ && ./mvnw -Dmaven.repo.local="$MAVEN_CACHE_REPO" -f opencop-parent/pom.xml clean install -Dskip.unit.tests=true -Dskip.component.tests=true \
  && rm -rf "$MAVEN_IMAGE_REPO/com/opencop" \
  && mkdir -p "$MAVEN_IMAGE_REPO/com" \
  && cp -a "$MAVEN_CACHE_REPO/com/opencop" "$MAVEN_IMAGE_REPO/com/"
@@ -109,6 +150,23 @@ RUN --mount=type=cache,id=opencop-maven-repository,target=/root/.m2-cache/reposi
  && mkdir -p "$MAVEN_CACHE_REPO/com" \
  && cp -a "$MAVEN_IMAGE_REPO/com/opencop" "$MAVEN_CACHE_REPO/com/" \
  && ./mvnw -Dmaven.repo.local="$MAVEN_CACHE_REPO" -f sdk/pom.xml clean install -Dskip.unit.tests=true -Dskip.component.tests=true \
+ && rm -rf "$MAVEN_IMAGE_REPO/com/opencop" \
+ && mkdir -p "$MAVEN_IMAGE_REPO/com" \
+ && cp -a "$MAVEN_CACHE_REPO/com/opencop" "$MAVEN_IMAGE_REPO/com/"
+
+# 5) Install the plugin modules, then their bundle, after sdk. They stay at /build/plugins/<name>,
+#    so a service built at /build/<module> finds /build/plugins/bundle/pom.xml and activates its
+#    bundle profile. The wiring guard's records ride along for the service builds:
+#    plugins-digest.txt names the plugin set this base installed, and bundled-plugins.txt lists
+#    each plugin the bundle lists, with the version a consuming service's jar must hold.
+COPY --from=plugin-sources /plugins/ /build/
+RUN --mount=type=cache,id=opencop-maven-repository,target=/root/.m2-cache/repository,sharing=locked \
+    rm -rf "$MAVEN_CACHE_REPO/com/opencop" \
+ && mkdir -p "$MAVEN_CACHE_REPO/com" \
+ && cp -a "$MAVEN_IMAGE_REPO/com/opencop" "$MAVEN_CACHE_REPO/com/" \
+ && while read -r module; do \
+      ./mvnw -Dmaven.repo.local="$MAVEN_CACHE_REPO" -f "${module}/pom.xml" clean install -Dskip.unit.tests=true -Dskip.component.tests=true < /dev/null || exit 1; \
+    done < plugin-install-order.txt \
  && rm -rf "$MAVEN_IMAGE_REPO/com/opencop" \
  && mkdir -p "$MAVEN_IMAGE_REPO/com" \
  && cp -a "$MAVEN_CACHE_REPO/com/opencop" "$MAVEN_IMAGE_REPO/com/"

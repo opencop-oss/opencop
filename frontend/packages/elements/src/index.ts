@@ -28,6 +28,7 @@ export { Ellipse as EllipseGeometry } from "./geometry/Ellipse.ts";
 
 // Style
 export { Style } from "./style/Style.ts";
+export { BaseStyle } from "./style/BaseStyle.ts";
 export { StrokeStyle, StrokePattern } from "./style/StrokeStyle.ts";
 export type { StrokeStyleProps } from "./style/StrokeStyle.ts";
 export { ShapeStyle } from "./style/ShapeStyle.ts";
@@ -74,7 +75,20 @@ export type { PolygonElement } from "./types/Polygon.ts";
 export * from "./event.ts";
 
 // Local persistence
-export { elementFromFeature } from "./elementFromFeature.ts";
+export {
+    elementFromFeature,
+    featureCoordinates,
+    featureElement,
+    featureModifiers,
+    featureType,
+} from "./elementFromFeature.ts";
+export {
+    LEGACY_TYPE_NAMES,
+    type ElementDecoders,
+    type ElementTypeLookup,
+    type ElementTypeSource,
+    type FeatureMeta,
+} from "./element-types.ts";
 
 // Random generators
 export {
@@ -93,3 +107,5 @@ export {
     randomRectangle,
     randomSymbol,
 } from "./random.ts";
+
+export { ELEMENT_STORE_ID } from "./element-store-id.ts";

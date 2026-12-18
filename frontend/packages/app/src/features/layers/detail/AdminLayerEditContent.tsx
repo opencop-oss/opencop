@@ -8,9 +8,10 @@ import type { ReactElement } from "react";
 import { Controller, useForm, type SubmitHandler } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { OcTabSelect, type SelectItem } from "@opencop/ui";
+import { OcTabSelect, type OcSelectItem } from "@opencop/ui";
 import z from "zod";
 import { DrawerEditActions } from "~/features/drawers/DrawerEditActions";
+import { MapVisibilityField } from "~/features/drawers/MapVisibilityField";
 import { getLayerSaveErrorMessage, layerMutations } from "../layers.queries";
 
 interface AdminLayerEditContentProps {
@@ -22,6 +23,7 @@ interface AdminLayerEditContentProps {
 const editLayerSchema = z.object({
     name: z.string().trim().min(1),
     accessScope: z.enum(["PRIVATE", "GLOBAL"]),
+    defaultVisible: z.boolean(),
 });
 
 type EditLayerForm = z.infer<typeof editLayerSchema>;
@@ -35,17 +37,25 @@ export function AdminLayerEditContent({ layer, onDone }: AdminLayerEditContentPr
         defaultValues: {
             name: layer.name,
             accessScope: layer.accessScope,
+            defaultVisible: layer.defaultVisible,
         },
     });
 
-    const accessScopes: SelectItem[] = [
+    const accessScopes: OcSelectItem[] = [
         { label: t("adminLayers.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayers.scopeGlobal"), value: "GLOBAL" },
     ];
 
     const onSubmit: SubmitHandler<EditLayerForm> = async (data) => {
         try {
-            await patch({ id: layer.id, name: data.name, accessScope: data.accessScope });
+            await patch({
+                id: layer.id,
+                ...(formState.dirtyFields.name && { name: data.name }),
+                ...(formState.dirtyFields.accessScope && { accessScope: data.accessScope }),
+                ...(formState.dirtyFields.defaultVisible && {
+                    defaultVisible: data.defaultVisible,
+                }),
+            });
             onDone();
         } catch (err) {
             setError("root", { message: getLayerSaveErrorMessage(err, t) });
@@ -61,7 +71,7 @@ export function AdminLayerEditContent({ layer, onDone }: AdminLayerEditContentPr
                         <Field.RequiredIndicator />
                     </Field.Label>
                     <Input {...register("name")} placeholder={t("adminLayers.enterLayerName")} />
-                    <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                    <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                 </Field.Root>
 
                 <Field.Root>
@@ -74,10 +84,19 @@ export function AdminLayerEditContent({ layer, onDone }: AdminLayerEditContentPr
                                 options={accessScopes}
                                 defaultValue={field.value}
                                 onChange={field.onChange}
+                                listProps={{ "aria-label": t("adminLayers.accessScope") }}
                             />
                         )}
                     />
                 </Field.Root>
+
+                <Controller
+                    name="defaultVisible"
+                    control={control}
+                    render={({ field }) => (
+                        <MapVisibilityField value={field.value} onChange={field.onChange} />
+                    )}
+                />
 
                 <Field.Root>
                     <Field.Label>{t("adminLayers.createdAt")}</Field.Label>
@@ -86,7 +105,7 @@ export function AdminLayerEditContent({ layer, onDone }: AdminLayerEditContentPr
 
                 {layer.description && (
                     <Field.Root>
-                        <Field.Label>{t("common.description")}</Field.Label>
+                        <Field.Label>{t("common:description")}</Field.Label>
                         <Input
                             value={layer.description}
                             disabled

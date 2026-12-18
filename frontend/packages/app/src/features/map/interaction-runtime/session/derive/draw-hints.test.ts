@@ -1,12 +1,20 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import { Polygon } from "@opencop/elements";
 import { polygonGrammar, type ToolDescriptor } from "@opencop/tools";
 import type { Session } from "../session";
 import { drawHintState, sessionDrawHints } from "./draw-hints";
 import { genericDragModel } from "../edit-models/generic-drag.model";
+import { createRuntimeState, type RuntimeState } from "../../state";
+import { INITIAL_INTERACTION_STATE } from "../interaction.store";
+
+/** The runtime state this test reads: its own, fresh per test. */
+let rt: RuntimeState;
+beforeEach(() => {
+    rt = createRuntimeState(INITIAL_INTERACTION_STATE);
+});
 
 /** The session decides the hint phase; the descriptor decides the lines. */
 
@@ -41,8 +49,7 @@ function edit(descriptorId: string | null, custody: boolean): Session {
 
 const polygonDescriptor: ToolDescriptor = {
     id: "polygonTool",
-    label: "polygon",
-    icon: () => null,
+    produces: { store: "fixtures" },
     draw: { grammar: polygonGrammar },
 };
 
@@ -78,7 +85,7 @@ describe("drawHintState", () => {
 
 describe("sessionDrawHints", () => {
     it("gives the grammar's defaults to a tool that declares no hints", () => {
-        const hints = sessionDrawHints(draw(), resolve(polygonDescriptor));
+        const hints = sessionDrawHints(rt, draw(), resolve(polygonDescriptor));
         expect(hints.map((h) => h.key)).toEqual(["drawHints.sequential.start"]);
     });
 
@@ -87,11 +94,11 @@ describe("sessionDrawHints", () => {
             ...polygonDescriptor,
             draw: { grammar: polygonGrammar, hints: () => [{ key: "own" }] },
         };
-        expect(sessionDrawHints(draw(), resolve(own)).map((h) => h.key)).toEqual(["own"]);
+        expect(sessionDrawHints(rt, draw(), resolve(own)).map((h) => h.key)).toEqual(["own"]);
     });
 
     it("gives the host's edit defaults, with Save, to an element edit with no descriptor", () => {
-        const hints = sessionDrawHints(edit(null, true), resolve(polygonDescriptor));
+        const hints = sessionDrawHints(rt, edit(null, true), resolve(polygonDescriptor));
         expect(hints.map((h) => h.key)).toEqual([
             "drawHints.edit.reshapeOrMove",
             "drawHints.edit.save",
@@ -99,7 +106,7 @@ describe("sessionDrawHints", () => {
     });
 
     it("shows Save only over an edit the element store holds", () => {
-        const hints = sessionDrawHints(edit("polygonTool", false), resolve(polygonDescriptor));
+        const hints = sessionDrawHints(rt, edit("polygonTool", false), resolve(polygonDescriptor));
         expect(hints.map((h) => h.key)).toEqual(["drawHints.edit.reshapeOrMove"]);
     });
 
@@ -111,7 +118,7 @@ describe("sessionDrawHints", () => {
                 editModel: { ...genericDragModel, translate: false },
             },
         };
-        const hints = sessionDrawHints(edit("polygonTool", true), resolve(fixed));
+        const hints = sessionDrawHints(rt, edit("polygonTool", true), resolve(fixed));
         expect(hints.map((h) => h.key)).toEqual(["drawHints.edit.reshape", "drawHints.edit.save"]);
     });
 
@@ -124,6 +131,6 @@ describe("sessionDrawHints", () => {
                 },
             },
         };
-        expect(sessionDrawHints(draw(), resolve(broken))).toEqual([]);
+        expect(sessionDrawHints(rt, draw(), resolve(broken))).toEqual([]);
     });
 });

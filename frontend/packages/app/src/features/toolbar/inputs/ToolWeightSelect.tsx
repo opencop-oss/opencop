@@ -5,7 +5,7 @@ import { Flex } from "@chakra-ui/react";
 import { LuCheck } from "react-icons/lu";
 import { type ReactElement } from "react";
 import type { WeightStyleSpec } from "../specs";
-import { useStyleValue, createStyleChangeHandler } from "../tool.hooks";
+import { useStyleValue, useStyleChangeHandler } from "../tool.hooks";
 
 const WEIGHT_PRESETS = [1, 2, 3, 4, 6, 8, 12, 16];
 
@@ -15,13 +15,13 @@ const WEIGHT_PRESETS = [1, 2, 3, 4, 6, 8, 12, 16];
  */
 export function ToolWeightSelect({
     spec,
-    toolKey,
+    elementType,
 }: {
     spec: WeightStyleSpec;
-    toolKey: string;
+    elementType: string;
 }): ReactElement {
-    const current = useStyleValue(toolKey, spec.label, spec.input.defaultValue);
-    const onChange = createStyleChangeHandler(spec.input, toolKey, spec.label);
+    const current = useStyleValue(elementType, spec.label, spec.input.defaultValue);
+    const onChange = useStyleChangeHandler(spec.input, elementType, spec.label);
 
     return (
         <Flex direction="column" gap="0" py="1" minW="140px">

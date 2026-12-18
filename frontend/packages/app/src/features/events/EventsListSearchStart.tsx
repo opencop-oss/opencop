@@ -7,9 +7,9 @@ import type { Element } from "@opencop/elements";
 import { useDebouncedValue, useThrottledValue } from "@tanstack/react-pacer";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { PanelSearch } from "@opencop/ui";
 import { ErrorBoundaryWrapper } from "~/features/errors/ErrorBoundaryWrapper";
 import { useHistoricalMode } from "~/features/historical/data-plane/historical.store";
-import { EventSearchInput } from "./EventSearchInput";
 import { EventSearchResults } from "./EventSearchResults";
 import { EventsListLayout } from "./EventsListLayout";
 import { MIN_QUERY_LENGTH, searchElements } from "./event-search.util";
@@ -49,6 +49,7 @@ function EventsSearchUnavailable() {
 }
 
 function EventsListSearchContent({ query, onQueryChange }: EventsListSearchStartProps) {
+    const { t } = useTranslation();
     const hasQuery = query.trim().length >= MIN_QUERY_LENGTH;
     const elements = useAllElements({ enabled: hasQuery });
     const [throttledElements] = useThrottledValue(elements, { wait: ELEMENTS_THROTTLE_MS });
@@ -70,7 +71,14 @@ function EventsListSearchContent({ query, onQueryChange }: EventsListSearchStart
 
     return (
         <EventsListLayout
-            controls={<EventSearchInput query={query} onQueryChange={onQueryChange} />}
+            controls={
+                <PanelSearch
+                    value={query}
+                    onChange={onQueryChange}
+                    placeholder={t("events.searchPlaceholder")}
+                    label={t("events.searchLabel")}
+                />
+            }
         >
             <ErrorBoundaryWrapper componentName="EventSearchResults">
                 <EventSearchResultsContent

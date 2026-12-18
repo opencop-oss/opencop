@@ -12,7 +12,7 @@ interface HistoryTimelineProps {
 
 export function HistoryTimeline({ entries }: HistoryTimelineProps) {
     return (
-        <VStack flex={1} overflowY="auto" align="stretch">
+        <VStack flex={1} overflowY="auto" align="stretch" gap="0">
             {entries.length > 0 ? (
                 entries.map((entry, index) => (
                     <HistoryEntryCard

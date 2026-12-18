@@ -150,3 +150,15 @@ describe("EventDetail — Push", () => {
         },
     );
 });
+
+describe("EventDetail — tabs", () => {
+    it("shows the icon-only tab strip with the information panel selected", () => {
+        renderFor("source-1", "point");
+        expect(screen.getByRole("tablist", { name: "Event details" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Info" })).toHaveAttribute("aria-selected", "true");
+        expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
+            "aria-selected",
+            "false",
+        );
+    });
+});

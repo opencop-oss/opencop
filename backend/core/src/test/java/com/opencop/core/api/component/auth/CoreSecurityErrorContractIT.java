@@ -79,13 +79,16 @@ class CoreSecurityErrorContractIT {
               chainMvc
                   .perform(get("/v1/security-error-probe/permitted").with(user("permitted-user")))
                   .andExpect(status().isNoContent());
-              chainMvc
-                  .perform(get("/v1/security-error-probe/permitted"))
-                  .andExpect(status().isUnauthorized())
-                  .andExpect(content().contentType("application/json"))
-                  .andExpect(content().json(UNAUTHORIZED_BODY, JsonCompareMode.STRICT))
-                  .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                  .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
+              for (var path :
+                  new String[] {"/v1/security-error-probe/permitted", "/v1/app-metadata"}) {
+                chainMvc
+                    .perform(get(path))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(content().contentType("application/json"))
+                    .andExpect(content().json(UNAUTHORIZED_BODY, JsonCompareMode.STRICT))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE));
+              }
             });
   }
 

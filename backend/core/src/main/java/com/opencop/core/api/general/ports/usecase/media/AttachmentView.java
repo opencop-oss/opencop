@@ -3,6 +3,7 @@
 
 package com.opencop.core.api.general.ports.usecase.media;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.opencop.core.sdk.model.media.MediaRecord;
@@ -16,8 +17,14 @@ import java.util.List;
 })
 public sealed interface AttachmentView permits AttachmentView.File, AttachmentView.Url {
 
-  record File(MediaRecord record, String url, List<ThumbnailRef> thumbnails)
+  /** The JSON name of the stored media or URL an attachment view carries. */
+  String WIRE_NAME = "record";
+
+  /** Answered as {@code record} in JSON, the name clients read. */
+  record File(
+      @JsonProperty(WIRE_NAME) MediaRecord mediaRecord, String url, List<ThumbnailRef> thumbnails)
       implements AttachmentView {}
 
-  record Url(MediaUrlRecord record) implements AttachmentView {}
+  /** Answered as {@code record} in JSON, the name clients read. */
+  record Url(@JsonProperty(WIRE_NAME) MediaUrlRecord mediaUrlRecord) implements AttachmentView {}
 }

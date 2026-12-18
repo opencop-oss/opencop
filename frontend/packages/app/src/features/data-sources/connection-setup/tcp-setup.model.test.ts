@@ -202,6 +202,12 @@ describe("buildTcpRequest", () => {
         expect(files).toEqual({ keyStore: [keyStore] });
     });
 
+    it("carries the changed settings when there are any", () => {
+        const settings = { presence: { group: "Red", latitude: 12.5 } };
+
+        expect(buildTcpRequest({ ...selection, settings }).request.settings).toEqual(settings);
+    });
+
     it("sends only the egress mapper for Write and both mappers for Read & Write", () => {
         const write = buildTcpRequest({ ...selection, access: "W" }).request;
         expect(write).toMatchObject({ access: "W", egressMapperId: "egress-a" });

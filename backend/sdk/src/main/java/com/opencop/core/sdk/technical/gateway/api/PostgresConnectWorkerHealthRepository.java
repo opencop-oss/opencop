@@ -17,12 +17,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
 /**
  * Postgres-backed Connect worker health writer and route-fresh resolver.
@@ -32,8 +34,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
  * the behavior.
  *
  * <p>Spring Data JPA native queries could execute this SQL, but an entity/projection wrapper would
- * not make the PostgreSQL-specific heartbeat upserts, expiry interval math, registry clearing, or
- * {@code DISTINCT ON} route-fresh lookup more domain-oriented.
+ * not make the PostgreSQL-specific heartbeat upserts, conditional expiry, or {@code DISTINCT ON}
+ * route-fresh lookup more domain-oriented.
  *
  * <p>In a future K8s deployment, pod readiness can own "is this worker up?" truth. This table may
  * then shrink toward app-level metadata such as {@code connection_count}, {@code started_at}, and
@@ -58,6 +60,34 @@ public class PostgresConnectWorkerHealthRepository
        WHERE stopped_at IS NULL
          AND heartbeat_expires_at > now()
        ORDER BY instance_id, last_heartbeat_at DESC, heartbeat_sequence DESC
+      """;
+
+  // Unlike the DISTINCT ON route lookup, the startup snapshot includes an instance's older active
+  // registrations.
+  // TODO: Migrate to JPA while retaining older active registrations in the startup snapshot.
+  private static final String STARTUP_SNAPSHOT_SQL =
+      """
+      SELECT instance_id,
+             started_at,
+             connection_count,
+             registration_id,
+             heartbeat_sequence
+        FROM profiles.connect_worker_run
+       WHERE stopped_at IS NULL
+         AND heartbeat_expires_at > now()
+      """;
+
+  // The registration/sequence guard makes the expiry atomic: a worker whose heartbeat advanced
+  // after the snapshot is never expired.
+  // TODO: Migrate to JPA while retaining the atomic registration/sequence guard.
+  private static final String EXPIRE_UNCHANGED_STARTUP_WORKERS_SQL =
+      """
+      UPDATE profiles.connect_worker_run
+         SET heartbeat_expires_at = now()
+       WHERE registration_id = :registrationId
+         AND heartbeat_sequence = :baselineSequence
+         AND stopped_at IS NULL
+         AND heartbeat_expires_at > now()
       """;
 
   private static final RowMapper<ConnectInstanceInfo> INSTANCE_INFO_MAPPER =
@@ -151,12 +181,7 @@ public class PostgresConnectWorkerHealthRepository
 
   @Override
   public List<ConnectInstanceInfo> getRoutableInstances(Duration freshnessWait) {
-    return getRoutableInstances(freshnessWait, 1);
-  }
-
-  @Override
-  public List<ConnectInstanceInfo> getRoutableInstances(Duration freshnessWait, int minimumCount) {
-    return waitForRoutableInstances(freshInstanceInfos(), freshnessWait, Math.max(1, minimumCount));
+    return waitForRoutableInstances(freshInstanceInfos(), freshnessWait, 1);
   }
 
   @Override
@@ -166,14 +191,36 @@ public class PostgresConnectWorkerHealthRepository
         baselineInfos, freshnessWait, Math.max(1, baselineInfos.size()));
   }
 
+  @Override
+  public List<ConnectInstanceInfo> getRoutableInstancesForStartup(
+      Duration freshnessWait, int minimumCount) {
+    var capturedSequences = captureActiveRegistrationSequences();
+    var routableInstances =
+        waitForRoutableInstances(
+            freshnessWait,
+            Math.max(1, minimumCount),
+            info -> isFreshAfterStartupSnapshot(info, capturedSequences));
+
+    if (!Thread.currentThread().isInterrupted()) {
+      expireUnchangedStartupRegistrations(capturedSequences);
+    }
+    return routableInstances;
+  }
+
   private List<ConnectInstanceInfo> waitForRoutableInstances(
       List<ConnectInstanceInfo> baselineInfos, Duration freshnessWait, int requiredCount) {
     var baseline = byInstanceId(baselineInfos);
+    return waitForRoutableInstances(
+        freshnessWait, requiredCount, info -> isFreshAfterBaseline(info, baseline));
+  }
+
+  private List<ConnectInstanceInfo> waitForRoutableInstances(
+      Duration freshnessWait, int requiredCount, Predicate<ConnectInstanceInfo> isRouteFresh) {
     var deadline = Instant.now().plus(freshnessWait);
 
     while (true) {
       var current = freshInstanceInfos();
-      var routable = current.stream().filter(info -> isFreshAfterBaseline(info, baseline)).toList();
+      var routable = current.stream().filter(isRouteFresh).toList();
 
       if (routable.size() >= requiredCount || !Instant.now().isBefore(deadline)) {
         return routable;
@@ -185,22 +232,41 @@ public class PostgresConnectWorkerHealthRepository
     }
   }
 
-  @Override
-  public void clearInstanceRegistry() {
+  private Map<String, Long> captureActiveRegistrationSequences() {
     try {
-      // Local/Compose startup repair: expire rows that may represent previous runs before waiting
-      // for fresh heartbeats. K8s readiness and pod identity may remove or replace this clear.
-      jdbc.update(
-          """
-          UPDATE profiles.connect_worker_run
-             SET heartbeat_expires_at = now()
-           WHERE stopped_at IS NULL
-             AND heartbeat_expires_at > now()
-          """,
-          Map.of());
-      log.info("Expired active Connect worker health rows before startup readiness wait");
+      var capturedSequences = new HashMap<String, Long>();
+      for (var info : jdbc.query(STARTUP_SNAPSHOT_SQL, INSTANCE_INFO_MAPPER)) {
+        if (info.hasRouteFreshnessFields()) {
+          capturedSequences.put(info.registrationId(), info.heartbeatSequence());
+        }
+      }
+      return capturedSequences;
     } catch (DataAccessException e) {
-      log.warn("Failed to clear Connect worker health registry: {}", e.getMessage());
+      log.warn(
+          "Failed to capture active Connect worker registrations for startup: {}", e.getMessage());
+      throw e;
+    }
+  }
+
+  private void expireUnchangedStartupRegistrations(Map<String, Long> capturedSequences) {
+    if (capturedSequences.isEmpty()) {
+      return;
+    }
+
+    try {
+      var parameters =
+          capturedSequences.entrySet().stream()
+              .map(
+                  entry ->
+                      new MapSqlParameterSource()
+                          .addValue("registrationId", entry.getKey())
+                          .addValue("baselineSequence", entry.getValue()))
+              .toArray(SqlParameterSource[]::new);
+      jdbc.batchUpdate(EXPIRE_UNCHANGED_STARTUP_WORKERS_SQL, parameters);
+    } catch (DataAccessException e) {
+      log.warn(
+          "Failed to expire unchanged Connect worker registrations after startup: {}",
+          e.getMessage());
       throw e;
     }
   }
@@ -235,6 +301,17 @@ public class PostgresConnectWorkerHealthRepository
 
     return !current.registrationId().equals(previous.registrationId())
         || current.heartbeatSequence() > previous.heartbeatSequence();
+  }
+
+  private static boolean isFreshAfterStartupSnapshot(
+      ConnectInstanceInfo current, Map<String, Long> capturedSequences) {
+    if (!current.hasRouteFreshnessFields()) {
+      return false;
+    }
+
+    var registrationId = current.registrationId();
+    var baselineSequence = capturedSequences.get(registrationId);
+    return baselineSequence == null || current.heartbeatSequence() > baselineSequence;
   }
 
   private static boolean sleepUntilNextPoll(Instant deadline) {

@@ -26,49 +26,50 @@ export function HistoryEntryCard({ entry, isLast }: { entry: HistoryEntry; isLas
     const actionConfig = getActionConfig(entry.action);
 
     return (
-        <Flex gap={3}>
-            <VStack align="center" justify="center" width="24px" flexShrink={0}>
+        <Flex gap={2} px="1">
+            <VStack align="center" justify="center" width="16px" flexShrink={0} gap="1">
                 <Circle
                     bg={actionConfig.bgColor}
                     flexShrink={0}
                     alignItems="center"
                     justifyContent="center"
-                    w="15px"
-                    h="15px"
+                    w="14px"
+                    h="14px"
                 >
-                    <Icon as={actionConfig.icon} color="white" boxSize="10px" />
+                    <Icon as={actionConfig.icon} color="white" boxSize="8px" />
                 </Circle>
-                {!isLast && <Flex width="2px" flex={1} bg="whiteAlpha.200" minHeight="20px" />}
+                {!isLast && <Flex width="2px" flex={1} bg="whiteAlpha.200" minHeight="12px" />}
             </VStack>
 
-            <VStack gap="4px" pb={isLast ? 0 : 4} flex={1} align="stretch">
-                <Flex justify="space-between" align="flex-start">
-                    <Text fontSize="sm" fontWeight={600}>
+            <VStack gap="0" pb={isLast ? 0 : 2} flex={1} align="stretch" minW={0}>
+                <Flex justify="space-between" align="baseline">
+                    <Text fontSize="xs" fontWeight={600}>
                         {entry.description}
                     </Text>
-                    <Text fontSize="xs" opacity={0.5} flexShrink={0} ml={2}>
+                    <Text fontSize="2xs" color="fg.muted" flexShrink={0} ml={2}>
                         {formatRelativeTime(new Date(entry.timestamp), timezone)}
                     </Text>
                 </Flex>
-                <Text fontSize="xs" opacity={0.6}>
+                <Text fontSize="2xs" color="fg.muted">
                     {t("timeline.by", { author: entry.author })}
                 </Text>
 
                 {entry.changes && Object.keys(entry.changes).length > 0 && (
                     <VStack
-                        gap="8px"
-                        mt={2}
-                        p={3}
+                        gap="1"
+                        mt={1}
+                        px={2}
+                        py={1.5}
                         bg="glass.subtle"
-                        borderRadius="md"
+                        borderRadius="sm"
                         align="stretch"
                     >
                         {Object.entries(entry.changes).map(([key, change]) => (
-                            <VStack key={key} gap="4px" align="stretch">
-                                <Text fontSize="xs" opacity={0.7} fontWeight={600}>
+                            <VStack key={key} gap="0.5" align="stretch">
+                                <Text fontSize="2xs" color="fg.muted" fontWeight={600}>
                                     {formatKey(key)}
                                 </Text>
-                                <Flex align="center" gap={2} flexWrap="wrap">
+                                <Flex align="center" gap={1.5} flexWrap="wrap" fontSize="xs">
                                     <ChangeValue value={change.old} />
                                     <Text opacity={0.4}>→</Text>
                                     <ChangeValue value={change.new} />

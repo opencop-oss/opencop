@@ -164,16 +164,61 @@ describe.sequential("operational configuration sanitization", () => {
         expect(dockerfile).not.toMatch(
             /ci\/e2e-base|\.gitlab-ci|latest LTS|Cloudflare|prod\/demo|Demo \/ production-style/i,
         );
+        // These are the only stages, in this order. Every registry base image
+        // is pinned by digest; the compliance toolkit image comes from CI, which
+        // names it by its release tag. The shipped image is the Debian runtime stage, or
+        // in CI the same stage with /licenses added; the plugin stages are a separate
+        // target the runtime never copies from. An added stage fails here until this
+        // list is updated with it.
+        const fromInstructions = dockerInstructions.filter((line) => /^FROM\s/i.test(line));
+        const expectedFroms = [
+            /^FROM node:24\.22\.3-alpine@sha256:[0-9a-f]{64} AS manifests$/,
+            /^FROM node:24\.22\.3-alpine@sha256:[0-9a-f]{64} AS deps$/,
+            /^FROM deps AS plugins-build$/,
+            /^FROM scratch AS plugins$/,
+            /^FROM deps AS build$/,
+            /^FROM caddy:2\.11-alpine@sha256:[0-9a-f]{64} AS caddy$/,
+            /^FROM debian:trixie-slim@sha256:[0-9a-f]{64} AS runtime$/,
+            /^FROM scratch AS third-party-notices$/,
+            /^FROM \$\{COMPLIANCE_TOOLS_IMAGE\} AS compliance$/,
+            /^FROM runtime AS runtime-licensed$/,
+            /^FROM \$\{FINAL_STAGE\}$/,
+        ];
+        expect(fromInstructions).toHaveLength(expectedFroms.length);
+        expectedFroms.forEach((from, index) => expect(fromInstructions[index]).toMatch(from));
+        // Without CI's inputs the build ships the runtime stage, without /licenses.
+        expect(dockerInstructions).toContain("ARG COMPLIANCE_TOOLS_IMAGE=scratch");
+        expect(dockerInstructions).toContain("ARG FINAL_STAGE=runtime");
         for (const instruction of [
-            "FROM node:24.22.1-alpine AS build",
             "RUN npm ci",
             "RUN npm exec vite -- build --mode ${BUILD_MODE}",
-            "FROM caddy:2.11-alpine",
+            "RUN node scripts/plugin-build/build-plugins.ts --mode ${BUILD_MODE} --out /plugins-out \\",
+            "COPY --from=build /app/dist /usr/share/caddy/",
+            "COPY --from=caddy /usr/bin/caddy /usr/bin/caddy",
             "USER nobody",
             'CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]',
         ]) {
             expect(dockerInstructions).toContain(instruction);
         }
+        // The image ships no plugins: only the plugins target copies from the plugin build.
+        expect(dockerInstructions.filter((line) => /^COPY --from=plugins/.test(line))).toEqual([
+            "COPY --from=plugins-build /plugins-out /",
+        ]);
+        expect(dockerInstructions.some((line) => /com\.opencop\.image\.web-plugins/.test(line))).toBe(false);
+        // Every workspace takes the image's version after the source is copied in and
+        // before anything is built, so plugins built for the image report it too.
+        const stamp = dockerInstructions.indexOf(
+            'npm pkg set "version=$APP_VERSION" --workspaces --include-workspace-root; \\',
+        );
+        expect(stamp).toBeGreaterThan(dockerInstructions.indexOf("COPY . ."));
+        expect(stamp).toBeLessThan(
+            dockerInstructions.indexOf("RUN npm exec vite -- build --mode ${BUILD_MODE}"),
+        );
+        expect(stamp).toBeLessThan(
+            dockerInstructions.indexOf(
+                "RUN node scripts/plugin-build/build-plugins.ts --mode ${BUILD_MODE} --out /plugins-out \\",
+            ),
+        );
 
         const caddyfile = fs.readFileSync("docker/Caddyfile", "utf8");
         const caddyDirectives = uncommentedLines(caddyfile).map((line) => line.trim());
@@ -192,18 +237,12 @@ describe.sequential("operational configuration sanitization", () => {
     });
 
     it("documents the active overrides and active npm audit exceptions", () => {
-        const lockPolicyAllowlist = fs.readFileSync(
-            "scripts/check-npm-lock-policy.allowlist.json",
-            "utf8",
+        const lockPolicyAllowlist: { name: string; version: string }[] = JSON.parse(
+            fs.readFileSync("scripts/check-npm-lock-policy.allowlist.json", "utf8"),
         );
-        expect(lockPolicyAllowlist).toBe("[]\n");
-        expect(JSON.parse(lockPolicyAllowlist)).toEqual([]);
 
-        // image-size (GHSA-w3rx-r6r6-pgpr): the fixed 2.x breaks texture-compressor's
-        // 0.7 API, and the vulnerable code is unreachable in the browser bundle.
-        // maplibre-gl (GHSA-jrc7-96c5-q579): the only fix is a 5.x → 6.x major
-        // bump, and DOM.sanitize is reachable only from AttributionControl, which
-        // every map construction disables.
+        // maplibre-gl (GHSA-jrc7-96c5-q579): 5.24.1 carries the backported fix, but
+        // the advisory's range still flags every 5.x release.
         // See the "Active npm audit Allowlist Entries" section of the guide.
         const auditAllowlist = JSON.parse(
             fs.readFileSync("scripts/check-npm-audit-allowlist.json", "utf8"),
@@ -212,29 +251,33 @@ describe.sequential("operational configuration sanitization", () => {
             auditAllowlist
                 .map((entry: { package: string; id: string }) => `${entry.package}:${entry.id}`)
                 .sort(),
-        ).toEqual([
-            "image-size:GHSA-w3rx-r6r6-pgpr",
-            "maplibre-gl:GHSA-jrc7-96c5-q579",
-        ]);
+        ).toEqual(["maplibre-gl:GHSA-jrc7-96c5-q579"]);
 
         const guide = fs.readFileSync("DEPENDENCY-OVERRIDES.md", "utf8");
-        expect(guide).toContain("No lockfile-policy exceptions are active.");
         expect(guide).not.toMatch(
             /### react-router|## Accepted Advisories|opencop\/opencop-web[#|!]/,
         );
 
         const sectionAfter = (heading: string) => guide.split(heading, 2)[1]?.split(/\n## /, 1)[0];
 
+        // Every lockfile-policy exception is documented under its own heading, and none is left
+        // documented after its entry is removed.
+        const lockPolicyExceptions = sectionAfter("## Active Lockfile-Policy Allowlist Entries");
+        expect(lockPolicyExceptions?.match(/^### .+$/gm) ?? []).toEqual(
+            lockPolicyAllowlist.map(({ name, version }) => `### ${name} → ${version}`),
+        );
+
         const activeOverrides = sectionAfter("## Active Overrides");
         expect(activeOverrides?.match(/^### .+$/gm)).toEqual([
-            "### handlebars → 4.7.10",
             "### fflate → 0.8.3",
             "### @chakra-ui/cli › zod → $zod",
+            "### @typescript-eslint/typescript-estree › minimatch → ^11.0.8",
+            "### replace-in-file › glob → ^14.0.6",
+            "### @luma.gl/gltf › @loaders.gl/textures → 4.5.4",
         ]);
 
         const auditExceptions = sectionAfter("## Active npm audit Allowlist Entries");
         expect(auditExceptions?.match(/^### .+$/gm)).toEqual([
-            "### image-size — GHSA-w3rx-r6r6-pgpr",
             "### maplibre-gl — GHSA-jrc7-96c5-q579",
         ]);
     });

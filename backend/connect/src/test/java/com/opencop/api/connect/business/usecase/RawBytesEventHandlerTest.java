@@ -39,28 +39,28 @@ class RawBytesEventHandlerTest {
     handler.handle(serverId, rawBytes);
 
     verify(kafkaTemplate).send(recordCaptor.capture());
-    ProducerRecord<String, byte[]> record = recordCaptor.getValue();
+    ProducerRecord<String, byte[]> producerRecord = recordCaptor.getValue();
 
-    assertThat(record.topic()).isEqualTo("test-topic");
+    assertThat(producerRecord.topic()).isEqualTo("test-topic");
 
-    // changed approaches, we don't set key now
-    // assertThat(record.key()).isEqualTo(sourceId.toString());
+    // Keying by source keeps one connection's messages in socket order through the raw stage.
+    assertThat(producerRecord.key()).isEqualTo(serverId.toString());
 
     // Verify value is raw bytes
-    assertThat(record.value()).isEqualTo(rawBytes);
+    assertThat(producerRecord.value()).isEqualTo(rawBytes);
 
     // Verify headers
-    assertThat(record.headers().lastHeader(OpencopKafkaHeaders.SOURCE_ID.getName()).value())
+    assertThat(producerRecord.headers().lastHeader(OpencopKafkaHeaders.SOURCE_ID.getName()).value())
         .isEqualTo(serverId.toString().getBytes(StandardCharsets.UTF_8));
 
-    assertThat(record.headers().lastHeader(OpencopKafkaHeaders.OBJECT_ID.getName())).isNotNull();
-    assertThat(record.headers().lastHeader(OpencopKafkaHeaders.OBJECT_ID.getName()).value())
+    assertThat(producerRecord.headers().lastHeader(OpencopKafkaHeaders.OBJECT_ID.getName()))
+        .isNotNull();
+    assertThat(producerRecord.headers().lastHeader(OpencopKafkaHeaders.OBJECT_ID.getName()).value())
         .isNotEmpty();
 
-    // opencop-type is set by KafkaProducer to event.getClass().getName()
-    // For byte[], the class name is "[B" (NOT "[B]")
-    assertThat(record.headers().lastHeader(OpencopKafkaHeaders.OPENCOP_TYPE.getName()).value())
-        .isEqualTo("[B".getBytes(StandardCharsets.UTF_8));
+    // The raw topic carries bytes only; its type header is kept for the host's own records.
+    assertThat(producerRecord.headers().lastHeader(OpencopKafkaHeaders.OPENCOP_TYPE.getName()))
+        .isNull();
   }
 
   @Test
@@ -89,7 +89,7 @@ class RawBytesEventHandlerTest {
     handler.handle(serverId, emptyBytes);
 
     verify(kafkaTemplate).send(recordCaptor.capture());
-    ProducerRecord<String, byte[]> record = recordCaptor.getValue();
-    assertThat(record.value()).isEmpty();
+    ProducerRecord<String, byte[]> producerRecord = recordCaptor.getValue();
+    assertThat(producerRecord.value()).isEmpty();
   }
 }

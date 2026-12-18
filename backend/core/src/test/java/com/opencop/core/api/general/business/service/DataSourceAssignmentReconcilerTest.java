@@ -13,7 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.model.connect.ConnectInstanceInfo;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
@@ -22,8 +21,10 @@ import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
 import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.DataSourceReadFilter;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.model.visibility.RecordVisibility;
 import com.opencop.core.sdk.ports.gateway.api.ConnectInstanceResolver;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -47,14 +48,14 @@ class DataSourceAssignmentReconcilerTest {
 
   private DataSourceRepository dataSourceRepository;
   private ConnectInstanceResolver instanceResolver;
-  private SocketReconciliationNudgePublisher nudgePublisher;
+  private NudgePublisher nudgePublisher;
   private DataSourceAssignmentReconciler reconciler;
 
   @BeforeEach
   void setUp() {
     dataSourceRepository = mock(DataSourceRepository.class);
     instanceResolver = mock(ConnectInstanceResolver.class);
-    nudgePublisher = mock(SocketReconciliationNudgePublisher.class);
+    nudgePublisher = mock(NudgePublisher.class);
     reconciler =
         new DataSourceAssignmentReconciler(
             dataSourceRepository,
@@ -79,7 +80,7 @@ class DataSourceAssignmentReconcilerTest {
     order
         .verify(dataSourceRepository)
         .setAssignedInstance(SOURCE_ID, REPLACEMENT_INSTANCE_ID, null);
-    order.verify(nudgePublisher).requestReconciliation();
+    order.verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -93,7 +94,7 @@ class DataSourceAssignmentReconcilerTest {
 
     assertEquals(1, result.reassignedCount());
     verify(dataSourceRepository).setAssignedInstance(SOURCE_ID, REPLACEMENT_INSTANCE_ID, null);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -116,7 +117,7 @@ class DataSourceAssignmentReconcilerTest {
     verify(dataSourceRepository).setAssignedInstance(SOURCE_ID, REPLACEMENT_A, null);
     verify(dataSourceRepository).setAssignedInstance(SOURCE_TWO_ID, REPLACEMENT_B, null);
     verify(dataSourceRepository).setAssignedInstance(SOURCE_THREE_ID, REPLACEMENT_A, null);
-    verify(nudgePublisher, times(1)).requestReconciliation();
+    verify(nudgePublisher, times(1)).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -133,7 +134,7 @@ class DataSourceAssignmentReconcilerTest {
     assertEquals(0, result.reassignedCount());
     verify(instanceResolver).getRoutableInstancesForCurrentRegistry(any());
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -147,7 +148,7 @@ class DataSourceAssignmentReconcilerTest {
     verify(instanceResolver, never()).getAllInstanceIds();
     verify(instanceResolver, never()).getRoutableInstancesForCurrentRegistry(any());
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -161,7 +162,7 @@ class DataSourceAssignmentReconcilerTest {
     assertEquals(1, result.enabledSocketCount());
     assertEquals(0, result.reassignedCount());
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -169,13 +170,13 @@ class DataSourceAssignmentReconcilerTest {
     when(dataSourceRepository.findAll(ENABLED_ACTIVE_FILTER))
         .thenReturn(List.of(socketSource(true, STALE_INSTANCE_ID)));
     whenBatchRoutableInstances(List.of(connectInfo(REPLACEMENT_INSTANCE_ID, 0)));
-    doThrow(new IllegalStateException("boom")).when(nudgePublisher).requestReconciliation();
+    doThrow(new IllegalStateException("boom")).when(nudgePublisher).publish(any());
 
     var result = reconciler.reconcileOnce();
 
     assertEquals(1, result.reassignedCount());
     verify(dataSourceRepository).setAssignedInstance(SOURCE_ID, REPLACEMENT_INSTANCE_ID, null);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   private static ConnectInstanceInfo connectInfo(String instanceId, int connectionCount) {

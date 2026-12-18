@@ -5,16 +5,15 @@ package com.opencop.processor.component.consumer.raw;
 
 import static org.mockito.Mockito.mock;
 
-import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.EventDecoderRegistry;
-import com.opencop.processor.business.usecase.event.MapRawToGeoHandler;
 import com.opencop.processor.component.consumer.realtime.RecordingFeatureProducer;
 import com.opencop.processor.ports.business.usecase.event.RawEventHandler;
 import com.opencop.processor.technical.observability.mapping.MappingObservationFailureReporter;
 import com.opencop.processor.technical.observability.mapping.RealtimeMappingOutcomeObservability;
 import com.opencop.processor.technical.spring.config.RealtimeMappingOutcomeConfig;
 import com.opencop.processor.technical.spring.consumer.RawIngestConsumer;
+import com.opencop.processor.testfixture.event.MapRawToGeoHandlerFixture;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.geojson.Feature;
@@ -58,14 +57,13 @@ public class RawIngestConsumerComponentTestContext {
       MessageBrokerProducer<byte[]> rawDltProducer,
       RealtimeMappingOutcomeObservability mappingObservability,
       MappingObservationFailureReporter observationFailureReporter) {
-    return new MapRawToGeoHandler(
-        eventDecoderRegistry,
-        mappedProducer,
-        new ObjectMapper(),
-        mock(BlobClient.class),
-        rawDltProducer,
-        mappingObservability,
-        observationFailureReporter);
+    return MapRawToGeoHandlerFixture.handler()
+        .decodingWith(eventDecoderRegistry)
+        .publishingTo(mappedProducer)
+        .readingEnvelopesWith(new ObjectMapper())
+        .deadLetteringTo(rawDltProducer)
+        .observedBy(mappingObservability, observationFailureReporter)
+        .build();
   }
 
   @Bean(name = "rawFactory")

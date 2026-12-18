@@ -23,6 +23,7 @@ import { AdminImageryView } from "./views/admin/AdminImageryView";
 import { AdminBannersView } from "./views/admin/AdminBannersView";
 import { AdminRuntimeFeaturesView } from "./views/admin/AdminRuntimeFeaturesView";
 import { AdminPluginsView } from "./views/admin/AdminPluginsView";
+import { AdminLicenseView } from "./views/admin/AdminLicenseView";
 import { FeatureFlaggedRoute } from "./features/admin/runtime-features/FeatureFlaggedRoute";
 import { AccessDenied } from "./views/auth/AccessDenied";
 import { LoggedOut } from "./views/auth/LoggedOut";
@@ -41,6 +42,7 @@ import { tileQueries } from "./features/imagery/imagery.queries";
 import { shouldEnableSource } from "./features/filters/panel-exclusion.util";
 import { RegisterMySources } from "./features/websocket/RegisterMySources";
 import { PluginLoader } from "./features/plugin-manager/PluginLoader";
+import { appHost, appInteraction } from "./features/contributions/app-host";
 import { NativeSubjectInstaller } from "./features/contributions/NativeSubjectInstaller";
 import { StreamPipManager } from "./features/events/StreamPipManager";
 
@@ -48,6 +50,8 @@ import { StreamPipManager } from "./features/events/StreamPipManager";
 function AppProviders() {
     return (
         <HostProviders
+            host={appHost}
+            interaction={appInteraction}
             queryClient={queryClient}
             ingestPolicy={{ shouldEnableOnRegister: shouldEnableSource }}
             effects={
@@ -254,6 +258,13 @@ export const router = createBrowserRouter([
                                 path: "plugins",
                                 element: <AdminPluginsView />,
                                 handle: { subtitleKey: "adminPanel.subtitlePlugins" },
+                            },
+                            {
+                                // Role-gated only: a flag could hide the one page that explains why
+                                // a site is restricted. Pinned by router.test.ts.
+                                path: "license",
+                                element: <AdminLicenseView />,
+                                handle: { subtitleKey: "adminPanel.subtitleLicense" },
                             },
                         ],
                     },

@@ -54,10 +54,30 @@ public class DeleteFileEventAttachmentUsecase implements DeleteEventAttachment {
       this.view = view;
     }
 
+    /**
+     * Removes the object's link to the file, then the file once no object links to it: a source
+     * keeps a file it attached to several objects once.
+     */
     @Override
     public void delete() {
-      attachmentPolicy.assertOwnerOrAdmin(command.authentication(), view.record().ownerId());
+      attachmentPolicy.assertCanRemoveAttachment(
+          command.authentication(), view.mediaRecord().ownerId());
 
+      eventAttachmentRepository.delete(
+          command.sourceId(), command.objectId(), command.attachmentId());
+      if (eventAttachmentRepository
+          .findAssociationsByAttachmentId(command.attachmentId())
+          .isEmpty()) {
+        deleteFile();
+      }
+      log.info(
+          "File attachment deleted: objectId={}, mediaId={}, userId={}",
+          command.objectId(),
+          command.attachmentId(),
+          command.userId());
+    }
+
+    private void deleteFile() {
       for (var thumb : view.thumbnails()) {
         try {
           deleteMedia.delete(thumb.id());
@@ -66,13 +86,6 @@ public class DeleteFileEventAttachmentUsecase implements DeleteEventAttachment {
         }
       }
       deleteMedia.delete(command.attachmentId());
-      eventAttachmentRepository.delete(
-          command.sourceId(), command.objectId(), command.attachmentId());
-      log.info(
-          "File attachment deleted: objectId={}, mediaId={}, userId={}",
-          command.objectId(),
-          command.attachmentId(),
-          command.userId());
     }
   }
 

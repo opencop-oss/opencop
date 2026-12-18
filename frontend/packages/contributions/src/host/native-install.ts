@@ -1,10 +1,17 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { noop } from "lodash";
 import type { ContributionContext } from "../contribution-context.ts";
 import type { ContainmentLog } from "../containment/index.ts";
-import type { Problem } from "../validation/index.ts";
+import {
+    createContributionRecorder,
+    errorsOf,
+    validateContributionSet,
+    type CommitTarget,
+    type HeldLookup,
+    type Problem,
+    type ValidationEnvironment,
+} from "../validation/index.ts";
 import { createJournal } from "./journal.ts";
 import { ContributionRefusal } from "./refusal.ts";
 import { Registry } from "./registry.ts";
@@ -15,7 +22,7 @@ export interface NativeSubject {
     readonly id: string;
     /**
      * Register the subject's contributions through `ctx`. May return a disposer
-     * for side effects outside the context (a feature-flag subscription), as a
+     * for side effects outside the context (a subscription it opened), as a
      * plugin's `uninstall` does.
      */
     install(ctx: ContributionContext): void | (() => void);
@@ -38,18 +45,17 @@ export interface NativeInstaller {
      * Install native subjects, each as its own transaction, and return one disposer
      * for all of them.
      *
-     * Each subject registers live through a journaling wrapper around
-     * `contextFor(subject.id)`: every registration's disposer is journaled the moment
-     * it succeeds. A subject **fails as a whole** when its `install` throws or a
-     * registry refuses one of its registrations — during install or later (a flag
-     * turning a feature on). Failing rolls its journal back newest first, records it
-     * `failed`, logs it once, and makes its context inert, so it leaves nothing
-     * behind and registers nothing afterwards. The next subject installs either way.
+     * Each subject installs as a plugin does: its `install` runs against a recorder, the
+     * recorded set is checked by the same rules a plugin's is, and only then committed
+     * through `contextFor(subject.id)`, each disposer journaled as it lands. A subject
+     * **fails as a whole** when its `install` throws, its set breaks a rule, a registry
+     * refuses one of its registrations, or a gate's set fails on a later turn on. Failing
+     * rolls its journal back newest first, records it `failed` with every problem, and
+     * logs it once, so it leaves nothing behind. The next subject installs either way. A
+     * register call after `install` returned is refused and warned about.
      *
      * Disposing runs every journal, subjects in reverse, each disposer contained,
-     * clears the records, and returns what the disposers threw (also logged). A subject
-     * that registers after it was disposed is ignored and warned about: something it
-     * started outlived its disposer.
+     * clears the records, and returns what the disposers threw (also logged).
      */
     install(
         subjects: readonly NativeSubject[],
@@ -59,8 +65,21 @@ export interface NativeInstaller {
     readonly getRecords: () => readonly NativeSubjectRecord[];
 }
 
+/** What the native installer checks a subject's set against. */
+export interface NativeInstallerOptions {
+    readonly log: ContainmentLog;
+    /** The host facts the set rules need: whether a key resolves, who holds a namespace. */
+    readonly environment: ValidationEnvironment;
+    /** What an owner already holds, for the references a gate's set makes to its install's. */
+    readonly heldBy: (ownerId: string) => HeldLookup;
+}
+
 /** The native install path. One instance per host. */
-export function createNativeInstaller({ log }: { readonly log: ContainmentLog }): NativeInstaller {
+export function createNativeInstaller({
+    log,
+    environment,
+    heldBy,
+}: NativeInstallerOptions): NativeInstaller {
     const records = new Registry<NativeSubjectRecord>();
 
     function setRecord(record: NativeSubjectRecord): void {
@@ -84,7 +103,6 @@ export function createNativeInstaller({ log }: { readonly log: ContainmentLog })
         const journal = createJournal();
         let installing = true;
         let inert = false;
-        let disposed = false;
 
         const fail = (reason: string, error: unknown) => {
             if (inert) return;
@@ -99,60 +117,76 @@ export function createNativeInstaller({ log }: { readonly log: ContainmentLog })
             log.error(`[native-install]: native subject "${subject.id}" failed: ${reason}`, error);
         };
 
-        /**
-         * Run one registration and journal its disposer. A refusal fails the subject;
-         * during install it is rethrown so the installer stops, after install it is not —
-         * the caller is then a flag callback, where a throw would surface as uncaught.
-         */
-        const record = (register: () => () => void): (() => void) => {
-            if (disposed)
-                log.warn(
-                    `[native-install]: native subject "${subject.id}" registered after it was disposed`,
-                );
-            if (inert) return noop;
-            try {
-                return journal.add(register());
-            } catch (error) {
-                fail(String(error), error);
-                if (installing) throw error;
-                return noop;
-            }
+        const reportLate = (method: string) =>
+            log.warn(
+                `[native-install]: native subject "${subject.id}" called ${method} after its install returned; nothing was registered`,
+            );
+        const recorder = createContributionRecorder({
+            passthrough: live,
+            // A gate's set is checked on each turn on, with references to what the install holds.
+            gate: {
+                validate: (set) =>
+                    validateContributionSet(set, subject.id, environment, heldBy(subject.id)),
+                refuse: (problems) => {
+                    throw new ContributionRefusal("whileAvailable", problems);
+                },
+            },
+            onLateInGate: reportLate,
+        });
+        // A gate's install that fails fails the subject whole, as an install does: on a turn
+        // on after the install, the throw would otherwise reach only the gate's report.
+        const target: CommitTarget = {
+            ...live,
+            whileAvailable: (feature, install) =>
+                live.whileAvailable(feature, (gated) => {
+                    if (inert) return;
+                    try {
+                        install(gated);
+                    } catch (error) {
+                        fail(
+                            `subject threw as feature "${feature}" turned on: ${String(error)}`,
+                            error,
+                        );
+                        if (installing) throw error;
+                    }
+                }),
         };
 
-        // Every member journals: a context member added without an entry here is a
-        // compile error, not an unjournaled registration.
-        const ctx: ContributionContext = {
-            registerTool: (tool) => record(() => live.registerTool(tool)),
-            registerElementMapper: (mapper) => record(() => live.registerElementMapper(mapper)),
-            registerPickResponse: (id, response) =>
-                record(() => live.registerPickResponse(id, response)),
-            registerDetailsHeader: (contribution) =>
-                record(() => live.registerDetailsHeader(contribution)),
-            registerDetailsPosition: (contribution) =>
-                record(() => live.registerDetailsPosition(contribution)),
-            registerDetailsEditForm: (contribution) =>
-                record(() => live.registerDetailsEditForm(contribution)),
-            registerDetailsInfoSection: (contribution) =>
-                record(() => live.registerDetailsInfoSection(contribution)),
-            registerFilterField: (field) => record(() => live.registerFilterField(field)),
-            registerContextMenuItem: (item) => record(() => live.registerContextMenuItem(item)),
-        };
-
+        let dispose: void | (() => void) = undefined;
         try {
-            const dispose = subject.install(ctx);
-            if (dispose) {
-                if (inert) logContained(subject.id, runContained(dispose));
-                else journal.add(dispose);
-            }
+            dispose = subject.install(recorder.ctx);
         } catch (error) {
             fail(`subject threw during install: ${String(error)}`, error);
         }
+        recorder.close(reportLate);
+
+        if (!inert) {
+            const problems = validateContributionSet(recorder.contributes, subject.id, environment);
+            if (errorsOf(problems).length > 0) {
+                const refusal = new ContributionRefusal("native-install", problems);
+                fail(refusal.message, refusal);
+            }
+        }
+        // Journaled before the commit, so a rollback (unload, or a failed commit) unregisters
+        // the subject's contributions first and releases its install state last.
+        if (dispose && !inert) {
+            journal.add(dispose);
+            dispose = undefined;
+        }
+        if (!inert) {
+            try {
+                recorder.commit(target, (undo) => journal.add(undo));
+            } catch (error) {
+                fail(String(error), error);
+            }
+        }
         installing = false;
+        // Refused before its commit: never journaled, so released here.
+        if (dispose) logContained(subject.id, runContained(dispose));
         if (!inert) setRecord({ id: subject.id, status: "active" });
 
         return () => {
             inert = true;
-            disposed = true;
             const errors = journal.rollback();
             logContained(subject.id, errors);
             return errors;

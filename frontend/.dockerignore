@@ -2,11 +2,14 @@
 # so you don't have to be *too* careful with this list
 # (only the built dist folder will end up in the final image)
 
-# Dependencies - installed fresh in container
+# Dependencies - installed fresh in container. `**/` also drops a workspace's own
+# node_modules, which would otherwise ride along with its folder.
 node_modules
+**/node_modules
 
 # Build output - built fresh in container
 dist
+dist-plugins
 
 # Git
 .git

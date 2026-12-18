@@ -1,0 +1,75 @@
+{
+    "contextMenu": {
+        "dropPoint": "Déposer un point ici"
+    },
+    "coordinates": {
+        "angle": "Angle",
+        "angleUnit": "Unités d'angle",
+        "centralLocation": "Position centrale",
+        "end": "Fin",
+        "matchLengths": "Faire correspondre les longueurs des segments",
+        "position": "Position",
+        "radius": "Rayon",
+        "segment1": "Segment 1",
+        "segment1Bearing": "Relèvement du segment 1 (° depuis le N)",
+        "segment2": "Segment 2",
+        "segment2Bearing": "Relèvement du segment 2 (° depuis le N)",
+        "segment2LinkedHint": "Lecture seule : correspond au segment 1 tant que les longueurs sont liées.",
+        "start": "Début",
+        "unit": "Unité"
+    },
+    "events": {
+        "fieldAngle": "Angle",
+        "fieldArea": "Superficie",
+        "fieldCenterPoint": "Point central",
+        "fieldCentralLocation": "Position centrale",
+        "fieldLength": "Longueur",
+        "fieldPerimeter": "Périmètre",
+        "fieldRadius": "Rayon",
+        "fieldSegment1": "Segment 1",
+        "fieldSegment2": "Segment 2",
+        "shapeDetails": "Détails de la forme"
+    },
+    "mapSettings": {
+        "angleFormats": {
+            "both": "{{degrees}} | {{mils}}",
+            "degrees": "{{value}} {{unit}}",
+            "mils": "{{value}} {{unit}}"
+        },
+        "angleUnits": {
+            "both": "Degrés + millièmes",
+            "degrees": "Degrés",
+            "mils": "Millièmes"
+        },
+        "angleUnitsShort": {
+            "degrees": "deg",
+            "mils": "millièmes"
+        },
+        "textLabels": {
+            "angle": "Texte d'angle",
+            "arrow": "Texte de flèche",
+            "circle": "Texte de cercle",
+            "ellipse": "Texte d'ellipse",
+            "line": "Texte de ligne",
+            "point": "Texte de point",
+            "polygon": "Texte de polygone",
+            "rectangle": "Texte de rectangle"
+        }
+    },
+    "style": {
+        "fillColor": "Couleur de remplissage",
+        "radius": "Rayon",
+        "strokeColor": "Couleur du contour",
+        "strokePattern": "Style du trait",
+        "strokeWeight": "Épaisseur du trait"
+    },
+    "toolbar": {
+        "angleTool": "Angle",
+        "arrowTool": "Flèche",
+        "circleTool": "Cercle",
+        "lineTool": "Ligne",
+        "pointTool": "Point",
+        "polygonTool": "Polygone",
+        "rectangleTool": "Rectangle"
+    }
+}

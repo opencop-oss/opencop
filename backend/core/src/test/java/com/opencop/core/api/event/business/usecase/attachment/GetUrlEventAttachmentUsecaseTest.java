@@ -44,13 +44,13 @@ class GetUrlEventAttachmentUsecaseTest {
   @Test
   void resolve_whenUrlAttachmentReturnsUrlView() {
     var urlId = UUID.randomUUID();
-    var record = urlRecord(urlId, "rtsp://camera.local/stream");
-    when(mediaUrlRepository.findById(urlId)).thenReturn(Optional.of(record));
+    var mediaUrlRecord = urlRecord(urlId, "rtsp://camera.local/stream");
+    when(mediaUrlRepository.findById(urlId)).thenReturn(Optional.of(mediaUrlRecord));
 
     var result = usecase.resolve(command(urlId)).orElseThrow();
 
     var urlView = assertInstanceOf(AttachmentView.Url.class, result);
-    assertEquals(record, urlView.record());
+    assertEquals(mediaUrlRecord, urlView.mediaUrlRecord());
   }
 
   @Test

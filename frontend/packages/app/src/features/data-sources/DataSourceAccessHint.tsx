@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, VisuallyHidden } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { LuInfo } from "react-icons/lu";
 
@@ -16,7 +16,7 @@ interface DataSourceAccessHintProps {
  * radio pointing here with `aria-describedby` resolves an accessible description. */
 export function DataSourceAccessHint({ id, message }: DataSourceAccessHintProps): ReactElement {
     return (
-        <Tooltip content={message} uppercase={false}>
+        <OcTooltip content={message} uppercase={false}>
             <Box
                 as="span"
                 id={id}
@@ -28,6 +28,6 @@ export function DataSourceAccessHint({ id, message }: DataSourceAccessHintProps)
                 <LuInfo aria-hidden focusable={false} />
                 <VisuallyHidden>{message}</VisuallyHidden>
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 }

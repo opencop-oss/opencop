@@ -95,7 +95,7 @@ describe("AdminLayersView selection", () => {
         // debounced search below, so it needs the same CI headroom.
         expect(await screen.findByText(/1 of 2 selected/, {}, { timeout: 3000 })).toBeVisible();
 
-        await userEvent.type(screen.getByRole("textbox", { name: "Search" }), "zulu");
+        await userEvent.type(screen.getByRole("searchbox", { name: "Search" }), "zulu");
         await waitFor(() => expect(screen.queryByText("Alpha layer")).not.toBeInTheDocument(), {
             timeout: 3000,
         });

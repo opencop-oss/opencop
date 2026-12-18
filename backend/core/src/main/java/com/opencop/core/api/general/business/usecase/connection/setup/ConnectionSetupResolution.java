@@ -147,23 +147,13 @@ public class ConnectionSetupResolution {
 
   /** What every setup selects before its transport is looked at, once each is valid. */
   private Selection select(ConnectionCreationDetails details) {
-    requireAccess(details);
-    var mode = AccessModeFormatPolicy.parse(details.access());
+    var mode = AccessModeFormatPolicy.parseRequired(details.access());
     requireIntegration(details);
     requireExtractor(details);
     return new Selection(mode, settings(details));
   }
 
   private record Selection(AccessMode mode, SettingsDocument settings) {}
-
-  private static void requireAccess(ConnectionCreationDetails details) {
-    if (details.access() == null) {
-      throw ConnectionManagementException.forField(
-          ConnectionExceptionCodes.REQUIRED_FIELD_INVALID,
-          ConnectionCreationDetails.ACCESS_FIELD,
-          ConnectionCreationDetails.ACCESS_FIELD);
-    }
-  }
 
   private static void requireIntegration(ConnectionCreationDetails details) {
     if (details.integration() == null) {

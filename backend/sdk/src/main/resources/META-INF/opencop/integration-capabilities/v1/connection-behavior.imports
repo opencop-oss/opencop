@@ -1,5 +1,5 @@
 # Copyright 2026 NexTech Solutions LLC
 # SPDX-License-Identifier: Apache-2.0
 
-# Provider-owned metadata temporarily packaged with the SDK; when the provider is extracted into its own artifact, this metadata moves and is generated with it.
+# Registrations shipped in the SDK. A provider extracted into a plugin module lists its own in that module's index file. Both are hand-written until the build generates them.
 com.opencop.core.sdk.technical.config.integration.connection.behavior.ConnectionBehaviorConfiguration

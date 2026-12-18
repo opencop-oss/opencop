@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 import { Flex, Link, Text } from "@chakra-ui/react";
 import { FaChevronRight, FaHouse } from "react-icons/fa6";
 
-export interface BreadcrumbItem {
+export interface OcBreadcrumbItem {
     label: string;
     href?: string;
 }
 
 interface BreadcrumbsProps {
-    items: BreadcrumbItem[];
+    items: OcBreadcrumbItem[];
     endElement?: ReactNode;
     px?: number | string;
     /** Custom link renderer. Receives the href and children; should return a styled link element.

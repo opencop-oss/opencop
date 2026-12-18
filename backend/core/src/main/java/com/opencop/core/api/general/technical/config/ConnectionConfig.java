@@ -15,7 +15,9 @@ import com.opencop.core.api.general.business.service.DataSourceRuntimeService;
 import com.opencop.core.api.general.business.usecase.connection.DataSourceAuditProjection;
 import com.opencop.core.api.general.business.usecase.connection.delete.DeleteConnectionUsecase;
 import com.opencop.core.api.general.business.usecase.connection.extension.ConnectionDeleteHooks;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilities;
 import com.opencop.core.api.general.business.usecase.connection.integration.ConnectionIntegrationSelection;
+import com.opencop.core.api.general.business.usecase.connection.mapping.StoredTcpFraming;
 import com.opencop.core.api.general.business.usecase.connection.patch.KafkaConnectionPatch;
 import com.opencop.core.api.general.business.usecase.connection.patch.PatchConnectionUsecase;
 import com.opencop.core.api.general.business.usecase.connection.patch.RtspConnectionPatch;
@@ -30,9 +32,9 @@ import com.opencop.core.api.general.ports.gateway.cache.EventGeoCacheEvictionGat
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionIntegrationSettingsGateway;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionLock;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.integrationcatalog.IntegrationCatalogGateway;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
+import com.opencop.core.api.general.ports.gateway.objectgroup.ObjectGroupGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.technical.gateway.ResourceActivityMaintenance;
 import com.opencop.core.api.general.ports.usecase.connection.delete.DeleteConnection;
@@ -60,8 +62,13 @@ import com.opencop.core.sdk.ports.gateway.api.ConnectWorkerHealthMaintenance;
 import com.opencop.core.sdk.ports.gateway.api.SourceRestartEpochWriter;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationMaintenance;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
+import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.secrets.ConnectionStore;
+import com.opencop.core.sdk.ports.gateway.storage.ConnectionFileStorage;
+import com.opencop.core.sdk.technical.gateway.blob.BlobConnectionFileStorage;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.properties.ProviderConfig;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import jakarta.annotation.Nullable;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -80,13 +87,20 @@ public class ConnectionConfig {
     return new ConnectionIntegrationSelection(catalog, schemas);
   }
 
+  /** The files integrations store for their connections, in the deployment's blob storage. */
+  @Bean
+  ConnectionFileStorage connectionFileStorage(BlobClient blobClient) {
+    return new BlobConnectionFileStorage(blobClient);
+  }
+
   @Bean
   ConnectionArchiveLifecycleService connectionArchiveLifecycle(
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       ProviderConfig providerConfig,
       DataSourceRepository dataSourceRepository,
       ConnectionStore connectionStore,
       EventGeoCacheEvictionGateway eventGeoCacheEvictionGateway,
+      ConnectionFacilities facilities,
       KafkaProvisioningService kafkaProvisioner,
       ByodSourcePublisher byodSourcePublisher,
       AuditRecorder auditRecorder,
@@ -98,6 +112,7 @@ public class ConnectionConfig {
         dataSourceRepository,
         connectionStore,
         eventGeoCacheEvictionGateway,
+        facilities,
         kafkaProvisioner,
         byodSourcePublisher,
         auditRecorder,
@@ -111,9 +126,10 @@ public class ConnectionConfig {
       ServerManager<Server> serverManager,
       ConnectionArchiveLifecycleService archiveLifecycle,
       ConnectionDeleteHooks deleteHooks,
-      ConnectionLock connectionLock) {
+      ConnectionLock connectionLock,
+      ConnectionFacilities facilities) {
     return new DeleteConnectionUsecase(
-        authorization, serverManager, archiveLifecycle, deleteHooks, connectionLock);
+        authorization, serverManager, archiveLifecycle, deleteHooks, connectionLock, facilities);
   }
 
   @Bean
@@ -122,9 +138,15 @@ public class ConnectionConfig {
       DataSourceRuntimeService runtimeService,
       ProviderConfig providerConfig,
       ConnectionIntegrationSettingsGateway settingsGateway,
-      ConnectionSettingsRegistry settingsRegistry) {
+      ConnectionSettingsRegistry settingsRegistry,
+      ObjectGroupGateway objectGroups) {
     return new RetrieveConnectionUsecase(
-        dataSourceRepository, runtimeService, providerConfig, settingsGateway, settingsRegistry);
+        dataSourceRepository,
+        runtimeService,
+        providerConfig,
+        settingsGateway,
+        settingsRegistry,
+        objectGroups);
   }
 
   @Bean
@@ -132,10 +154,10 @@ public class ConnectionConfig {
       ConnectionAuthorization connectionAuthorizationService,
       ConnectionMetadataGateway gateway,
       ConnectionMetadataPatchPolicy policy,
-      DataSourceRepository dataSourceRepository,
+      StoredTcpFraming storedFraming,
       ConnectionIntegrationSelection integrationSelection,
       ConnectionMappingRegistry mappingRegistry,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       TransactionTemplate transactionTemplate,
       AuditRecorder auditRecorder,
       DataSourceAuditProjection projection) {
@@ -145,7 +167,7 @@ public class ConnectionConfig {
         policy,
         integrationSelection,
         List.of(
-            new TcpConnectionPatch(dataSourceRepository, mappingRegistry),
+            new TcpConnectionPatch(storedFraming, mappingRegistry),
             new UdpConnectionPatch(),
             new RtspConnectionPatch(),
             new KafkaConnectionPatch()),
@@ -177,7 +199,7 @@ public class ConnectionConfig {
 
   @Bean
   ConnectInstanceFailover connectInstanceFailover(
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       ConnectRoutingTargetResolver routingTargetResolver,
       DataSourceRepository dataSourceRepository,
       DataSourceRuntimeService runtimeService) {
@@ -189,7 +211,7 @@ public class ConnectionConfig {
   DataSourceAssignmentReconciler dataSourceAssignmentReconciler(
       DataSourceRepository dataSourceRepository,
       ConnectRoutingTargetResolver routingTargetResolver,
-      SocketReconciliationNudgePublisher nudgePublisher) {
+      NudgePublisher nudgePublisher) {
     return new DataSourceAssignmentReconciler(
         dataSourceRepository, routingTargetResolver, nudgePublisher);
   }
@@ -199,12 +221,12 @@ public class ConnectionConfig {
       DataSourceAssignmentReconciler reconciler,
       CoreProperties coreProperties,
       DataSourceStartupCoordinator startupCoordinator,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadershipCoordinator) {
     return new DataSourceAssignmentReconciliationScheduler(
         reconciler,
         coreProperties.getAssignmentReconciliation(),
         startupCoordinator,
-        startupLeader);
+        leadershipCoordinator);
   }
 
   @Bean
@@ -212,9 +234,9 @@ public class ConnectionConfig {
       @Qualifier("sourceRuntimeObservationMaintenance")
           SourceRuntimeObservationMaintenance maintenance,
       CoreProperties coreProperties,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadershipCoordinator) {
     return new RuntimeObservationCleanupScheduler(
-        maintenance, coreProperties.getRuntimeObservationCleanup(), startupLeader);
+        maintenance, coreProperties.getRuntimeObservationCleanup(), leadershipCoordinator);
   }
 
   @Bean
@@ -226,18 +248,18 @@ public class ConnectionConfig {
   ResourceActivityCleanupScheduler resourceActivityCleanupScheduler(
       ResourceActivityMaintenance maintenance,
       CoreProperties coreProperties,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadershipCoordinator) {
     return new ResourceActivityCleanupScheduler(
-        maintenance, coreProperties.getResourceActivityCleanup(), startupLeader);
+        maintenance, coreProperties.getResourceActivityCleanup(), leadershipCoordinator);
   }
 
   @Bean
   ConnectWorkerRunCleanupScheduler connectWorkerRunCleanupScheduler(
       @Qualifier("connectWorkerHealthMaintenance") ConnectWorkerHealthMaintenance maintenance,
       CoreProperties coreProperties,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadershipCoordinator) {
     return new ConnectWorkerRunCleanupScheduler(
-        maintenance, coreProperties.getConnectWorkerRunCleanup(), startupLeader);
+        maintenance, coreProperties.getConnectWorkerRunCleanup(), leadershipCoordinator);
   }
 
   @Bean
@@ -268,7 +290,7 @@ public class ConnectionConfig {
   @Bean
   StopConnection stopConnection(
       ConnectionAuthorization connectionAuthorizationService,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       DataSourceRepository dataSourceRepository,
       ConnectionMetadataGateway connectionMetadataGateway,
       ProviderConfig providerConfig,
@@ -293,7 +315,7 @@ public class ConnectionConfig {
   @Bean
   ConnectorRestart connectorRestart(
       SourceRestartEpochWriter restartEpochWriter,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       @Nullable @Qualifier("sourceRuntimeObservationReader")
           SourceRuntimeObservationReader sourceRuntimeObservationReader) {
     return new ConnectorRestart(restartEpochWriter, nudgePublisher, sourceRuntimeObservationReader);

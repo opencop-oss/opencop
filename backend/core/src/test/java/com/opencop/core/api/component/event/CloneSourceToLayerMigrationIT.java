@@ -698,6 +698,64 @@ class CloneSourceToLayerMigrationIT {
     }
   }
 
+  @Test
+  void cloneSourceToLayer_copiesOnlyReadyFiles_andSkipsUploadsStillInFlight() throws Exception {
+    try (var postgres = EmbeddedPostgres.builder().start()) {
+      var dataSource = postgres.getPostgresDatabase();
+      migrateAll(dataSource);
+      var jdbc = new JdbcTemplate(dataSource);
+
+      var sourceLayerId = UUID.randomUUID();
+      var targetLayerId = UUID.randomUUID();
+      var userId = UUID.randomUUID();
+      var readyId = UUID.randomUUID();
+      var pendingId = UUID.randomUUID();
+      var pendingThumbnailId = UUID.randomUUID();
+
+      insertLayer(jdbc, sourceLayerId, "source-layer");
+      insertLayer(jdbc, targetLayerId, "target-layer");
+      insertUser(jdbc, userId);
+      insertFeature(
+          jdbc, UUID.randomUUID(), "obj", sourceLayerId, Instant.parse("2026-03-12T10:00:00Z"));
+      insertMedia(jdbc, readyId, userId, "blob/ready", "ready.png", null, "EVENT_DETAIL");
+      insertMedia(jdbc, pendingId, userId, "blob/pending", "pending.png", null, "EVENT_DETAIL");
+      insertMedia(
+          jdbc,
+          pendingThumbnailId,
+          userId,
+          "blob/pending-thumb",
+          "pending-thumb.png",
+          pendingId,
+          "EVENT_DETAIL");
+      jdbc.update(
+          "UPDATE media_file SET status = 'UPLOADING' WHERE id IN (?, ?)",
+          pendingId,
+          pendingThumbnailId);
+      insertEventMedia(jdbc, sourceLayerId, "obj", readyId);
+      insertEventMedia(jdbc, sourceLayerId, "obj", pendingId);
+
+      callClone(jdbc, sourceLayerId, targetLayerId);
+
+      var copied =
+          jdbc.queryForList(
+              """
+              SELECT mf.original_filename, mf.status
+              FROM event_attachment ea
+              JOIN media_file mf ON mf.id = ea.attachment_id
+              WHERE ea.source_id = ?
+              """,
+              targetLayerId);
+      assertEquals(1, copied.size());
+      assertEquals("ready.png", copied.getFirst().get("original_filename"));
+      assertEquals("READY", copied.getFirst().get("status"));
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "SELECT COUNT(*) FROM media_file WHERE blob_key LIKE 'blob/pending%' AND id NOT IN (?, ?)",
+              Integer.class, pendingId, pendingThumbnailId));
+    }
+  }
+
   private static void migrateAll(DataSource dataSource) {
     Flyway.configure()
         .dataSource(dataSource)

@@ -1,0 +1,26 @@
+{
+    "browser": {
+        "matchDirectories": "Correspondance des répertoires",
+        "matchLeaves": "Correspondance des feuilles"
+    },
+    "editorPanel": {
+        "collapse": "Réduire le panneau",
+        "expand": "Développer le panneau",
+        "pin": "Épingler le panneau",
+        "unpin": "Désépingler le panneau"
+    },
+    "history": {
+        "addToFavorites": "Ajouter aux favoris",
+        "favorites": "Favoris",
+        "labelOptional": "Étiquette (optionnel)",
+        "recent": "Récent",
+        "removeFavorite": "Retirer des favoris",
+        "saveFavorite": "Ajouter aux favoris",
+        "searchFavorites": "Rechercher dans les favoris",
+        "searchRecents": "Rechercher dans les récents"
+    },
+    "preview": {
+        "enlarge": "Afficher un aperçu agrandi",
+        "title": "Aperçu"
+    }
+}

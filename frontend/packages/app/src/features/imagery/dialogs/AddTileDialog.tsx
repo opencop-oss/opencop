@@ -22,7 +22,7 @@ import { FaEye, FaEyeSlash } from "react-icons/fa6";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Yup from "yup";
 import { FormDialog, OcSelect, OcTabSelect } from "@opencop/ui";
-import type { SelectItem } from "@opencop/ui";
+import type { OcSelectItem } from "@opencop/ui";
 import { MAX_TILE_ATTRIBUTION_LENGTH, TileKind } from "@opencop/api";
 import type { MapTileAccessScope } from "@opencop/api";
 import type { CreateMapTile, TileConfig, TileType } from "@opencop/api";
@@ -87,7 +87,7 @@ function createAddTileSchema(t: TFunction) {
     });
 }
 
-function getKindItems(t: TFunction, tileType: TileType): SelectItem[] {
+function getKindItems(t: TFunction, tileType: TileType): OcSelectItem[] {
     if (tileType === "WEATHER") {
         return [
             { label: t("adminImagery.kinds.raster"), value: "RASTER" },
@@ -177,8 +177,8 @@ export function AddTileDialog({ isOpen, onClose }: DialogAddTileProps) {
                         title={t("adminImagery.title")}
                         secondaryText={t("adminImagery.addTile")}
                         onSubmit={() => void submitForm()}
-                        submitLabel={t("common.create")}
-                        cancelLabel={t("common.cancel")}
+                        submitLabel={t("common:create")}
+                        cancelLabel={t("common:cancel")}
                         isSubmitting={isSubmitting}
                         size="lg"
                     >

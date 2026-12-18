@@ -3,6 +3,7 @@
 
 package com.opencop.core.api.common;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.http.CacheControl;
@@ -23,6 +24,13 @@ public enum CoreSecurityErrorResponse {
       HttpStatus.FORBIDDEN, "{\"error\":\"forbidden\",\"code\":\"CSRF_REJECTED\"}", false);
 
   static final String LOGIN_URL = "/oauth2/authorization/oidc";
+
+  /** OpenAPI representation of the JSON written by the 401 security handler. */
+  public record CoreUnauthorizedResponse(
+      @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "unauthorized") String error,
+      @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "Login required")
+          String message,
+      @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = LOGIN_URL) String loginUrl) {}
 
   private final HttpStatus status;
   private final String body;

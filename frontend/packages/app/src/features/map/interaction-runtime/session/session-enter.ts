@@ -9,21 +9,20 @@
  * itself whether the press completes its draft.
  */
 import type { InputSubscription } from "../contract";
-
-const listeners = new Set<() => void>();
+import type { RuntimeState } from "../state";
 
 /** Hear the session's Enter until the returned subscription is released. */
-export function onSessionEnter(listener: () => void): InputSubscription {
+export function onSessionEnter(rt: RuntimeState, listener: () => void): InputSubscription {
     // Wrapped, so one function bound twice is two bindings, each released alone.
     const entry = () => listener();
-    listeners.add(entry);
-    return { event: "enter", unsub: () => listeners.delete(entry) };
+    rt.enterListeners.add(entry);
+    return { event: "enter", unsub: () => rt.enterListeners.delete(entry) };
 }
 
 /** Deliver one Enter press to every bound listener. */
-export function deliverSessionEnter(): void {
-    for (const listener of [...listeners]) {
+export function deliverSessionEnter(rt: RuntimeState): void {
+    for (const listener of [...rt.enterListeners]) {
         // A listener released by an earlier one in this press hears nothing more.
-        if (listeners.has(listener)) listener();
+        if (rt.enterListeners.has(listener)) listener();
     }
 }

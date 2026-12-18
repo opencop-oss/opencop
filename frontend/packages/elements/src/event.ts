@@ -111,18 +111,12 @@ export interface OCCircleElement extends OCElement, ShapeData {
     radius: number;
 }
 
-/** Discriminated union of all wire-format element types. */
-export type OCBaseElement =
-    | OCArrowElement
-    | OCLineElement
-    | OCPointElement
-    | OCSymbolElement
-    | OCMediaIconElement
-    | OCEllipseElement
-    | OCPolygonElement
-    | OCRectangleElement
-    | OCAngleElement
-    | OCCircleElement;
+/**
+ * A wire-format element: its `type` and whatever fields that type's owner writes and reads.
+ * Open, because an owner adds element types (`registerElementType`); the interfaces above
+ * describe the fields of the types that existed before.
+ */
+export type OCBaseElement = OCElement & { [field: string]: unknown };
 
 /** A full OpenCOP event payload. */
 export interface OCEvent {

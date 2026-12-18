@@ -141,7 +141,7 @@ async function openChangeRoleDialog(
 }
 
 const applyButton = () =>
-    screen.getByRole("button", { name: i18n.t("common.apply") }) as HTMLButtonElement;
+    screen.getByRole("button", { name: i18n.t("common:apply") }) as HTMLButtonElement;
 
 describe("LayerGroupUserGroupsSection — change role", () => {
     beforeEach(() => {

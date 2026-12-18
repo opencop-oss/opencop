@@ -3,7 +3,9 @@
 
 import { useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { StreamKind } from "@opencop/api";
+import { getErrorMessage, type StreamKind } from "@opencop/api";
+import { useTranslation } from "react-i18next";
+import { useToast } from "~/features/notifications/use-toast.hook";
 import { eventMutations } from "./events.queries";
 
 interface UseAttachmentMutationsProps {
@@ -13,6 +15,8 @@ interface UseAttachmentMutationsProps {
 
 export function useAttachmentMutations({ sourceId, objectId }: UseAttachmentMutationsProps) {
     const queryClient = useQueryClient();
+    const { t } = useTranslation();
+    const { showToast } = useToast();
 
     const { mutateAsync: uploadAsync } = useMutation(
         eventMutations.attachments.upload(queryClient),
@@ -34,8 +38,22 @@ export function useAttachmentMutations({ sourceId, objectId }: UseAttachmentMuta
     );
 
     const deleteAttachment = useCallback(
-        (mediaId: string) => deleteMutate({ sourceId, objectId, mediaId }),
-        [deleteMutate, sourceId, objectId],
+        (mediaId: string) =>
+            deleteMutate(
+                { sourceId, objectId, mediaId },
+                {
+                    onError: (error) =>
+                        showToast({
+                            type: "error",
+                            title: t("events.deleteFailed"),
+                            description: getErrorMessage(
+                                error,
+                                t("events.failedToDeleteAttachment"),
+                            ),
+                        }),
+                },
+            ),
+        [deleteMutate, sourceId, objectId, showToast, t],
     );
 
     return { uploadAttachment, registerUrl, isRegisteringUrl, deleteAttachment };

@@ -88,6 +88,7 @@ class PluginMapperCatalogReconciliationUsecaseTest {
     usecase.reconcile();
 
     var writes = inOrder(catalog, profiles);
+    writes.verify(catalog).lockForReconciliation();
     writes.verify(catalog).loadCatalog();
     writes
         .verify(profiles)

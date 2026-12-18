@@ -4,7 +4,7 @@
 import { Box } from "@chakra-ui/react";
 import type { DetailTableRow } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
-import { formatDateMilitary } from "~/date.util";
+import { formatDateMilitary } from "@opencop/utils";
 import { useUserLabel } from "~/features/users/use-user-label.hook";
 import { LastEventInfoTooltip } from "./LastEventInfoTooltip";
 import type { LastEventSubject } from "./LastEventInfoTooltip";
@@ -43,25 +43,25 @@ export function useAuditRows(
             ? [
                   {
                       key: "createdAt",
-                      label: t("common.createdAt"),
+                      label: t("common:createdAt"),
                       value: formatDateMilitary(entity.createdAt, timezone),
                   },
               ]
             : []),
         ...(createdByLabel
-            ? [{ key: "createdBy", label: t("common.createdBy"), value: createdByLabel }]
+            ? [{ key: "createdBy", label: t("common:createdBy"), value: createdByLabel }]
             : []),
         ...(entity.updatedAt
             ? [
                   {
                       key: "updatedAt",
-                      label: t("common.updatedAt"),
+                      label: t("common:updatedAt"),
                       value: formatDateMilitary(entity.updatedAt, timezone),
                   },
               ]
             : []),
         ...(updatedByLabel
-            ? [{ key: "updatedBy", label: t("common.updatedBy"), value: updatedByLabel }]
+            ? [{ key: "updatedBy", label: t("common:updatedBy"), value: updatedByLabel }]
             : []),
         ...(entity.lastEventAt
             ? [
@@ -69,11 +69,11 @@ export function useAuditRows(
                       key: "lastEventAt",
                       label: lastEventSubject ? (
                           <Box as="span" display="inline-flex" alignItems="center" gap={1}>
-                              <span>{t("common.lastEventAt")}</span>
+                              <span>{t("common:lastEventAt")}</span>
                               <LastEventInfoTooltip subject={lastEventSubject} />
                           </Box>
                       ) : (
-                          t("common.lastEventAt")
+                          t("common:lastEventAt")
                       ),
                       value: formatDateMilitary(entity.lastEventAt, timezone),
                   },

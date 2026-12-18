@@ -32,6 +32,7 @@ import com.opencop.core.sdk.model.datasource.RuntimeStatus;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationWriter;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -357,7 +358,7 @@ class ConnectionManagerRuntimeObservationTest {
     connectorFactory.latest(SOURCE_ID).setState(ConnectorState.DISCONNECTED);
     var replacementContext =
         new ConnectorCreationContext(
-            SOURCE_ID, new ConnectionSpec(SPEC.transport()), null, Optional.empty());
+            SOURCE_ID, new ConnectionSpec(SPEC.transport()), null, Optional.empty(), List.of());
 
     var outcome = manager.ensureStarted(replacementContext, TransportKind.TCP, AccessMode.READ);
 
@@ -579,7 +580,7 @@ class ConnectionManagerRuntimeObservationTest {
   }
 
   private static ConnectorCreationContext context(ConnectionSpec spec) {
-    return new ConnectorCreationContext(SOURCE_ID, spec, null, Optional.empty());
+    return new ConnectorCreationContext(SOURCE_ID, spec, null, Optional.empty(), List.of());
   }
 
   private static ConnectionSpec legacySpec(TransportKind transport) {

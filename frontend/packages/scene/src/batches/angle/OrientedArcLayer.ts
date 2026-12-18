@@ -3,7 +3,7 @@
 
 // Moved from @opencop/layers' angle layer, adding the picking wrapper and making getAngles optional.
 
-import type { Accessor, DefaultProps } from "@deck.gl/core";
+import type { Accessor, DefaultProps, Layer } from "@deck.gl/core";
 import { ScatterplotLayer, type ScatterplotLayerProps } from "@deck.gl/layers";
 import { inject } from "./arc.shader";
 import { pickable, type PickableProps } from "../../picking/picking.util";
@@ -26,7 +26,7 @@ export class OrientedArcLayer<DataT, ExtraPropsT extends object = object> extend
 > {
     static layerName = "OrientedArcLayer";
     static componentName = OrientedArcLayer.layerName;
-    static defaultProps = defaultProps;
+    static defaultProps: DefaultProps = defaultProps;
 
     getShaders() {
         return { ...super.getShaders(), inject };
@@ -47,5 +47,5 @@ export class OrientedArcLayer<DataT, ExtraPropsT extends object = object> extend
 }
 
 const PickableOrientedArcLayer = pickable(OrientedArcLayer);
-export const pickableOrientedArc = (props: OrientedArcLayerProps & PickableProps) =>
+export const pickableOrientedArc = (props: OrientedArcLayerProps & PickableProps): Layer =>
     new PickableOrientedArcLayer(props);

@@ -7,12 +7,18 @@ import { describe, expect, it } from "vitest";
 import { IngestProvider } from "./IngestContext";
 import { useContributeSources } from "./use-sources.hook";
 import { Source } from "../sources/Source";
+import { createTestElementTypes } from "../test-support/element-types";
 
 // Enable every contributed source, mirroring the real policy: sources are
 // enabled on registration, so eviction of a still-enabled source runs onDisable.
 function Wrapper({ children }: PropsWithChildren) {
     return (
-        <IngestProvider policy={{ shouldEnableOnRegister: () => true }}>{children}</IngestProvider>
+        <IngestProvider
+            elementTypes={createTestElementTypes()}
+            policy={{ shouldEnableOnRegister: () => true }}
+        >
+            {children}
+        </IngestProvider>
     );
 }
 

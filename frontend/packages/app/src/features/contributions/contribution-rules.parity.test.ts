@@ -3,15 +3,24 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import Logger from "js-logger";
+import type { PickResponseContribution } from "@opencop/contributions";
 import {
+    validateBackgroundService,
+    validatePanel,
+    validatePickResponse,
     validateContextMenuItem,
+    validateDataSourceSection,
     validateDetailsEditForm,
     validateDetailsHeader,
     validateDetailsInfoSection,
-    validateDetailsPosition,
+    validateDetailsCoordinateRow,
+    namesAString,
     validateElementMapper,
+    validateElementType,
     validateFilterField,
+    validatePipeline,
     validateTool,
+    validateToolbarItem,
     type Problem,
     type ProblemKind,
 } from "@opencop/contributions/validation";
@@ -20,27 +29,37 @@ import {
     FIXTURE_TRANSLATIONS,
     VALID_CONTRIBUTIONS,
 } from "@opencop/contributions/validation";
+import { OWNER_COMPOSITION } from "@opencop/contributions/host";
 import { i18n } from "~/i18n/config";
 import { nativeOwner } from "./contribution-guard";
-import { registerTool } from "./tool-registry";
-import { registerElementMapper } from "./element-mapper-registry";
 import {
+    registerContextMenuItem,
+    registerDataSourceSection,
+    registerDetailsCoordinateRow,
     registerDetailsEditForm,
     registerDetailsHeader,
     registerDetailsInfoSection,
-    registerDetailsPosition,
-} from "./details-registry";
-import { registerFilterField } from "./filter-field-registry";
-import { registerContextMenuItem } from "./context-menu-registry";
+    registerElementMapper,
+    registerFilterField,
+    registerTool,
+    registerToolbarItem,
+} from "~/test/registries";
+import { testHost } from "~/test/host";
 
 /**
  * The app registries refuse a native contribution for exactly the shared rules a
  * plugin's test host reports — the fixtures every owner must meet, run through the
- * real registries. The plugin path's half is `plugin-manager/plugin-services.rules.test.ts`.
+ * real registries. The plugin path's half is `plugin-manager/plugin-registrar.rules.test.ts`.
  */
 
+/** The app host's legacy type owners, by name. */
+const LEGACY_OWNERS = new Map<string, string>(Object.entries(OWNER_COMPOSITION.legacyTypeOwners));
 const OWNER = nativeOwner("opencop.fixture");
-const ENVIRONMENT = { translationExists: (key: string) => i18n.exists(key) };
+// The app host's own meaning of "resolves": the key names a string.
+const ENVIRONMENT = {
+    translationExists: (key: string) => namesAString(i18n, key),
+    legacyTypeOwner: (type: string) => LEGACY_OWNERS.get(type),
+};
 
 /** Each kind's registry, and the shared rule it applies. Translations are plugin-only. */
 const REGISTRIES: Partial<
@@ -49,10 +68,34 @@ const REGISTRIES: Partial<
         { register: (item: never) => () => void; rules: (item: never) => Problem[] }
     >
 > = {
-    tools: { register: (item) => registerTool(item), rules: validateTool },
+    tools: {
+        register: (item) => registerTool(item, OWNER),
+        rules: (item) => validateTool(item, OWNER.ownerId),
+    },
+    toolbarItems: {
+        // The valid item starts its owner's own tool, which must be registered first.
+        register: (item) => {
+            const tool = registerTool(VALID_CONTRIBUTIONS.tools as never, OWNER);
+            try {
+                const button = registerToolbarItem(OWNER, item);
+                return () => {
+                    button();
+                    tool();
+                };
+            } catch (error) {
+                tool();
+                throw error;
+            }
+        },
+        rules: (item) => validateToolbarItem(item, ENVIRONMENT),
+    },
+    elementTypes: {
+        register: (item) => testHost().registries.elementTypes.register(OWNER, item),
+        rules: (item) => validateElementType(item, OWNER.ownerId, ENVIRONMENT),
+    },
     elementMappers: {
         register: (item) => registerElementMapper(OWNER, item),
-        rules: validateElementMapper,
+        rules: (item) => validateElementMapper(item, ENVIRONMENT),
     },
     detailsHeaders: {
         register: (item) => registerDetailsHeader(OWNER, item),
@@ -62,9 +105,17 @@ const REGISTRIES: Partial<
         register: (item) => registerFilterField(OWNER, item),
         rules: (item) => validateFilterField(item, ENVIRONMENT),
     },
-    detailsPositions: {
-        register: (item) => registerDetailsPosition(OWNER, item),
-        rules: validateDetailsPosition,
+    pipelines: {
+        register: (item) => testHost().registries.pipelines.register(OWNER, item),
+        rules: validatePipeline,
+    },
+    dataSourceSections: {
+        register: (item) => registerDataSourceSection(OWNER, item),
+        rules: (item) => validateDataSourceSection(item, ENVIRONMENT),
+    },
+    detailsCoordinateRows: {
+        register: (item) => registerDetailsCoordinateRow(OWNER, item),
+        rules: validateDetailsCoordinateRow,
     },
     detailsEditForms: {
         register: (item) => registerDetailsEditForm(OWNER, item),
@@ -74,9 +125,22 @@ const REGISTRIES: Partial<
         register: (item) => registerDetailsInfoSection(OWNER, item),
         rules: validateDetailsInfoSection,
     },
+    backgroundServices: {
+        register: (item) => testHost().registries.backgroundServices.register(OWNER, item),
+        rules: validateBackgroundService,
+    },
+    panels: {
+        register: (item) => testHost().registries.panels.register(OWNER, item),
+        rules: (item) => validatePanel(item, ENVIRONMENT),
+    },
     contextMenuItems: {
         register: (item) => registerContextMenuItem(OWNER, item),
         rules: validateContextMenuItem,
+    },
+    pickResponses: {
+        register: ({ id, response }: PickResponseContribution) =>
+            testHost().contextFor(OWNER).registerPickResponse(id, response),
+        rules: validatePickResponse,
     },
 };
 

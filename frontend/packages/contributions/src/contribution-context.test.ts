@@ -1,38 +1,42 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import type { ContributionContext, PluginContributionContext } from "./contribution-context.ts";
+import { createContributionRecorder } from "./validation/recorder.ts";
 
 /**
- * Compile-time checks, enforced by `npm run typecheck`: the plugin registration
- * set may differ from the native one only in the ways its doc names — no return
- * value, a namespaced filter-field id, and translations.
+ * Compile-time checks, enforced by `npm run typecheck`: a plugin's context is the native one,
+ * so every member it has is the native member itself.
  */
-
-type Arg<C, K extends keyof C> = C[K] extends (arg: infer A) => unknown ? A : never;
-
 describe("PluginContributionContext", () => {
-    it("offers only members the native context has, plus translations", () => {
-        expectTypeOf<Exclude<keyof PluginContributionContext, "registerTranslations">>().toExtend<
-            keyof ContributionContext
-        >();
+    it("is the native context: every member is plugin-facing", () => {
+        expectTypeOf<PluginContributionContext>().toEqualTypeOf<ContributionContext>();
     });
 
-    it("takes the same contract as each native twin", () => {
-        expectTypeOf<Arg<PluginContributionContext, "registerTool">>().toEqualTypeOf<
-            Arg<ContributionContext, "registerTool">
-        >();
-        expectTypeOf<Arg<PluginContributionContext, "registerElementMapper">>().toEqualTypeOf<
-            Arg<ContributionContext, "registerElementMapper">
-        >();
-        expectTypeOf<Arg<PluginContributionContext, "registerDetailsHeader">>().toEqualTypeOf<
-            Arg<ContributionContext, "registerDetailsHeader">
+    it("returns each registration's disposer, as the native context does", () => {
+        expectTypeOf<ReturnType<PluginContributionContext["registerTool"]>>().toEqualTypeOf<
+            () => void
         >();
     });
+});
 
-    it("returns nothing; the plugin manager owns removal", () => {
-        expectTypeOf<ReturnType<PluginContributionContext["registerTool"]>>().toBeVoid();
-        expectTypeOf<ReturnType<ContributionContext["registerTool"]>>().toEqualTypeOf<() => void>();
+describe("a gate", () => {
+    it("hands its install the members the install's context has", () => {
+        const recorder = createContributionRecorder();
+        let gatedMembers: string[] = [];
+        recorder.ctx.whileAvailable("feature", (gated) => {
+            gatedMembers = Object.keys(gated).sort();
+        });
+        const live = {
+            whileAvailable: (_feature: string, turnOn: (gated: ContributionContext) => void) => {
+                turnOn(live as never);
+                return () => undefined;
+            },
+        };
+
+        recorder.commit(live as never, (dispose) => dispose);
+
+        expect(gatedMembers).toEqual(Object.keys(recorder.ctx).sort());
     });
 });

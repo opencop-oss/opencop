@@ -88,4 +88,16 @@ public class IntegrationCapabilityInfrastructureConfiguration {
       integrationCapabilityPolicyBeanFactoryPostProcessor() {
     return new IntegrationCapabilityPolicyBeanFactoryPostProcessor();
   }
+
+  /** Reports factory-visible capability matches without eagerly creating contributions. */
+  @Bean
+  static IntegrationContributionDefinitionReporter integrationContributionDefinitionReporter() {
+    return new IntegrationContributionDefinitionReporter();
+  }
+
+  /** Static and dependency-free, so registering it creates no other bean early. */
+  @Bean
+  static IntegrationContributionInstanceReporter integrationContributionInstanceReporter() {
+    return new IntegrationContributionInstanceReporter();
+  }
 }

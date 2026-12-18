@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assertNever from "assert-never";
-import type { StandardIdentityFrame } from "@opencop/symbology";
+
+/** A frame shape by name: a closed outline, solid or dashed. */
+export type AffiliationFrame =
+    | "circle"
+    | "circle-dashed"
+    | "rect"
+    | "rect-dashed"
+    | "square"
+    | "diamond"
+    | "diamond-dashed";
 
 const svgProps = {
     fill: "none",
@@ -11,12 +20,12 @@ const svgProps = {
 } as const;
 
 /**
- * The bare affiliation frame for one standard identity, drawn in `currentColor`.
+ * One frame shape as a bare outline, drawn in `currentColor`.
  *
  * Carries no colour, sizing, or `aria-hidden` of its own — callers supply those for their
  * own layout context.
  */
-export function AffiliationFrameIcon({ frame }: { frame: StandardIdentityFrame }) {
+export function AffiliationFrameIcon({ frame }: { frame: AffiliationFrame }) {
     switch (frame) {
         case "circle":
             return (

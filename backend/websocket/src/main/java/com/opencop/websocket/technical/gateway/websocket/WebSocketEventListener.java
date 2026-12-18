@@ -3,25 +3,33 @@
 
 package com.opencop.websocket.technical.gateway.websocket;
 
-import com.opencop.websocket.ports.business.usecase.event.UserEventHandler;
-import java.util.UUID;
-import org.springframework.beans.factory.annotation.Qualifier;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
+/** Hands a session's subscribe to a source's event topic to each of that topic's subscribers. */
 @Component
 public class WebSocketEventListener {
-  private final UserEventHandler<String> websocketEventHandler;
 
-  public WebSocketEventListener(
-      @Qualifier("retrieveAllEventsHandler") UserEventHandler<String> eventHandler) {
-    this.websocketEventHandler = eventHandler;
+  private static final String EVENT_DESTINATION_PREFIX = EventTopicDestination.PREFIX;
+
+  private final List<EventTopicSubscriber> eventTopicSubscribers;
+
+  /**
+   * @param eventTopicSubscribers called in this order for each subscribe to the event topic
+   */
+  public WebSocketEventListener(List<EventTopicSubscriber> eventTopicSubscribers) {
+    this.eventTopicSubscribers = List.copyOf(eventTopicSubscribers);
   }
 
-  public void onSubscribe(String destination, UUID userId) {
-    if (destination.startsWith("/topic/queue/event/")) {
-      String sourceKey = destination.replace("/topic/queue/event/", "");
-      // Send events back to same destination.
-      this.websocketEventHandler.handle(userId, sourceKey, destination);
+  /**
+   * @param sessionId the websocket session that subscribed: what the subscribe triggers goes to it
+   *     alone
+   */
+  public void onSubscribe(String destination, String sessionId) {
+    if (destination.startsWith(EVENT_DESTINATION_PREFIX)) {
+      String sourceKey = destination.replace(EVENT_DESTINATION_PREFIX, "");
+      eventTopicSubscribers.forEach(
+          subscriber -> subscriber.onSubscribe(sessionId, sourceKey, destination));
     }
   }
 }

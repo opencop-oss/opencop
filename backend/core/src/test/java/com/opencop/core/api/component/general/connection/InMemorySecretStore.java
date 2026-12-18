@@ -6,6 +6,7 @@ package com.opencop.core.api.component.general.connection;
 import com.opencop.core.sdk.ports.gateway.secrets.SecretStore;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,6 +21,11 @@ final class InMemorySecretStore implements SecretStore {
   @Override
   public Map<String, String> read(String ref) {
     return Map.copyOf(entries.getOrDefault(ref, Map.of()));
+  }
+
+  @Override
+  public Optional<Map<String, String>> readConfirmed(String ref) {
+    return Optional.ofNullable(entries.get(ref));
   }
 
   @Override

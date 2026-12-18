@@ -3,17 +3,18 @@
 
 import { Box, Dialog, Steps, useBreakpointValue } from "@chakra-ui/react";
 import type { ConnectionCreatedV2Response, KafkaCredentials, TransportType } from "@opencop/api";
-import { BaseDialog, ConfirmDialog, DialogHeader, WizardDialogActions } from "@opencop/ui";
+import { BaseDialog, ConfirmDialog, OcDialogHeader, WizardDialogActions } from "@opencop/ui";
 import { useMemo, useState } from "react";
 import { FormProvider } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { useFeatureFlagEnabled } from "~/features/admin/runtime-features/use-feature-flag.hook";
+import { useFeatureEnabled } from "~/features/admin/runtime-features/use-feature-flag.hook";
 
 // Step Components
 import { ConnectionStep } from "../connection-setup/ConnectionStep";
 import { IntegrationStep } from "../connection-setup/IntegrationStep";
 import { MappingStep } from "../connection-setup/MappingStep";
 import { ConnectionReviewStep } from "../connection-setup/ConnectionReviewStep";
+import { SettingsStep } from "../connection-setup/SettingsStep";
 import {
     useConnectionSetup,
     type SetupStepId,
@@ -27,9 +28,15 @@ const WIZARD_STEPS = [
     "dataFlow",
     "integration",
     "connection",
+    "settings",
     "mapping",
     "review",
 ] as const satisfies readonly ("dataFlow" | SetupStepId)[];
+
+/** The steps in effect: Settings only for an integration that declares some. */
+function wizardStepsFor(hasSettings: boolean): ("dataFlow" | SetupStepId)[] {
+    return WIZARD_STEPS.filter((id) => hasSettings || id !== "settings");
+}
 
 interface DialogAddDataSourceProps {
     open: boolean;
@@ -38,7 +45,7 @@ interface DialogAddDataSourceProps {
 
 export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps) {
     const { t } = useTranslation();
-    const rtspEnabled = useFeatureFlagEnabled("rtsp");
+    const rtspEnabled = useFeatureEnabled("rtsp");
     const [transportType, setTransportType] = useState<TransportType>("TCP");
     const [step, setStep] = useState(0);
     const [kafkaCredentials, setKafkaCredentials] = useState<KafkaCredentials | null>(null);
@@ -53,9 +60,12 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
     };
     const connectionSetup = useConnectionSetup({
         protocol: transportType,
-        goToStep: (id) => setStep(WIZARD_STEPS.indexOf(id)),
+        // Runs after render, once the step list below reflects the integration's settings.
+        goToStep: (id) => setStep(wizardSteps.indexOf(id)),
         onCreated: handleCreated,
     });
+
+    const wizardSteps = wizardStepsFor(connectionSetup.hasSettings);
 
     /** Integrations, extractors and mappers differ per protocol, so a new transport starts over. */
     const chooseTransport = (selected: TransportType) => {
@@ -68,6 +78,7 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
             dataFlow: t("admin.dataFlow"),
             integration: t("connectionSetup.integration"),
             connection: t("admin.connection"),
+            settings: t("connectionSetup.settings.title"),
             mapping: t("admin.mapping"),
             review: t("admin.review"),
         }),
@@ -79,13 +90,17 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
         useBreakpointValue({ base: "horizontal", md: "vertical" } as const) ?? "vertical";
 
     const steps = useMemo(
-        () => WIZARD_STEPS.map((id) => ({ id, title: stepTitles[id] })),
-        [stepTitles],
+        () =>
+            wizardStepsFor(connectionSetup.hasSettings).map((id) => ({
+                id,
+                title: stepTitles[id],
+            })),
+        [connectionSetup.hasSettings, stepTitles],
     );
 
     /** Data Flow always holds a transport; the integration-driven steps validate their own form. */
     const validateStepAt = (stepIndex: number): Promise<boolean> => {
-        const id = WIZARD_STEPS[stepIndex];
+        const id = wizardSteps[stepIndex];
         return id === "dataFlow" ? Promise.resolve(true) : connectionSetup.validateStep(id);
     };
 
@@ -138,12 +153,15 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
                                 ) {
                                     const isValid = await validateStepAt(stepToValidate);
                                     if (!isValid) {
-                                        setStep(stepToValidate);
+                                        setStep((current) =>
+                                            current === step ? stepToValidate : current,
+                                        );
                                         return;
                                     }
                                 }
                             }
-                            setStep(details.step);
+                            // The user may have moved on while validation waited.
+                            setStep((current) => (current === step ? details.step : current));
                         }}
                         count={steps.length}
                         orientation={orientation}
@@ -152,7 +170,7 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
                         flex="1"
                         minH="0"
                     >
-                        <DialogHeader
+                        <OcDialogHeader
                             title={t("admin.dataSource")}
                             secondaryText={t("admin.addNewDataSource")}
                         />
@@ -209,6 +227,13 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
                                                         extractor={connectionSetup.extractor}
                                                     />
                                                 )}
+                                                {stepItem.id === "settings" && (
+                                                    <SettingsStep
+                                                        // Each integration's settings start at its own defaults.
+                                                        key={connectionSetup.integrationKey}
+                                                        sections={connectionSetup.settingsSections}
+                                                    />
+                                                )}
                                                 {stepItem.id === "mapping" && (
                                                     <MappingStep setup={connectionSetup} />
                                                 )}
@@ -229,13 +254,14 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
                             isLastStep={isLastStep}
                             onSubmit={() => void connectionSetup.submit()}
                             loading={creating}
-                            loadingText={t("common.saving")}
+                            loadingText={t("common:saving")}
                             disabled={creating}
                             submitDisabled={connectionSetup.createdWithoutCredentials}
                             onNext={async () => {
                                 const isValid = await validateStepAt(step);
                                 if (isValid) {
-                                    setStep(step + 1);
+                                    // The user may have moved on while validation waited.
+                                    setStep((current) => (current === step ? step + 1 : current));
                                 }
                             }}
                         />
@@ -249,7 +275,7 @@ export function AddDataSourceDialog({ open, onClose }: DialogAddDataSourceProps)
                 title={t("admin.kafkaCredentialsCloseTitle")}
                 message={t("admin.kafkaCredentialsCloseMessage")}
                 confirmLabel={t("admin.kafkaCredentialsCloseConfirm")}
-                cancelLabel={t("common.cancel")}
+                cancelLabel={t("common:cancel")}
                 isDestructive={false}
             />
         </>

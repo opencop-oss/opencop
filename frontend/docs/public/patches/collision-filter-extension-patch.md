@@ -1,10 +1,10 @@
-# @deck.gl/extensions@9.3.1 — CollisonFilterExtension patch
+# @deck.gl/extensions@9.3.11 — CollisonFilterExtension patch
 
-- **Patch file:** `patches/@deck.gl/extensions+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+extensions+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/extensions/src/collision-filter/collision-filter-effect.ts`
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 5/25/2026
-- **Last reviewed against upstream:** 5/25/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** [[Bug] CollisionFilterExtension breaking on first render / resize #10333
   ](https://github.com/visgl/deck.gl/issues/10333)
 

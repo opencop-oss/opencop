@@ -3,7 +3,9 @@
 
 package com.opencop.core.api.general.technical.config;
 
+import com.opencop.core.api.general.technical.endpoint.connection.extension.ExtensionResponseWriter;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionBody;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionQueryParameter;
 import com.opencop.core.sdk.business.registry.integration.connection.extension.ConnectionExtensionRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.extension.RegisteredExtension;
 import com.opencop.core.sdk.ports.exception.GlobalErrorResponse;
@@ -23,6 +25,7 @@ import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.media.UUIDSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.PathParameter;
+import io.swagger.v3.oas.models.parameters.QueryParameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
@@ -62,8 +65,6 @@ public class ConnectionExtensionOpenApiCustomizer implements OpenApiCustomizer {
   private static final Pattern TRAILING_SEPARATORS = Pattern.compile("_+$");
   private static final String IDENTIFIER_SEPARATOR = "_";
   private static final String OPERATION_ID_PREFIX = "connectionExtension";
-  private static final String RESULT_STATUS = "200";
-  private static final String NO_CONTENT_STATUS = "204";
   private static final String DECLARED_BY = "Declared by ";
   private static final String ERROR_SCHEMA = GlobalErrorResponse.class.getSimpleName();
   private static final String COMPONENT_REF = "#/components/schemas/";
@@ -102,9 +103,15 @@ public class ConnectionExtensionOpenApiCustomizer implements OpenApiCustomizer {
           "504", "The remote system the extension reached did not answer in time");
 
   private final ConnectionExtensionRegistry extensions;
+  private final ExtensionResponseWriter responseWriter;
 
-  public ConnectionExtensionOpenApiCustomizer(ConnectionExtensionRegistry extensions) {
+  /**
+   * @param responseWriter documents each operation's answer as it writes it
+   */
+  public ConnectionExtensionOpenApiCustomizer(
+      ConnectionExtensionRegistry extensions, ExtensionResponseWriter responseWriter) {
     this.extensions = extensions;
+    this.responseWriter = responseWriter;
   }
 
   @Override
@@ -196,7 +203,7 @@ public class ConnectionExtensionOpenApiCustomizer implements OpenApiCustomizer {
                     + " "
                     + operation.path().template())
             .tags(new ArrayList<>())
-            .parameters(parameters(path))
+            .parameters(parameters(path, operation))
             .responses(responses(document, operation));
     if (operation.request() instanceof ExtensionBody.Json<?>(var type)) {
       published.requestBody(new RequestBody().required(true).content(json(schema(document, type))));
@@ -233,20 +240,33 @@ public class ConnectionExtensionOpenApiCustomizer implements OpenApiCustomizer {
 
   /**
    * The variables of the path the operation is published under, which carry the names of the first
-   * declaration of that path, whatever this operation's own declaration calls them.
+   * declaration of that path, whatever this operation's own declaration calls them, then the query
+   * parameters the operation declares it reads.
    */
-  private static List<Parameter> parameters(String path) {
-    return VARIABLE
-        .matcher(path)
-        .results()
-        .map(variable -> variableName(variable.group()))
-        .<Parameter>map(
-            name ->
-                new PathParameter()
-                    .name(name)
-                    .required(true)
-                    .schema(SOURCE_ID.equals(name) ? new UUIDSchema() : new StringSchema()))
-        .collect(Collectors.toCollection(ArrayList::new));
+  private static List<Parameter> parameters(String path, ExtensionOperation<?, ?, ?> operation) {
+    var parameters =
+        VARIABLE
+            .matcher(path)
+            .results()
+            .map(variable -> variableName(variable.group()))
+            .<Parameter>map(
+                name ->
+                    new PathParameter()
+                        .name(name)
+                        .required(true)
+                        .schema(SOURCE_ID.equals(name) ? new UUIDSchema() : new StringSchema()))
+            .collect(Collectors.toCollection(ArrayList::new));
+    operation.query().forEach(parameter -> parameters.add(queryParameter(parameter)));
+    return parameters;
+  }
+
+  private static Parameter queryParameter(ExtensionQueryParameter parameter) {
+    var schema = new StringSchema();
+    parameter.values().forEach(schema::addEnumItem);
+    return new QueryParameter()
+        .name(parameter.name())
+        .required(parameter.required())
+        .schema(schema);
   }
 
   private static String variableName(String variable) {
@@ -255,17 +275,10 @@ public class ConnectionExtensionOpenApiCustomizer implements OpenApiCustomizer {
 
   private ApiResponses responses(OpenAPI document, ExtensionOperation<?, ?, ?> operation) {
     var responses = new ApiResponses();
-    switch (operation.response()) {
-      case ExtensionBody.Json<?>(var type) ->
-          responses.addApiResponse(
-              RESULT_STATUS,
-              new ApiResponse()
-                  .description("The operation's result")
-                  .content(json(schema(document, type))));
-      case ExtensionBody.None _ ->
-          responses.addApiResponse(
-              NO_CONTENT_STATUS, new ApiResponse().description("The operation ran"));
-    }
+    var status = String.valueOf(operation.response().status());
+    var answer =
+        responseWriter.document(operation.response(), type -> json(schema(document, type)));
+    responses.addApiResponse(status, answer);
     var errorBody = hostErrorSchema(document);
     HOST_ERRORS.entrySet().stream()
         .sorted(Map.Entry.comparingByKey())

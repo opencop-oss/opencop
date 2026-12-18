@@ -1,10 +1,10 @@
-# @luma.gl/shadertools@9.3.3 — fragment output location patch
+# @luma.gl/shadertools@9.3.6 — fragment output location patch
 
-- **Patch file:** `patches/@luma.gl+shadertools+9.3.3.patch`
+- **Patch file:** `patches/@luma.gl+shadertools+9.3.6.patch`
 - **Targets:** `node_modules/@luma.gl/shadertools/src/lib/shader-assembly/assemble-shaders.ts` (+ built `dist/lib/shader-assembly/assemble-shaders.js`)
-- **Original upstream version:** 9.3.3
+- **Original upstream version:** 9.3.6 (originally written against 9.3.3; re-keyed, source unchanged)
 - **Created:** 6/29/2026
-- **Last reviewed against upstream:** 6/29/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.6)
 - **Issue** Not filed
 
 ## Status

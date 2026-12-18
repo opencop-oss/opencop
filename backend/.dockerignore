@@ -3,3 +3,26 @@ postman/
 **/target/
 **/.idea/
 **/*.iml
+# Never needed by an image build. Two stages mount the whole context (base-plugin-check in
+# Dockerfile and plugin-sources in Dockerfile.opencop-base), so each build sends the builder every
+# file left in here. Left out: Git metadata, the documented in-checkout Maven cache and its export
+# staging folders, and the local files .gitignore keeps out of the repository (keystores,
+# archives, runtime data and logs, editor and agent state, and caches).
+**/.git
+.maven-repo*
+**/*.jks
+**/*.p12
+**/*.zip
+**/*.log
+**/*.ndjson
+**/*.db
+/data
+/logs
+.work
+.claude
+.vscode
+libs
+.build-cache
+**/__pycache__
+**/.pytest_cache
+**/.DS_Store

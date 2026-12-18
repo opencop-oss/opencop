@@ -1,15 +1,15 @@
-# @deck.gl/core@9.3.1 — Tesselator patch
+# @deck.gl/core@9.3.11 — Tesselator patch
 
-- **Patch file:** `patches/@deck.gl/core+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+core+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/core/src/utils/tesselator.ts`
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 5/25/2026
-- **Last reviewed against upstream:** 5/25/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** Not filed
 
 ## Status
 
-**Active — required.** No upstream issue filed.
+**No consumer — removal candidate.** Every `_dataDiff` user was a composite layer in `packages/layers`; those layers were removed, and nothing in `packages` passes `_dataDiff` now. No upstream issue filed.
 
 | Date      | Upstream state                                             | Action        |
 | --------- | ---------------------------------------------------------- | ------------- |

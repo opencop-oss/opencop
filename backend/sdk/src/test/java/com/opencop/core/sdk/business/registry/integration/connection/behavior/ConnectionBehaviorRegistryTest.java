@@ -14,12 +14,17 @@ import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSche
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
+import com.opencop.core.sdk.ports.integration.connection.behavior.capability.ConnectionTaskHandler;
 import com.opencop.core.sdk.ports.integration.connection.behavior.capability.OnConnectBehavior;
 import com.opencop.core.sdk.ports.integration.connection.behavior.capability.ReceiveIdleMessageBehavior;
 import com.opencop.core.sdk.ports.integration.connection.behavior.capability.ReceiveIdleReconnectBehavior;
 import com.opencop.core.sdk.ports.integration.connection.behavior.capability.RecurringBehavior;
 import com.opencop.core.sdk.ports.integration.connection.behavior.message.ConnectionMessageFactory;
+import com.opencop.core.sdk.ports.integration.connection.behavior.task.ConnectionTaskContext;
+import com.opencop.core.sdk.ports.integration.connection.behavior.task.TaskKind;
 import com.opencop.core.sdk.testing.integration.connection.behavior.TestConnectionSchema;
+import com.opencop.core.sdk.testing.integration.connection.behavior.capability.StubOnConnectAction;
+import com.opencop.core.sdk.testing.integration.connection.behavior.capability.StubTaskHandler;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.Arrays;
@@ -73,6 +78,84 @@ class ConnectionBehaviorRegistryTest {
             tuple("recurring", Duration.ofSeconds(5)),
             tuple("additional-recurring", Duration.ofSeconds(8)));
     assertThat(applicabilityCalls).hasValue(1);
+  }
+
+  @Test
+  void compilesEnabledOnConnectActionsInOrderApartFromTheMessages() {
+    var message = new NamedOnConnectBehavior("message", 0);
+    var later = new StubOnConnectAction(INTEGRATION, "later", 2, () -> true, _ -> {});
+    var first = new StubOnConnectAction(INTEGRATION, "first", 1, () -> true, _ -> {});
+    var disabled = new StubOnConnectAction(INTEGRATION, "disabled", 0, () -> false, _ -> {});
+    var registry =
+        new ConnectionBehaviorRegistry(
+            List.of(INTEGRATION), List.of(later, message, disabled, first));
+
+    var plan = registry.planFor(INTEGRATION, NO_SETTINGS);
+
+    assertThat(plan.onConnect()).extracting(action -> action.name()).containsExactly("message");
+    assertThat(plan.onConnectActions())
+        .extracting(step -> step.name(), step -> step.action(), step -> step.settings())
+        .containsExactly(tuple("first", first, NO_SETTINGS), tuple("later", later, NO_SETTINGS));
+  }
+
+  private static final String FIXTURE = "fixture-sync";
+  private static final String OTHER_FIXTURE = "fixture-other";
+
+  @Test
+  void knowsTheExtensionsWhoseRecordsActionsRead() {
+    var sync = new StubOnConnectAction(INTEGRATION, "sync", _ -> {}).readingRecordsOf(FIXTURE);
+    var both =
+        new StubOnConnectAction(INTEGRATION, "both", _ -> {})
+            .readingRecordsOf(FIXTURE, OTHER_FIXTURE);
+    var none = new StubOnConnectAction(INTEGRATION, "none", _ -> {});
+
+    var registry = new ConnectionBehaviorRegistry(List.of(INTEGRATION), List.of(sync, both, none));
+
+    assertThat(registry.extensionsReadByActions())
+        .containsExactlyInAnyOrder(FIXTURE, OTHER_FIXTURE);
+  }
+
+  @Test
+  void rejectsAnActionReadingAnExtensionIdThatIsNotKebabCase() {
+    var action =
+        new StubOnConnectAction(INTEGRATION, "sync", _ -> {}).readingRecordsOf("Data Sync");
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new ConnectionBehaviorRegistry(List.of(INTEGRATION), List.of(action)))
+        .withMessageContaining("Data Sync");
+  }
+
+  @Test
+  void compilesEnabledTaskHandlersByTheirKind() {
+    var fetch = new StubTaskHandler(INTEGRATION, "fetch-file", (_, _) -> {});
+    var announce = new StubTaskHandler(INTEGRATION, "announce", (_, _) -> {});
+    var disabled =
+        new StubTaskHandler(INTEGRATION, "disabled", (_, _) -> {}).enabledWhen(() -> false);
+    var registry =
+        new ConnectionBehaviorRegistry(List.of(INTEGRATION), List.of(fetch, announce, disabled));
+
+    var plan = registry.planFor(INTEGRATION, NO_SETTINGS);
+
+    assertThat(plan.isEmpty()).isFalse();
+    assertThat(plan.taskHandlers()).containsOnlyKeys("fetch-file", "announce");
+    assertThat(plan.taskHandlers().get("fetch-file"))
+        .extracting(step -> step.handler(), step -> step.settings())
+        .containsExactly(fetch, NO_SETTINGS);
+  }
+
+  @Test
+  void rejectsTwoTaskHandlersOfOneKindWithinAnIntegrationSchema() {
+    var first = new StubTaskHandler(INTEGRATION, "fetch-file", (_, _) -> {});
+    var second =
+        new StubTaskHandler(INTEGRATION, "fetch-file", (_, _) -> {}).enabledWhen(() -> false);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () ->
+                new ConnectionBehaviorRegistry(
+                    List.of(INTEGRATION), List.of(first, new RenamedTaskHandler(second))))
+        .withMessageContaining("Duplicate task kind")
+        .withMessageContaining("fetch-file");
   }
 
   @Test
@@ -377,13 +460,45 @@ class ConnectionBehaviorRegistryTest {
   }
 
   @Test
-  void exposesOnlyPlanCompilationAsAPublicOperation() {
+  void exposesOnlyPlanCompilationAndItsLookupsPublicly() {
     assertThat(
             Arrays.stream(ConnectionBehaviorRegistry.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()))
                 .filter(method -> !method.isSynthetic())
                 .map(method -> method.getName()))
-        .containsExactlyInAnyOrder("planFor", "find");
+        .containsExactlyInAnyOrder("planFor", "find", "extensionsReadByActions");
+  }
+
+  /** Delegates to a handler under another behavior name, so only its kind collides. */
+  private record RenamedTaskHandler(StubTaskHandler delegate)
+      implements ConnectionTaskHandler<NoConnectionSettings, StubTaskHandler.Payload> {
+
+    @Override
+    public IntegrationConnectionSchema schema() {
+      return delegate.schema();
+    }
+
+    @Override
+    public Class<NoConnectionSettings> settingsType() {
+      return NoConnectionSettings.class;
+    }
+
+    @Override
+    public String name() {
+      return "renamed:" + delegate.name();
+    }
+
+    @Override
+    public TaskKind<StubTaskHandler.Payload> kind() {
+      return delegate.kind();
+    }
+
+    @Override
+    public void run(
+        ConnectionTaskContext<NoConnectionSettings> context, StubTaskHandler.Payload payload)
+        throws Exception {
+      delegate.run(context, payload);
+    }
   }
 
   private record NamedOnConnectBehavior(String name, int order)

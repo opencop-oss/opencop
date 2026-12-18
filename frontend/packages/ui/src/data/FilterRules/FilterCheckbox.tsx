@@ -3,16 +3,15 @@
 
 import type { CheckboxRootProps } from "@ark-ui/react";
 import { Checkbox } from "@chakra-ui/react";
-import { useTranslation } from "react-i18next";
 
 export type FilterCheckboxProps = {
     value: boolean;
     onChange?: (value: boolean) => void;
-    labelKey: string;
+    /** Already translated. */
+    label: string;
 } & Omit<CheckboxRootProps, "value" | "onChange">;
 
-export function FilterCheckbox({ value, onChange, labelKey, ...rest }: FilterCheckboxProps) {
-    const { t } = useTranslation();
+export function FilterCheckbox({ value, onChange, label, ...rest }: FilterCheckboxProps) {
     return (
         <Checkbox.Root
             {...rest}
@@ -22,7 +21,7 @@ export function FilterCheckbox({ value, onChange, labelKey, ...rest }: FilterChe
         >
             <Checkbox.HiddenInput />
             <Checkbox.Control />
-            <Checkbox.Label color="slate.text.muted">{t(labelKey as never)}</Checkbox.Label>
+            <Checkbox.Label color="slate.text.muted">{label}</Checkbox.Label>
         </Checkbox.Root>
     );
 }

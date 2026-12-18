@@ -12,10 +12,12 @@ const IDLE_SESSION: ToolSession = {
     draft: null,
     params: {},
     phase: "idle",
+    activationBlocked: null,
     setParams: noop,
     invalidate: noop,
     activate: noop,
     cancel: noop,
+    save: noop,
 };
 
 export interface ToolSessionScopeProps {

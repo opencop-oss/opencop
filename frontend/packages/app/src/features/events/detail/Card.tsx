@@ -16,14 +16,15 @@ interface CardProps {
 export function Card(props: CardProps): ReactElement {
     return (
         <Box
-            p="2"
+            px="2"
+            py="1"
             w="full"
             borderRadius="sm"
             borderWidth=".5px"
             borderColor="border"
             {...props.rootProps}
         >
-            <VStack align="start" {...props.stackProps}>
+            <VStack align="start" gap="0.5" {...props.stackProps}>
                 <HStack w="full" justify="space-between">
                     <Label>{props.label}</Label>
                     {props.endElement}

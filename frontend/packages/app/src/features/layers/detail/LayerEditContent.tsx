@@ -8,11 +8,12 @@ import type { ReactElement } from "react";
 import { Controller, useForm, type SubmitHandler } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { OcTabSelect, type SelectItem } from "@opencop/ui";
+import { OcTabSelect, type OcSelectItem } from "@opencop/ui";
 import z from "zod";
 import { formatDateOnly } from "~/date.util";
 import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
 import { DrawerEditActions } from "~/features/drawers/DrawerEditActions";
+import { MapVisibilityField } from "~/features/drawers/MapVisibilityField";
 import { useIsAdmin } from "~/features/auth/use-is-admin.hook";
 import { getLayerSaveErrorMessage, layerMutations } from "../layers.queries";
 
@@ -25,6 +26,7 @@ interface LayerEditContentProps {
 const editLayerSchema = z.object({
     name: z.string().trim().min(1),
     accessScope: z.enum(["PRIVATE", "GLOBAL"]),
+    defaultVisible: z.boolean(),
 });
 
 type EditLayerForm = z.infer<typeof editLayerSchema>;
@@ -40,10 +42,11 @@ export function LayerEditContent({ layer, onDone }: LayerEditContentProps): Reac
         defaultValues: {
             name: layer.layerName,
             accessScope: layer.accessScope,
+            defaultVisible: layer.defaultVisible,
         },
     });
 
-    const accessScopes: SelectItem[] = [
+    const accessScopes: OcSelectItem[] = [
         { label: t("adminLayers.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayers.scopeGlobal"), value: "GLOBAL" },
     ];
@@ -54,6 +57,9 @@ export function LayerEditContent({ layer, onDone }: LayerEditContentProps): Reac
                 id: layer.layerId,
                 ...(formState.dirtyFields.name && { name: data.name }),
                 ...(formState.dirtyFields.accessScope && { accessScope: data.accessScope }),
+                ...(formState.dirtyFields.defaultVisible && {
+                    defaultVisible: data.defaultVisible,
+                }),
             });
             onDone();
         } catch (err) {
@@ -70,7 +76,7 @@ export function LayerEditContent({ layer, onDone }: LayerEditContentProps): Reac
                         <Field.RequiredIndicator />
                     </Field.Label>
                     <Input {...register("name")} placeholder={t("adminLayers.enterLayerName")} />
-                    <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                    <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                 </Field.Root>
 
                 <Field.Root>
@@ -89,10 +95,19 @@ export function LayerEditContent({ layer, onDone }: LayerEditContentProps): Reac
                                 defaultValue={field.value}
                                 onChange={field.onChange}
                                 disabled={!isAdmin}
+                                listProps={{ "aria-label": t("adminLayers.accessScope") }}
                             />
                         )}
                     />
                 </Field.Root>
+
+                <Controller
+                    name="defaultVisible"
+                    control={control}
+                    render={({ field }) => (
+                        <MapVisibilityField value={field.value} onChange={field.onChange} />
+                    )}
+                />
 
                 {layer.createdAt && (
                     <Field.Root>

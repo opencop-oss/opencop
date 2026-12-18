@@ -23,12 +23,13 @@
  */
 import type { InputSubscription, InteractionHost } from "../contract";
 import { currentPointerOwner, pointerOwnerOf, subscribePointerOwnership } from "./pointer-owners";
+import type { RuntimeState } from "../state";
 
 /**
  * Attach the runner: bind the current owner's set and rebind on ownership
  * changes. Returns a disposer that unbinds everything.
  */
-export function attachRunner(host: InteractionHost): () => void {
+export function attachRunner(rt: RuntimeState, host: InteractionHost): () => void {
     let currentKey: string | null = null;
     let bound: InputSubscription[] = [];
 
@@ -38,8 +39,8 @@ export function attachRunner(host: InteractionHost): () => void {
     };
 
     const rebind = () => {
-        const slot = currentPointerOwner();
-        const owner = slot ? pointerOwnerOf(slot) : undefined;
+        const slot = currentPointerOwner(rt);
+        const owner = slot ? pointerOwnerOf(rt, slot) : undefined;
         const key = owner ? `${slot}:${owner.identity()}` : null;
         if (key === currentKey) return;
         dispose();
@@ -47,7 +48,7 @@ export function attachRunner(host: InteractionHost): () => void {
         bound = owner ? owner.bind(host) : [];
     };
 
-    const unsub = subscribePointerOwnership(rebind);
+    const unsub = subscribePointerOwnership(rt, rebind);
     rebind();
 
     return () => {

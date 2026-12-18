@@ -16,6 +16,7 @@ import com.opencop.core.api.general.ports.usecase.media.RetrieveMedia;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.time.Instant;
@@ -46,14 +47,14 @@ class GetFileEventAttachmentUsecaseTest {
   @Test
   void resolve_whenFileAttachmentReturnsFileView() throws MediaNotFoundException {
     var mediaId = UUID.randomUUID();
-    var record = mediaRecord(mediaId);
+    var mediaRecord = mediaRecord(mediaId);
     when(retrieveMedia.getWithoutAccessCheck(mediaId))
-        .thenReturn(new MediaView(record, "url", List.of()));
+        .thenReturn(new MediaView(mediaRecord, "url", List.of()));
 
     var result = usecase.resolve(command(mediaId)).orElseThrow();
 
     var fileView = assertInstanceOf(AttachmentView.File.class, result);
-    assertEquals(record, fileView.record());
+    assertEquals(mediaRecord, fileView.mediaRecord());
     assertEquals("url", fileView.url());
   }
 
@@ -86,7 +87,8 @@ class GetFileEventAttachmentUsecaseTest {
         "image/jpeg",
         null,
         null,
-        MediaUsage.EVENT_DETAIL);
+        MediaUsage.EVENT_DETAIL,
+        MediaStatus.READY);
   }
 
   private static OpenCopPrincipal principal() {

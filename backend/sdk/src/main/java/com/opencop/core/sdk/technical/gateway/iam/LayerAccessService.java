@@ -3,7 +3,7 @@
 
 package com.opencop.core.sdk.technical.gateway.iam;
 
-import com.opencop.core.sdk.ports.gateway.iam.AccessRepository;
+import com.opencop.core.sdk.ports.gateway.iam.LayerAccessRepository;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
-public class LayerAccessService implements AccessRepository<LayerRole> {
+public class LayerAccessService implements LayerAccessRepository {
 
   private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -55,6 +55,7 @@ public class LayerAccessService implements AccessRepository<LayerRole> {
    * picks the strongest role because iam.layer_role declares roles strongest-first, the same
    * property {@link #userRole} relies on.
    */
+  @Override
   public Map<UUID, LayerRole> userRoles(UUID userId, Set<UUID> layerIds) {
     if (layerIds.isEmpty()) {
       return Map.of();

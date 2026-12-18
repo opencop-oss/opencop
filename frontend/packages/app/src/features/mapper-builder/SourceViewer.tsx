@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Flex, IconButton, Input, Text } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { Tree } from "react-arborist";
 import type { NodeApi, NodeRendererProps, TreeApi } from "react-arborist";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -203,7 +203,7 @@ export function SourceViewer({ tree, recordNodeId }: SourceViewerProps) {
                         pl="6"
                     />
                 </Box>
-                <Tooltip
+                <OcTooltip
                     content={
                         expanded ? t("mapperBuilder.collapseAll") : t("mapperBuilder.expandAll")
                     }
@@ -218,7 +218,7 @@ export function SourceViewer({ tree, recordNodeId }: SourceViewerProps) {
                     >
                         {expanded ? <LuChevronsDownUp /> : <LuChevronsUpDown />}
                     </IconButton>
-                </Tooltip>
+                </OcTooltip>
             </Flex>
 
             <Box ref={containerRef} flex="1" overflow="hidden">

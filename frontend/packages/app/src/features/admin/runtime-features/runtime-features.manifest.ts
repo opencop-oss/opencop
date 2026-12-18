@@ -1,6 +1,9 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ConsumedFeatureDeclaration } from "@opencop/contributions";
+import { NATIVE_CONSUMED_FEATURES } from "~/features/contributions/consumed-features";
+
 /**
  * The frontend flags this build declares.
  *
@@ -30,7 +33,7 @@ export const DECLARED_FEATURE_FLAGS = [
         labelKey: "featureFlags.flags.rtsp.label",
         descriptionKey: "featureFlags.flags.rtsp.description",
     },
-] as const satisfies readonly FeatureFlagDefinition[];
+] as const satisfies readonly ConsumedFeatureDeclaration[];
 
 /**
  * Backend-owned features this build *reads* but does not own.
@@ -43,27 +46,13 @@ export const DECLARED_FEATURE_FLAGS = [
  *
  * Reading one is still legitimate: app metadata resolves *every* runtime feature's audience for
  * the caller regardless of who owns it, so a UI that would otherwise offer a control the API
- * refuses can hide it. See {@link useBackendFeatureEnabled}.
+ * refuses can hide it. See {@link RuntimeFeatureId}.
+ *
+ * Each subject that reads one declares it, with its copy, in its own `*.feature.ts`.
  */
 export const CONSUMED_BACKEND_FEATURES = [
-    {
-        // The server enforces this one for real: `ManageWatchboxesUsecase` throws
-        // WATCHBOX_FEATURE_DISABLED for a caller outside the audience. The toolbar gate only spares
-        // the user a button whose every use would be rejected.
-        id: "watchbox",
-        labelKey: "featureFlags.flags.watchbox.label",
-        descriptionKey: "featureFlags.flags.watchbox.description",
-    },
-] as const satisfies readonly FeatureFlagDefinition[];
-
-export interface FeatureFlagDefinition {
-    /** Wire name; must satisfy the server's `^[a-z0-9._-]+$` grammar. */
-    id: string;
-    /** i18n key for the flag label, resolved via t() at render time. */
-    labelKey: string;
-    /** i18n key for the flag description, resolved via t() at render time. */
-    descriptionKey: string;
-}
+    ...NATIVE_CONSUMED_FEATURES,
+] as const satisfies readonly ConsumedFeatureDeclaration[];
 
 /** Only names this build declares. Widening this to `string` would defeat the manifest. */
 export type FeatureFlagId = (typeof DECLARED_FEATURE_FLAGS)[number]["id"];
@@ -77,6 +66,26 @@ export function isDeclaredFeatureFlag(name: string): name is FeatureFlagId {
     return DECLARED_IDS.has(name);
 }
 
+const CONSUMED_IDS: ReadonlySet<string> = new Set(
+    CONSUMED_BACKEND_FEATURES.map((feature) => feature.id),
+);
+
+function isConsumedBackendFeature(name: string): name is BackendFeatureId {
+    return CONSUMED_IDS.has(name);
+}
+
+/**
+ * Any runtime feature this build reads: a frontend flag it declares or a backend feature it
+ * consumes. Ownership decides sync, drift and where the copy lives; reading the caller's answer
+ * is the same either way, so the readers take this one id.
+ */
+export type RuntimeFeatureId = FeatureFlagId | BackendFeatureId;
+
+/** Whether `name` is a runtime feature this build reads, from either array. */
+export function isRuntimeFeatureId(name: string): name is RuntimeFeatureId {
+    return isDeclaredFeatureFlag(name) || isConsumedBackendFeature(name);
+}
+
 /**
  * Display copy for a name, from either array.
  *
@@ -84,7 +93,7 @@ export function isDeclaredFeatureFlag(name: string): name is FeatureFlagId {
  * row this build reads has copy worth showing, and falling back to the bare wire name for it would
  * be a worse table for no gain.
  */
-export function findFeatureCopy(name: string): FeatureFlagDefinition | undefined {
+export function findFeatureCopy(name: string): ConsumedFeatureDeclaration | undefined {
     return [...DECLARED_FEATURE_FLAGS, ...CONSUMED_BACKEND_FEATURES].find(
         (flag) => flag.id === name,
     );

@@ -6,6 +6,7 @@ package com.opencop.core.api.component.event;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,21 +16,22 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.opencop.core.api.component.support.AbstractWebIT;
 import com.opencop.core.api.component.support.fixture.EventFixtures;
 import com.opencop.core.api.component.support.fixture.UserFixtures;
+import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentUpload;
 import com.opencop.core.api.event.technical.endpoint.EventAttachmentEndpoint;
+import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.usecase.media.AttachmentView;
 import com.opencop.core.api.general.ports.usecase.media.DeleteMedia;
+import com.opencop.core.api.general.ports.usecase.media.DirectMediaUpload;
 import com.opencop.core.api.general.ports.usecase.media.MediaView;
 import com.opencop.core.api.general.ports.usecase.media.PrepareAttachmentStream;
 import com.opencop.core.api.general.ports.usecase.media.RetrieveMedia;
-import com.opencop.core.api.general.ports.usecase.media.UploadMedia;
 import com.opencop.core.api.general.technical.config.MediaMtxProperties;
 import com.opencop.core.api.general.technical.gateway.authorization.AuthorizationService;
 import com.opencop.core.api.iam.ports.usecase.access.me.UserSpecificManager;
@@ -45,6 +47,7 @@ import com.opencop.core.sdk.model.iam.source.SourceRole;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUrlRecord;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.model.media.StreamKind;
@@ -64,18 +67,23 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.AfterEachCallback;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.core.type.TypeReference;
 
 @ComponentWebIT(classes = EventWebTestApplication.class)
+@ExtendWith(EventAttachmentEndpointIT.AttachmentCleanupGuard.class)
 class EventAttachmentEndpointIT extends AbstractWebIT {
 
   private static final UUID SOURCE_A = UUID.fromString("550e8400-e29b-41d4-a716-446655440140");
@@ -83,10 +91,12 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
   private static final String OBJECT_ID = "event-123";
   private static final String OTHER_OBJECT_ID = "event-456";
   private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440142");
+  private static final String UPLOAD_PHOTO = "{\"filename\":\"photo.jpg\",\"sizeBytes\":3}";
   private static final String AUTHZ_DENIED_TOTAL = "opencop_authz_denied_total";
   private static final String STREAM_AUTHZ_TOTAL = "opencop_stream_authz_total";
 
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private MediaRepository mediaRepository;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private AuthzDeniedBackstopFilter backstopFilter;
   @Autowired private MediaMtxProperties mediaMtxProperties;
@@ -96,7 +106,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
 
   @MockitoBean private UserSpecificManager userSpecificManager;
   @MockitoBean private DataSourceRepository dataSourceRepository;
-  @MockitoBean private UploadMedia uploadMedia;
+  @MockitoBean private DirectMediaUpload directMediaUpload;
   @MockitoBean private RetrieveMedia retrieveMedia;
   @MockitoBean private DeleteMedia deleteMedia;
   @MockitoBean private AuthorizationService authorizationService;
@@ -119,9 +129,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
             .apply(springSecurity())
             .addFilters(attributionFilterRegistration.getFilter())
             .build();
-    jdbcTemplate.update("DELETE FROM event_attachment");
-    jdbcTemplate.update("DELETE FROM media_file");
-    jdbcTemplate.update("DELETE FROM media_attachment");
+    clearAttachments();
     jdbcTemplate.update("DELETE FROM geo.remarks");
     jdbcTemplate.update("DELETE FROM geo.features");
     UserFixtures.releaseUserReferences(jdbcTemplate);
@@ -153,37 +161,60 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
         .thenReturn(Optional.of(dataSourceWithArchivedAt(SOURCE_B, null)));
   }
 
-  @Test
-  void upload_persistsSourceScopedAssociation() throws Exception {
-    var mediaId = UUID.randomUUID();
-    var record = mediaRecord(mediaId);
-    var file = new MockMultipartFile("original", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
+  @AfterEach
+  void clearAttachments() {
+    jdbcTemplate.update("DELETE FROM event_attachment");
+    jdbcTemplate.update("DELETE FROM media_file");
+    jdbcTemplate.update("DELETE FROM media_attachment");
+  }
 
-    when(uploadMedia.upload(
+  static final class AttachmentCleanupGuard implements AfterEachCallback {
+    @Override
+    public void afterEach(ExtensionContext context) {
+      var fixture = (EventAttachmentEndpointIT) context.getRequiredTestInstance();
+      assertEquals(
+          0,
+          fixture.jdbcTemplate.queryForObject(
+              "SELECT COUNT(*) FROM media_attachment WHERE creator_id = ? OR owner_id = ?",
+              Integer.class,
+              USER_ID,
+              USER_ID),
+          "attachment fixture left media parents referencing its test user");
+    }
+  }
+
+  @Test
+  void startUpload_persistsSourceScopedAssociation() throws Exception {
+    var mediaId = UUID.randomUUID();
+    var mediaRecord = mediaRecord(mediaId);
+    when(directMediaUpload.reserve(
             eq(USER_ID),
             eq("photo.jpg"),
-            eq("image/jpeg"),
             eq(3L),
             eq(MediaAccess.SCOPED),
-            any(),
             eq(null),
             eq(MediaUsage.EVENT_DETAIL)))
         .thenAnswer(
             _ -> {
               seedMedia(mediaId);
-              return record;
+              return mediaRecord;
             });
-    when(retrieveMedia.getWithoutAccessCheck(mediaId))
-        .thenReturn(new MediaView(record, "https://blob/photo.jpg", List.of()));
+    when(directMediaUpload.uploadUrl(mediaRecord)).thenReturn("https://blob/photo.jpg?sp=c");
 
-    mockMvc
-        .perform(
-            multipart("/v1/events/{sourceId}/{objectId}/attachments", SOURCE_A, OBJECT_ID)
-                .file(file)
-                .with(csrf())
-                .with(authentication(TestAuthentications.oidcUser(USER_ID))))
-        .andExpect(status().isCreated());
+    var result =
+        mockMvc
+            .perform(
+                post("/v1/events/{sourceId}/{objectId}/attachments/uploads", SOURCE_A, OBJECT_ID)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(UPLOAD_PHOTO)
+                    .with(csrf())
+                    .with(authentication(TestAuthentications.oidcUser(USER_ID))))
+            .andExpect(status().isCreated())
+            .andReturn();
 
+    var upload = readResponse(result, EventAttachmentUpload.class);
+    assertEquals(mediaId, upload.id());
+    assertEquals("https://blob/photo.jpg?sp=c", upload.uploadUrl());
     var row =
         jdbcTemplate.queryForMap(
             "SELECT source_id, object_id, attachment_id FROM event_attachment WHERE source_id = ? AND object_id = ? AND attachment_id = ?",
@@ -194,6 +225,132 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
     assertEquals(SOURCE_A, row.get("source_id"));
     assertEquals(OBJECT_ID, row.get("object_id"));
     assertEquals(mediaId, row.get("attachment_id"));
+  }
+
+  @Test
+  void completeUpload_returnsTheReadyAttachment() throws Exception {
+    var mediaId = UUID.randomUUID();
+    seedMedia(mediaId);
+    jdbcTemplate.update(
+        "INSERT INTO event_attachment (source_id, object_id, attachment_id) VALUES (?, ?, ?)",
+        SOURCE_A,
+        OBJECT_ID,
+        mediaId);
+    when(directMediaUpload.requireOwnUpload(mediaId, USER_ID))
+        .thenReturn(withStatus(mediaRecord(mediaId), MediaStatus.UPLOADING));
+    when(retrieveMedia.getWithoutAccessCheck(mediaId))
+        .thenReturn(new MediaView(mediaRecord(mediaId), "https://blob/photo.jpg", List.of()));
+
+    var result =
+        mockMvc
+            .perform(
+                post(
+                        "/v1/events/{sourceId}/{objectId}/attachments/{mediaId}/complete",
+                        SOURCE_A,
+                        OBJECT_ID,
+                        mediaId)
+                    .with(csrf())
+                    .with(authentication(TestAuthentications.oidcUser(USER_ID))))
+            .andExpect(status().isOk())
+            .andReturn();
+
+    var view = (AttachmentView.File) readResponse(result, AttachmentView.class);
+    assertEquals("https://blob/photo.jpg", view.url());
+    verify(directMediaUpload).complete(mediaId, USER_ID);
+  }
+
+  @Test
+  void completeUpload_overTheCap_discardsOnlyTheCallersPendingUpload() throws Exception {
+    var mediaId = UUID.randomUUID();
+    for (int i = 0; i <= 20; i++) {
+      var id = i == 0 ? mediaId : UUID.randomUUID();
+      seedMedia(id);
+      jdbcTemplate.update(
+          "INSERT INTO event_attachment (source_id, object_id, attachment_id) VALUES (?, ?, ?)",
+          SOURCE_A,
+          OBJECT_ID,
+          id);
+    }
+    when(directMediaUpload.requireOwnUpload(mediaId, USER_ID))
+        .thenReturn(withStatus(mediaRecord(mediaId), MediaStatus.UPLOADING));
+
+    mockMvc
+        .perform(
+            post(
+                    "/v1/events/{sourceId}/{objectId}/attachments/{mediaId}/complete",
+                    SOURCE_A,
+                    OBJECT_ID,
+                    mediaId)
+                .with(csrf())
+                .with(authentication(TestAuthentications.oidcUser(USER_ID))))
+        .andExpect(status().isBadRequest());
+
+    verify(directMediaUpload).discardPending(mediaId, USER_ID);
+    verify(directMediaUpload, never()).complete(any(), any());
+  }
+
+  @Test
+  void completeUpload_alreadyReadyOverTheCap_returnsItAndDiscardsNothing() throws Exception {
+    var mediaId = UUID.randomUUID();
+    for (int i = 0; i <= 20; i++) {
+      var id = i == 0 ? mediaId : UUID.randomUUID();
+      seedMedia(id);
+      jdbcTemplate.update(
+          "INSERT INTO event_attachment (source_id, object_id, attachment_id) VALUES (?, ?, ?)",
+          SOURCE_A,
+          OBJECT_ID,
+          id);
+    }
+    when(directMediaUpload.requireOwnUpload(mediaId, USER_ID)).thenReturn(mediaRecord(mediaId));
+    when(retrieveMedia.getWithoutAccessCheck(mediaId))
+        .thenReturn(new MediaView(mediaRecord(mediaId), "https://blob/photo.jpg", List.of()));
+
+    mockMvc
+        .perform(
+            post(
+                    "/v1/events/{sourceId}/{objectId}/attachments/{mediaId}/complete",
+                    SOURCE_A,
+                    OBJECT_ID,
+                    mediaId)
+                .with(csrf())
+                .with(authentication(TestAuthentications.oidcUser(USER_ID))))
+        .andExpect(status().isOk());
+
+    verify(directMediaUpload, never()).discardPending(any(), any());
+  }
+
+  @Test
+  void deletingAPendingUploadWithAThumbnail_removesBothAndTheEventLink() {
+    var originalId = UUID.randomUUID();
+    var thumbnailId = UUID.randomUUID();
+    seedMedia(originalId);
+    seedMedia(thumbnailId);
+    jdbcTemplate.update(
+        "UPDATE media_file SET status = 'UPLOADING', thumbnail_of = ? WHERE id = ?",
+        originalId,
+        thumbnailId);
+    jdbcTemplate.update("UPDATE media_file SET status = 'UPLOADING' WHERE id = ?", originalId);
+    jdbcTemplate.update(
+        "INSERT INTO event_attachment (source_id, object_id, attachment_id) VALUES (?, ?, ?)",
+        SOURCE_A,
+        OBJECT_ID,
+        originalId);
+
+    mediaRepository.deleteById(originalId);
+
+    assertEquals(
+        0,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM media_attachment WHERE id IN (?, ?)",
+            Integer.class,
+            originalId,
+            thumbnailId));
+    assertEquals(
+        0,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM event_attachment WHERE attachment_id = ?",
+            Integer.class,
+            originalId));
   }
 
   @Test
@@ -229,7 +386,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
 
     var views = readResponse(result, new TypeReference<List<AttachmentView>>() {});
     assertEquals(1, views.size());
-    assertEquals(mediaA, ((AttachmentView.File) views.getFirst()).record().id());
+    assertEquals(mediaA, ((AttachmentView.File) views.getFirst()).mediaRecord().id());
   }
 
   @Test
@@ -265,7 +422,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
 
     var views = readResponse(result, new TypeReference<List<AttachmentView>>() {});
     assertEquals(1, views.size());
-    assertEquals(mediaForObject, ((AttachmentView.File) views.getFirst()).record().id());
+    assertEquals(mediaForObject, ((AttachmentView.File) views.getFirst()).mediaRecord().id());
   }
 
   @Test
@@ -300,7 +457,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
   }
 
   @Test
-  void upload_whenAttachmentCapReached_returns400() throws Exception {
+  void startUpload_whenAttachmentCapReached_returns400() throws Exception {
     for (int i = 0; i < 20; i++) {
       var mediaId = UUID.randomUUID();
       seedMedia(mediaId);
@@ -311,15 +468,15 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
           mediaId);
     }
 
-    var file = new MockMultipartFile("original", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
-
     mockMvc
         .perform(
-            multipart("/v1/events/{sourceId}/{objectId}/attachments", SOURCE_A, OBJECT_ID)
-                .file(file)
+            post("/v1/events/{sourceId}/{objectId}/attachments/uploads", SOURCE_A, OBJECT_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(UPLOAD_PHOTO)
                 .with(csrf())
                 .with(authentication(TestAuthentications.oidcUser(USER_ID))))
         .andExpect(status().isBadRequest());
+    verify(directMediaUpload, never()).reserve(any(), any(), anyLong(), any(), any(), any());
   }
 
   @Test
@@ -352,35 +509,19 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
   }
 
   @Test
-  void upload_whenSourceArchived_returnsConflictWithoutPersistingAssociation() throws Exception {
+  void startUpload_whenSourceArchived_returnsConflictWithoutPersistingAssociation()
+      throws Exception {
     when(dataSourceRepository.findById(eq(SOURCE_A)))
         .thenReturn(
             Optional.of(
                 dataSourceWithArchivedAt(
                     SOURCE_A, Instant.parse("2026-03-12T10:00:00Z").plus(Duration.ofHours(1)))));
 
-    var mediaId = UUID.randomUUID();
-    var record = mediaRecord(mediaId);
-    var file = new MockMultipartFile("original", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3});
-    when(uploadMedia.upload(
-            eq(USER_ID),
-            eq("photo.jpg"),
-            eq("image/jpeg"),
-            eq(3L),
-            eq(MediaAccess.SCOPED),
-            any(),
-            eq(null),
-            eq(MediaUsage.EVENT_DETAIL)))
-        .thenAnswer(
-            _ -> {
-              seedMedia(mediaId);
-              return record;
-            });
-
     mockMvc
         .perform(
-            multipart("/v1/events/{sourceId}/{objectId}/attachments", SOURCE_A, OBJECT_ID)
-                .file(file)
+            post("/v1/events/{sourceId}/{objectId}/attachments/uploads", SOURCE_A, OBJECT_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(UPLOAD_PHOTO)
                 .with(csrf())
                 .with(authentication(TestAuthentications.oidcUser(USER_ID))))
         .andExpect(status().isConflict());
@@ -423,7 +564,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
 
     var views = readResponse(result, new TypeReference<List<AttachmentView>>() {});
     assertEquals(1, views.size());
-    assertEquals(mediaId, ((AttachmentView.File) views.getFirst()).record().id());
+    assertEquals(mediaId, ((AttachmentView.File) views.getFirst()).mediaRecord().id());
   }
 
   @Test
@@ -482,6 +623,59 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
     assertEquals(0.0d, totalAuthzDeniedCount());
   }
 
+  /**
+   * A file its source keeps, as a data package's media, was uploaded by no user: whoever may change
+   * the event's attachments removes it, not only a global admin.
+   */
+  @Test
+  void delete_aFileNoUserOwnsIsRemovedByWhoeverMayChangeTheEventsAttachments() throws Exception {
+    var mediaId = UUID.randomUUID();
+    seedMedia(mediaId);
+    jdbcTemplate.update(
+        "INSERT INTO event_attachment (source_id, object_id, attachment_id) VALUES (?, ?, ?)",
+        SOURCE_A,
+        OBJECT_ID,
+        mediaId);
+    var keptBySource =
+        new MediaRecord(
+            mediaId,
+            "blob/" + mediaId,
+            "photo.jpg",
+            MediaContentType.IMAGE,
+            3L,
+            MediaAccess.SCOPED,
+            null,
+            null,
+            Instant.parse("2026-03-12T10:00:00Z"),
+            "image/jpeg",
+            null,
+            null,
+            MediaUsage.EVENT_DETAIL,
+            MediaStatus.READY);
+    when(retrieveMedia.getWithoutAccessCheck(mediaId))
+        .thenReturn(new MediaView(keptBySource, "url", List.of()));
+    when(authorizationService.isAdmin(any(OpenCopPrincipal.class))).thenReturn(false);
+
+    mockMvc
+        .perform(
+            delete(
+                    "/v1/events/{sourceId}/{objectId}/attachments/{mediaId}",
+                    SOURCE_A,
+                    OBJECT_ID,
+                    mediaId)
+                .with(csrf())
+                .with(authentication(TestAuthentications.oidcUser(USER_ID))))
+        .andExpect(status().isNoContent());
+
+    assertEquals(
+        0,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM event_attachment WHERE attachment_id = ?",
+            Integer.class,
+            mediaId));
+    verify(deleteMedia).delete(mediaId);
+  }
+
   @Test
   void delete_ownerMismatch_recordsGenericUnattributedDenial() throws Exception {
     var mediaId = UUID.randomUUID();
@@ -492,7 +686,7 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
         SOURCE_A,
         OBJECT_ID,
         mediaId);
-    var record =
+    var mediaRecord =
         new MediaRecord(
             mediaId,
             "blob/" + mediaId,
@@ -506,9 +700,10 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
             "image/jpeg",
             null,
             null,
-            MediaUsage.EVENT_DETAIL);
+            MediaUsage.EVENT_DETAIL,
+            MediaStatus.READY);
     when(retrieveMedia.getWithoutAccessCheck(mediaId))
-        .thenReturn(new MediaView(record, "url", List.of()));
+        .thenReturn(new MediaView(mediaRecord, "url", List.of()));
     when(authorizationService.isAdmin(any(OpenCopPrincipal.class))).thenReturn(false);
 
     var result =
@@ -846,7 +1041,26 @@ class EventAttachmentEndpointIT extends AbstractWebIT {
         "image/jpeg",
         null,
         null,
-        MediaUsage.EVENT_DETAIL);
+        MediaUsage.EVENT_DETAIL,
+        MediaStatus.READY);
+  }
+
+  private static MediaRecord withStatus(MediaRecord r, MediaStatus status) {
+    return new MediaRecord(
+        r.id(),
+        r.blobKey(),
+        r.originalFilename(),
+        r.contentType(),
+        r.sizeBytes(),
+        r.access(),
+        r.creatorId(),
+        r.ownerId(),
+        r.createdAt(),
+        r.mimeType(),
+        r.attributes(),
+        r.thumbnailOf(),
+        r.usage(),
+        status);
   }
 
   private MediaUrlRecord urlRecord(UUID mediaId, String url) {

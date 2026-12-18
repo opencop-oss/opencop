@@ -5,6 +5,7 @@ import { HStack, Text } from "@chakra-ui/react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
+import { upperFirst } from "lodash";
 import { DetailTable, type DetailTableRow } from "@opencop/ui";
 import { isNeverStale } from "@opencop/elements";
 import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
@@ -27,33 +28,21 @@ export function Timestamps(props: TimestampsProps): ReactElement {
         const isStale = key === "stale";
         const displayValue =
             time && isStale && isNeverStale(time) ? (
-                <Text
-                    textStyle="xs"
-                    letterSpacing="1.5px"
-                    color={isStale ? "orange.400" : "active"}
-                >
-                    {t("common.never")}
+                <Text color="bg.contrast" textStyle="xs">
+                    {t("common:never")}
                 </Text>
             ) : time == null ? (
-                <Text textStyle="xs" letterSpacing="1px" color={isStale ? "orange.400" : "active"}>
+                <Text color="bg.contrast" textStyle="xs">
                     {t("events.notApplicable")}
                 </Text>
             ) : (
                 <HStack gap="2">
-                    <Text
-                        textStyle="xs"
-                        letterSpacing="1.5px"
-                        color={isStale ? "orange.400" : "active"}
-                    >
+                    <Text color="bg.contrast" textStyle="xs">
                         {DateTime.fromMillis(time)
                             .setZone(timezone)
                             .toLocaleString(DateTime.DATE_SHORT)}
                     </Text>
-                    <Text
-                        textStyle="xs"
-                        letterSpacing="1px"
-                        color={isStale ? "orange.400" : "active"}
-                    >
+                    <Text color="bg.contrast" textStyle="xs">
                         {DateTime.fromMillis(time)
                             .setZone(timezone)
                             .toLocaleString(DateTime.TIME_WITH_SECONDS)}
@@ -63,11 +52,11 @@ export function Timestamps(props: TimestampsProps): ReactElement {
         return {
             key,
             label: t(`events.field${key.charAt(0).toUpperCase() + key.slice(1)}` as never, {
-                defaultValue: key.toUpperCase(),
+                defaultValue: upperFirst(key),
             }),
             value: displayValue,
         };
     });
 
-    return <DetailTable rows={rows} />;
+    return <DetailTable rows={rows} dense />;
 }

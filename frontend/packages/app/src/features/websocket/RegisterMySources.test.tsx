@@ -13,7 +13,20 @@ type QueryState<T> = {
 };
 
 const mockAdd = vi.fn();
+const mockObjectGroupActions = {
+    replace: vi.fn(),
+    awaitSnapshot: vi.fn(),
+    markFailed: vi.fn(),
+    markDenied: vi.fn(),
+    apply: vi.fn(),
+};
+const mockBindObjectGroups = vi.fn<(sourceId: string, actions: unknown) => void>();
 const mockDisable = vi.fn();
+// Stable, as the real context's client and the real local source are: a new object per render
+// would rebuild the sources whatever else did or did not change.
+const mockClient = { subscribe: vi.fn(), unsubscribe: vi.fn() };
+const mockLocalSource = { id: "local" };
+const mockProcessor = { decode: () => undefined };
 const mockRegisterSourceIds = vi.fn<(ids: string[]) => void>();
 let mockHistoricalMode: "live" | "historical" = "live";
 let mockLayerQuery: QueryState<LayerInfo[]> = {
@@ -31,24 +44,33 @@ const mockRemoveKnownSources = vi.fn();
 let mockKnownSources: string[] = [];
 let mockExcludedIds: string[] = [];
 let mockPinnedSources: string[] = [];
+let mockPluginsLoaded = true;
+
+vi.mock("~/features/plugin-manager/use-plugin-load-settled.hook", () => ({
+    usePluginLoadFinished: () => mockPluginsLoaded,
+}));
 
 vi.mock("./WebSocketContext", async (importOriginal) => ({
     ...(await importOriginal<typeof import("./WebSocketContext")>()),
-    useWebSocket: () => ({ client: { subscribe: vi.fn(), unsubscribe: vi.fn() } }),
+    useWebSocket: () => ({ client: mockClient }),
 }));
 
 vi.mock("../historical/data-plane/historical.store", () => ({
     useHistoricalMode: () => mockHistoricalMode,
 }));
 
-vi.mock("@tanstack/react-query", async (importOriginal) => ({
-    ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-    useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => {
-        if (queryKey[0] === "layers") return mockLayerQuery;
-        if (queryKey[0] === "dataSources") return mockDataSourceQuery;
-        return { data: [], isSuccess: true, isError: false };
-    },
-}));
+vi.mock("@tanstack/react-query", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@tanstack/react-query")>();
+    return {
+        ...actual,
+        useQuery: (options: Parameters<typeof actual.useQuery>[0]) => {
+            const [family] = options.queryKey;
+            if (family === "layers") return mockLayerQuery;
+            if (family === "dataSources") return mockDataSourceQuery;
+            return { data: [], isSuccess: true, isError: false };
+        },
+    };
+});
 
 vi.mock("../layers/layers.queries", () => ({
     layerQueries: { myList: () => ({ queryKey: ["layers", "my"], queryFn: vi.fn() }) },
@@ -62,10 +84,12 @@ vi.mock("@opencop/ingest", () => ({
     useElementActions: () => ({
         add: mockAdd,
     }),
+    useObjectGroupActions: () => mockObjectGroupActions,
     useSourceActions: () => ({ disable: mockDisable }),
     // The local source is part of the desired set, so it shows up in the
     // reconciled ids alongside the WebSocket sources.
-    useLocalSource: () => ({ id: "local" }),
+    useLocalSource: () => mockLocalSource,
+    useMessageProcessor: () => mockProcessor,
     useContributeSources: (_key: string, sources: Iterable<{ id: string }>) => {
         mockRegisterSourceIds(Array.from(sources, (source) => source.id));
     },
@@ -78,6 +102,11 @@ vi.mock("@opencop/ingest", () => ({
         }
 
         bind() {
+            return this;
+        }
+
+        bindObjectGroups(actions: unknown) {
+            mockBindObjectGroups(this.id, actions);
             return this;
         }
     },
@@ -105,9 +134,44 @@ afterEach(() => {
     mockKnownSources = [];
     mockExcludedIds = [];
     mockPinnedSources = [];
+    mockPluginsLoaded = true;
 });
 
 describe("RegisterMySources — source registration", () => {
+    it("gives every live source the handle it writes its object groups to", () => {
+        mockLayerQuery = {
+            data: [{ layerId: "layer-1", defaultVisible: true }],
+            isSuccess: true,
+            isError: false,
+        };
+        mockDataSourceQuery = {
+            data: [{ serverId: "datasource-1", defaultVisible: true }],
+            isSuccess: true,
+            isError: false,
+        };
+
+        render(<RegisterMySources />);
+
+        expect(mockBindObjectGroups).toHaveBeenCalledWith("layer-1", mockObjectGroupActions);
+        expect(mockBindObjectGroups).toHaveBeenCalledWith("datasource-1", mockObjectGroupActions);
+    });
+
+    it("starts no source until the plugin load finishes: a message of a type no owner registered is dropped", () => {
+        mockPluginsLoaded = false;
+        mockLayerQuery = {
+            data: [{ layerId: "layer-1", defaultVisible: true }],
+            isSuccess: true,
+            isError: false,
+        };
+
+        const { rerender } = render(<RegisterMySources />);
+        expect(mockRegisterSourceIds).toHaveBeenLastCalledWith([]);
+
+        mockPluginsLoaded = true;
+        rerender(<RegisterMySources />);
+        expect(mockRegisterSourceIds).toHaveBeenLastCalledWith(["layer-1", "local"]);
+    });
+
     it("reconciles to no live sources in historical mode", () => {
         mockHistoricalMode = "historical";
         mockLayerQuery = {

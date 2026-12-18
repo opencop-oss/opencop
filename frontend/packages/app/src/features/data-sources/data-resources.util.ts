@@ -38,6 +38,24 @@ export interface ResourceRow {
     updatedAt?: string | null;
     /** Last observed use. Absent for resource kinds that record no usage. */
     lastEventAt?: string | null;
+    /** Who defines a mapper row; absent on other resource kinds. */
+    mapperKind?: MapperKind;
+}
+
+/** An integration contributes the mapper from code; a dynamic mapper is authored as data. */
+export type MapperKind = "integration" | "dynamic";
+
+export const MAPPER_KIND_LABEL_KEYS: Record<MapperKind, ParseKeys> = {
+    integration: "admin.mapperKindIntegration",
+    dynamic: "admin.mapperKindDynamic",
+};
+
+/**
+ * A mapper's kind, from `pluginManaged` alone: an integration may own a mapper that still carries
+ * a definition, and a non-editable system mapper may be authored as data.
+ */
+export function mapperKind(mapper: Pick<MapperProfile, "pluginManaged">): MapperKind {
+    return mapper.pluginManaged ? "integration" : "dynamic";
 }
 
 // ── Shared config ──────────────────────────────────────────────────────
@@ -177,5 +195,6 @@ export function normalizeMapper(
         createdAt: mapper.createdAt,
         updatedAt: mapper.updatedAt,
         lastEventAt: mapper.lastEventAt,
+        mapperKind: mapperKind(mapper),
     };
 }

@@ -16,6 +16,7 @@ import com.opencop.core.api.general.technical.gateway.authorization.Authorizatio
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.net.URI;
@@ -151,7 +152,8 @@ class RetrieveMediaEndpointTest {
         "image/jpeg",
         null,
         null,
-        null);
+        null,
+        MediaStatus.READY);
   }
 
   private static OpenCopPrincipal principal(UUID userId) {

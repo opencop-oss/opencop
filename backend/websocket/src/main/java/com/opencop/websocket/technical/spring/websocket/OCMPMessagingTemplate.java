@@ -65,20 +65,37 @@ public class OCMPMessagingTemplate {
       byte[] payload,
       Map<String, String> headers,
       boolean compress) {
+    if (!session.getWebsocketSession().isOpen() || !session.isSubscribed(destination)) {
+      return false;
+    }
+    return sendFrame(session, destination, frame(destination, payload, headers, compress));
+  }
+
+  /**
+   * The frame a session receives for this payload, compressed if asked: built once, it can go to
+   * every session subscribed to the destination.
+   */
+  public byte[] frame(
+      String destination, byte[] payload, Map<String, String> headers, boolean compress) {
+    return SocketMessage.newBuilder()
+        .setType(SocketMessage.Type.SEND)
+        .setPayload(ByteString.copyFrom(compress ? compress(payload) : payload))
+        .setDestination(destination)
+        .putAllHeaders(headers == null ? new HashMap<>() : headers)
+        .setCompressed(compress)
+        .build()
+        .toByteArray();
+  }
+
+  /**
+   * Sends a frame built by {@link #frame} to the session, when it is open and subscribed to the
+   * destination, and returns whether it was sent. Each send wraps the bytes anew, since the
+   * transport consumes the buffer it writes.
+   */
+  public boolean sendFrame(UserSession session, String destination, byte[] frame) {
     try {
       if (session.getWebsocketSession().isOpen() && session.isSubscribed(destination)) {
-        session
-            .getWebsocketSession()
-            .sendMessage(
-                new BinaryMessage(
-                    SocketMessage.newBuilder()
-                        .setType(SocketMessage.Type.SEND)
-                        .setPayload(ByteString.copyFrom(compress ? compress(payload) : payload))
-                        .setDestination(destination)
-                        .putAllHeaders(headers == null ? new HashMap<>() : headers)
-                        .setCompressed(compress)
-                        .build()
-                        .toByteArray()));
+        session.getWebsocketSession().sendMessage(new BinaryMessage(frame));
         return true;
       }
     } catch (SessionLimitExceededException e) {
@@ -93,6 +110,22 @@ public class OCMPMessagingTemplate {
     }
 
     return false;
+  }
+
+  /**
+   * Sends a frame to the local session with this websocket session id, when it is registered, open
+   * and subscribed to the destination. Returns whether it was sent.
+   */
+  public boolean sendToSession(
+      String sessionId,
+      String destination,
+      byte[] payload,
+      Map<String, String> headers,
+      boolean compress) {
+    return registry
+        .findSession(sessionId)
+        .map(session -> sendToUserSession(session, destination, payload, headers, compress))
+        .orElse(false);
   }
 
   public void sendToUser(UUID userId, String destination, byte[] payload, boolean compress) {

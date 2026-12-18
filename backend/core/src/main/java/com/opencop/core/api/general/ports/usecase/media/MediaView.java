@@ -3,7 +3,12 @@
 
 package com.opencop.core.api.general.ports.usecase.media;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.opencop.core.sdk.model.media.MediaRecord;
 import java.util.List;
 
-public record MediaView(MediaRecord record, String url, List<ThumbnailRef> thumbnails) {}
+/** The stored media answers as {@code record} in JSON, the name clients read. */
+public record MediaView(
+    @JsonProperty(AttachmentView.WIRE_NAME) MediaRecord mediaRecord,
+    String url,
+    List<ThumbnailRef> thumbnails) {}

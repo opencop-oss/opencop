@@ -1,6 +1,6 @@
 # Public backend documentation
 
-- [Docker builds](DOCKER.md) describes source-built backend images.
+- [Docker builds](docker-development-builds.md) describes source-built backend images.
 - [Backend overview](../../README.md) describes the service layout and Maven builds.
 
 This directory is included unchanged in the public source export. Keep its

@@ -203,7 +203,7 @@ class HistoricalTracksConsumerTest {
     when(spanBuilder.startSpan()).thenReturn(span);
     var tracedConsumer = new HistoricalTracksConsumer(ingressService, objectMapper, tracer);
     var job = historicalMultiSubjectSubmission();
-    var record =
+    var consumerRecord =
         recordFor(
             objectMapper.writeValueAsBytes(job),
             new String[][] {
@@ -212,7 +212,7 @@ class HistoricalTracksConsumerTest {
               {"x-user-id", "550e8400-e29b-41d4-a716-446655440120"}
             });
 
-    tracedConsumer.consume(record);
+    tracedConsumer.consume(consumerRecord);
 
     verify(tracer).spanBuilder("history.processor.consume");
     var parentCaptor = org.mockito.ArgumentCaptor.forClass(Context.class);
@@ -250,7 +250,7 @@ class HistoricalTracksConsumerTest {
     when(spanBuilder.startSpan()).thenReturn(span);
     var tracedConsumer = new HistoricalTracksConsumer(ingressService, objectMapper, tracer);
     var job = historicalSubmission();
-    var record =
+    var consumerRecord =
         recordFor(
             objectMapper.writeValueAsBytes(job),
             new String[][] {
@@ -259,7 +259,7 @@ class HistoricalTracksConsumerTest {
               {"x-user-id", "550e8400-e29b-41d4-a716-446655440120"}
             });
 
-    tracedConsumer.consume(record);
+    tracedConsumer.consume(consumerRecord);
 
     var parentCaptor = org.mockito.ArgumentCaptor.forClass(Context.class);
     verify(spanBuilder).setParent(parentCaptor.capture());
@@ -310,13 +310,13 @@ class HistoricalTracksConsumerTest {
   }
 
   private ConsumerRecord<String, byte[]> recordFor(byte[] payload, String[][] headers) {
-    var record = new ConsumerRecord<>("historical-topic", 0, 0L, "key", payload);
+    var consumerRecord = new ConsumerRecord<>("historical-topic", 0, 0L, "key", payload);
     var recordHeaders = new RecordHeaders();
     for (String[] header : headers) {
       recordHeaders.add(header[0], header[1].getBytes());
     }
-    recordHeaders.forEach(header -> record.headers().add(header));
-    return record;
+    recordHeaders.forEach(header -> consumerRecord.headers().add(header));
+    return consumerRecord;
   }
 
   private static HistoricalTracksJobSubmission historicalSubmission() {

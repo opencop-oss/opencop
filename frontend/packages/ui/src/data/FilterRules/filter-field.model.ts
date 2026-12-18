@@ -22,7 +22,11 @@ import {
     type Result,
 } from "./predicate.model";
 
-/** What a field is called: a translation key, or — for a name the operator typed — the text. */
+/**
+ * What a field is called: a translation key, or — for a name the operator typed — the text.
+ * A key outside the host's own namespace names its namespace (`<namespace>:<key>`), so any
+ * `t` resolves it.
+ */
 export type FilterFieldLabel =
     | { readonly labelKey: string; readonly labelText?: never }
     | { readonly labelText: string; readonly labelKey?: never };
@@ -47,13 +51,14 @@ export interface FilterValueEditorProps {
  * field's path, a summary value that is not a string — each is treated as no answer.
  */
 export type FilterField = FilterFieldLabel & {
-    /** Unique among the fields. A plugin's is scoped to it: `"<pluginId>:<name>"`. */
+    /** Unique among the fields. */
     readonly id: string;
     /** The property every predicate of this field addresses. */
     readonly path: string;
-    /** Where the field sits in the picker, ascending. */
-    readonly order: number;
-    /** The operators the field offers; all when absent. With one, the picker is hidden. */
+    /**
+     * The operators the field offers; every non-opt-in one when absent (`MATCHES_MASK` must
+     * be listed). With one, the picker is hidden.
+     */
     readonly operators?: readonly PredicateOperator[];
     /** Which modifiers the row offers; both when absent. */
     readonly toggles?: { readonly negate?: boolean; readonly caseInsensitive?: boolean };
@@ -61,9 +66,10 @@ export type FilterField = FilterFieldLabel & {
     readonly removable?: boolean;
     /**
      * The row a field starts from when picked — for a field that pins its operator or
-     * its value's shape. `undefined` (or a throw) leaves the row unchanged.
+     * its value's shape. `id` is the row's id and `field` this field's `id`, which the row
+     * names. `undefined` (or a throw) leaves the row unchanged.
      */
-    newDraft?(id: string): PredicateDraft | undefined;
+    newDraft?(id: string, field: string): PredicateDraft | undefined;
     /** Replaces the generic value editor. A throw renders nothing in its place; the row stays deletable. */
     readonly ValueEditor?: ComponentType<FilterValueEditorProps>;
     /**
@@ -84,12 +90,12 @@ export type FilterField = FilterFieldLabel & {
      * a companion to fold into the same row. `null` (or a throw) leaves it unclaimed.
      */
     claims?(predicate: Predicate, next: Predicate | undefined): { readonly folds: 0 | 1 } | null;
-    /** A translation key shown under the builder while a row uses this field. */
+    /**
+     * A translation key shown under the builder while a row uses this field. It names its
+     * namespace, as `labelKey` does.
+     */
     readonly noticeKey?: string;
 };
-
-/** A field an owner contributes: its label is always a translation key in its own namespace. */
-export type ContributedFilterField = Extract<FilterField, { readonly labelKey: string }>;
 
 /** The field's display name. */
 export function fieldLabel(field: FilterField, t: TFunction): string {
@@ -116,7 +122,7 @@ export function retargetDraftToField(
     if (isRawPredicate(predicate)) return predicate;
     const next = findField(fields, fieldId);
     if (next?.newDraft) {
-        const started = next.newDraft(predicate.id);
+        const started = next.newDraft(predicate.id, next.id);
         // Only a row of this field, for this row, is taken; anything else leaves it unchanged.
         return started?.id === predicate.id && started.field === fieldId ? started : predicate;
     }
@@ -246,7 +252,7 @@ export interface ResolvedRow {
 }
 
 /**
- * Resolves each saved predicate to a row: a field that claims it (in `order`; a claim may
+ * Resolves each saved predicate to a row: a field that claims it (in list order; a claim may
  * fold the next predicate in as its companion); else a field without `claims` whose path
  * matches; else `fallback`, the provider's field for a predicate no listed field holds
  * (an attribute this browser never saw); else a fallback row that keeps it verbatim.

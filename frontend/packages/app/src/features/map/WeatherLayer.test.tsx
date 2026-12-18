@@ -7,6 +7,8 @@ import { act, render } from "~/test";
 import { RasterOverlayLayer as CompositeWeatherLayer } from "@opencop/layers";
 import type { RasterLayerEntry } from "~/features/imagery/raster-layer-factory";
 import { useWeatherStore } from "~/features/weather/weather.store";
+import { useMapStore } from "~/features/map/core/map.store";
+import type { TerrainConfig } from "~/features/map/core/slices/terrain/terrain.slice";
 
 const registerMock = vi.fn();
 const mockUseQuery = vi.fn();
@@ -183,6 +185,22 @@ describe("WeatherLayer (deck registration)", () => {
             expect.arrayContaining([expect.objectContaining({ id: "weather" })]),
         );
         expect(getRegisteredCompositeLayer()).toBeInstanceOf(CompositeWeatherLayer);
+    });
+
+    it("withholds the layer while terrain is drawn and builds a fresh one when it is turned off", () => {
+        mockTiles = [precipSource];
+        useWeatherStore.setState({ layers: [{ id: "src-precip", active: true, opacity: 50 }] });
+        render(<WeatherLayer />);
+        const before = getRegisteredCompositeLayer();
+
+        act(() => useMapStore.setState({ terrainConfig: {} as TerrainConfig }));
+        expect(registerMock.mock.calls.at(-1)?.[1]).toEqual([]);
+
+        // deck.gl finalizes a removed layer, so reusing the old instance would never draw again.
+        act(() => useMapStore.setState({ terrainConfig: null }));
+        const after = getRegisteredCompositeLayer();
+        expect(after).toBeInstanceOf(CompositeWeatherLayer);
+        expect(after).not.toBe(before);
     });
 
     it("passes the active weather source through as composite layer data", () => {

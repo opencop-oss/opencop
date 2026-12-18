@@ -4,9 +4,9 @@
 package com.opencop.processor.component.consumer.persistence;
 
 import static com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming.DLT_SUFFIX;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.opencop.core.sdk.technical.model.opencop.Contact;
@@ -75,7 +75,7 @@ class PersistenceConsumerComponentIT extends AbstractProcessorKafkaDatabaseIT {
               resultSet.getString("geom"),
               resultSet.getString("payload"));
 
-  @Autowired private KafkaTemplate<String, Feature> featureKafkaTemplate;
+  @Autowired private KafkaTemplate<String, Object> featureKafkaTemplate;
   @Autowired private KafkaTemplate<String, byte[]> kafkaTemplate;
   @Autowired private PersistenceConsumer persistenceConsumer;
   @Autowired private EmbeddedKafkaBroker embeddedKafkaBroker;
@@ -147,7 +147,9 @@ class PersistenceConsumerComponentIT extends AbstractProcessorKafkaDatabaseIT {
           awaitDltRecord("processor-persist-bad-payload", dltKey);
       assertEquals(dltKey, dltRecord.key());
       assertEquals(topic, KafkaTestRecords.stringHeader(dltRecord, "kafka_dlt-original-topic"));
-      assertNull(dltRecord.value());
+      // The payload that could not be read is kept as it was sent, so it can be inspected or
+      // replayed.
+      assertArrayEquals(malformedPayload, dltRecord.value());
     }
   }
 
@@ -289,9 +291,9 @@ class PersistenceConsumerComponentIT extends AbstractProcessorKafkaDatabaseIT {
       long deadlineNanos = System.nanoTime() + Duration.ofSeconds(10).toNanos();
       while (System.nanoTime() < deadlineNanos) {
         var records = consumer.poll(Duration.ofMillis(250));
-        for (var record : records) {
-          if (expectedKey.equals(record.key())) {
-            return record;
+        for (var consumerRecord : records) {
+          if (expectedKey.equals(consumerRecord.key())) {
+            return consumerRecord;
           }
         }
       }

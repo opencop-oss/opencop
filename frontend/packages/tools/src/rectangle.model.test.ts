@@ -15,13 +15,39 @@ function makeRectangle(): RectangleElement {
 }
 
 describe("rectangleEditModel rotate handle", () => {
-    it("floats beyond the edge across from the first, away from the rectangle", () => {
+    it("anchors on the edge across from the first and floats a fixed pixel gap away", () => {
         const handle = rectangleEditModel
             .controlPoints(makeRectangle())
             .find((cp) => cp.kind === "rotate");
 
+        expect(handle).toBeDefined();
         expect(handle?.position[0]).toBeCloseTo(0.001, 6);
-        expect(handle!.position[1]).toBeGreaterThan(0.001);
+        expect(handle?.position[1]).toBeCloseTo(0.001, 6);
+        // Due north, away from the rectangle.
+        expect(handle?.pixelOffset?.[0]).toBeCloseTo(0, 6);
+        expect(handle?.pixelOffset?.[1]).toBeCloseTo(24, 6);
+    });
+
+    it("floats east off a rectangle whose far edge faces east", () => {
+        const turned = Rectangle.create({ positions: [0, 0] });
+        // First edge runs north, so the edge across from it faces east.
+        turned.geometry.setAllPos([0, 0.002, 0, 0, 0.001, 0, 0.001, 0.002]);
+        const handle = rectangleEditModel.controlPoints(turned).find((cp) => cp.kind === "rotate");
+
+        expect(handle?.pixelOffset?.[0]).toBeCloseTo(24, 6);
+        expect(handle?.pixelOffset?.[1]).toBeCloseTo(0, 6);
+    });
+
+    it("keeps the same pixel gap however tall the rectangle is", () => {
+        const tall = Rectangle.create({ positions: [0, 0] });
+        tall.geometry.setAllPos([0, 0, 0.002, 0, 0.002, 0.5, 0, 0.5]);
+        const gap = (r: RectangleElement) =>
+            Math.hypot(
+                ...rectangleEditModel.controlPoints(r).find((cp) => cp.kind === "rotate")!
+                    .pixelOffset!,
+            );
+
+        expect(gap(tall)).toBeCloseTo(gap(makeRectangle()), 10);
     });
 
     it("turns the ring about its centre and keeps its shape", () => {

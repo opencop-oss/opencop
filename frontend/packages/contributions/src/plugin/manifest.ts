@@ -4,9 +4,9 @@
 import type { ComponentType } from "react";
 
 /**
- * Static, declarative metadata a plugin exports. Everything except `apiVersion`
- * is displayable (admin view / plugin list); `apiVersion` is host-validated
- * against {@link SDK_API_VERSION} at load time.
+ * Static, declarative metadata a plugin exports, displayed on the admin plugin list. Which
+ * OpenCOP release a plugin works with is not declared here: its package's pinned
+ * `@opencop/*` peer version is, checked (major.minor) before the plugin's code is loaded.
  */
 export interface PluginManifest {
     /**
@@ -20,10 +20,17 @@ export interface PluginManifest {
     readonly name: string;
     /** Plugin version (semver string). Displayed, not validated. */
     readonly version: string;
-    /** SDK contract version the plugin was built against. Host-validated. */
-    readonly apiVersion: number;
     readonly description?: string;
     readonly author?: string;
     /** Optional icon component shown in admin/list surfaces. */
     readonly icon?: ComponentType;
+    /**
+     * The legacy element type names (`LEGACY_TYPE_NAMES` in `@opencop/elements`) this plugin
+     * registers: names from before element types were owner-scoped, which elements on the wire
+     * and in storage still carry, so they are never prefixed. While the plugin is loaded the
+     * host assigns each name to it, and only it may register that type. A name the host assigns
+     * to one of its native subjects, or another loaded plugin claims, refuses the load
+     * (`manifest.legacy-type-held`). A new type needs no claim: it is `<pluginId>:<name>`.
+     */
+    readonly legacyTypes?: readonly string[];
 }

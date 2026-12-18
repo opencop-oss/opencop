@@ -7,6 +7,7 @@ import com.opencop.core.sdk.model.watchbox.WatchboxAlertEvent;
 import com.opencop.core.sdk.ports.gateway.api.WatchboxDetectionHeartbeatWriter;
 import com.opencop.core.sdk.ports.gateway.cache.CachePublisher;
 import com.opencop.core.sdk.technical.gateway.api.PostgresWatchboxDetectionHeartbeatRepository;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import com.opencop.processor.business.policy.watchbox.WatchboxChurnBreaker;
 import com.opencop.processor.business.usecase.watchbox.WatchboxTransitionEngine;
 import com.opencop.processor.ports.technical.gateway.db.watchbox.WatchboxAlertOutboxRepository;
@@ -20,13 +21,10 @@ import com.opencop.processor.technical.gateway.db.watchbox.PostgresWatchboxTrans
 import com.opencop.processor.technical.gateway.db.watchbox.WatchboxAlertOutboxDrainer;
 import com.opencop.processor.technical.gateway.db.watchbox.WatchboxRetentionCleanupScheduler;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
-import com.opencop.processor.technical.spring.config.ProcessorStartupLeader;
-import com.opencop.processor.technical.spring.config.ProcessorStartupLeaderProperties;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,8 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
   WatchboxDetectionProperties.class,
   WatchboxSourceStatusProperties.class,
   WatchboxPipelineProperties.class,
-  WatchboxAlertProperties.class,
-  ProcessorStartupLeaderProperties.class
+  WatchboxAlertProperties.class
 })
 public class WatchboxStateConfig {
 
@@ -125,18 +122,11 @@ public class WatchboxStateConfig {
   }
 
   @Bean
-  ProcessorStartupLeader processorStartupLeader(
-      StringRedisTemplate redisTemplate, ProcessorStartupLeaderProperties properties) {
-    return new ProcessorStartupLeader(
-        redisTemplate, properties.getLockKey(), properties.isEnabled());
-  }
-
-  @Bean
   WatchboxRetentionCleanupScheduler watchboxTransitionStateCleanupScheduler(
       WatchboxTransitionStateRepository stateRepository,
       WatchboxChurnBreaker breaker,
       WatchboxStateProperties properties,
-      ProcessorStartupLeader startupLeader,
+      LeadershipCoordinator leadershipCoordinator,
       Clock clock,
       ProcessorMetrics metrics) {
     var gc = properties.getGc();
@@ -152,7 +142,7 @@ public class WatchboxStateConfig {
         stateRepository::deleteExpiredBatch,
         breaker::pruneIdleScopes,
         "opencop.watchbox.state.gc",
-        startupLeader,
+        leadershipCoordinator,
         clock,
         metrics);
   }
@@ -161,7 +151,7 @@ public class WatchboxStateConfig {
   WatchboxRetentionCleanupScheduler watchboxDetectionCleanupScheduler(
       WatchboxDetectionRepository detectionRepository,
       WatchboxDetectionProperties properties,
-      ProcessorStartupLeader startupLeader,
+      LeadershipCoordinator leadershipCoordinator,
       Clock clock,
       ProcessorMetrics metrics) {
     var gc = properties.getGc();
@@ -176,7 +166,7 @@ public class WatchboxStateConfig {
             properties.getRetention()),
         detectionRepository::deleteExpiredBatch,
         "opencop.watchbox.detection.gc",
-        startupLeader,
+        leadershipCoordinator,
         clock,
         metrics);
   }
@@ -185,7 +175,7 @@ public class WatchboxStateConfig {
   WatchboxRetentionCleanupScheduler watchboxSourceStatusCleanupScheduler(
       WatchboxSourceStatusRepository statusRepository,
       WatchboxSourceStatusProperties properties,
-      ProcessorStartupLeader startupLeader,
+      LeadershipCoordinator leadershipCoordinator,
       Clock clock,
       ProcessorMetrics metrics) {
     var gc = properties.getGc();
@@ -200,7 +190,7 @@ public class WatchboxStateConfig {
             gc.getRetention()),
         statusRepository::deleteSupersededBatch,
         "opencop.watchbox.source_status.gc",
-        startupLeader,
+        leadershipCoordinator,
         clock,
         metrics);
   }

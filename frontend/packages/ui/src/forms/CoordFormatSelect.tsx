@@ -1,20 +1,25 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Button, IconButton, Menu, Portal } from "@chakra-ui/react";
+import { Box, Button, IconButton, Menu, Portal } from "@chakra-ui/react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { LuChevronDown } from "react-icons/lu";
 import type { CoordFormat } from "@opencop/utils";
+import { OcSelect } from "./OcSelect.tsx";
 
 const FORMATS: CoordFormat[] = ["DD", "DMS", "DDM", "MGRS", "UTM"];
+const FORMAT_ITEMS = FORMATS.map((f) => ({ value: f, label: f }));
 
 export interface CoordFormatSelectProps {
     /** The selected format. */
     value: CoordFormat;
     onChange: (format: CoordFormat) => void;
-    /** `statusBar`: a compact icon button; `inline`: an outlined button beside an input. */
-    variant?: "statusBar" | "inline";
+    /**
+     * `statusBar`: a compact icon button; `inline`: an outlined button beside an input; `compact`:
+     * a `row`-size flushed select for dense panel rows; `panel`: a `panel`-size select for map-panel forms.
+     */
+    variant?: "statusBar" | "inline" | "compact" | "panel";
 }
 
 /** A menu for choosing a coordinate format (DD, DMS, DDM, MGRS, UTM). */
@@ -26,6 +31,44 @@ export function CoordFormatSelect({
     const { t } = useTranslation();
     const isInline = variant === "inline";
 
+    if (variant === "panel") {
+        return (
+            <Box w="20" flexShrink={0}>
+                <OcSelect
+                    size="panel"
+                    variant="flushed"
+                    items={FORMAT_ITEMS}
+                    value={format}
+                    onValueChange={(value) => {
+                        const next = FORMATS.find((f) => f === value);
+                        if (next) setFormat(next);
+                    }}
+                    triggerProps={{ "aria-label": t("ui:coordinates.format") }}
+                    valueTextProps={{ fontFamily: "mono" }}
+                />
+            </Box>
+        );
+    }
+
+    if (variant === "compact") {
+        return (
+            <Box w="16" flexShrink={0}>
+                <OcSelect
+                    size="row"
+                    variant="flushed"
+                    items={FORMAT_ITEMS}
+                    value={format}
+                    onValueChange={(value) => {
+                        const next = FORMATS.find((f) => f === value);
+                        if (next) setFormat(next);
+                    }}
+                    triggerProps={{ "aria-label": t("ui:coordinates.format") }}
+                    valueTextProps={{ fontFamily: "mono" }}
+                />
+            </Box>
+        );
+    }
+
     if (isInline) {
         return (
             <Menu.Root>
@@ -34,9 +77,12 @@ export function CoordFormatSelect({
                         type="button"
                         variant="outline"
                         borderColor="border"
-                        size="md"
-                        minW="16"
-                        px="3"
+                        size="sm"
+                        // Matches the input it sits beside: the row stretches it to that height.
+                        h="auto"
+                        minH="7"
+                        minW="14"
+                        px="2"
                         fontFamily="mono"
                         fontWeight="semibold"
                         justifyContent="space-between"
@@ -72,7 +118,7 @@ export function CoordFormatSelect({
             <Menu.Trigger asChild>
                 <IconButton
                     active="iconHover"
-                    aria-label={t("coordinates.format")}
+                    aria-label={t("ui:coordinates.format")}
                     fontFamily="mono"
                     fontSize="2xs"
                     fontWeight="bold"

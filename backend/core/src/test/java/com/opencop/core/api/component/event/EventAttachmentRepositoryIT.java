@@ -14,6 +14,8 @@ import com.opencop.core.sdk.ports.gateway.media.EventAttachmentRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,6 +154,45 @@ class EventAttachmentRepositoryIT extends AbstractDatabaseIT {
             attachmentId);
 
     assertEquals(1, count);
+  }
+
+  @Test
+  void attachmentIdsByObjectId_groupsTheLinksOfTheNamedObjectsOfOneSource() {
+    var mediaA = UUID.randomUUID();
+    var mediaB = UUID.randomUUID();
+    var mediaC = UUID.randomUUID();
+    seedAttachment(mediaA);
+    seedAttachment(mediaB);
+    seedAttachment(mediaC);
+    repository.save(SOURCE_A, OBJECT_A, mediaA);
+    repository.save(SOURCE_A, OBJECT_A, mediaB);
+    repository.save(SOURCE_A, OBJECT_B, mediaC);
+    repository.save(SOURCE_B, OBJECT_A, mediaC);
+    repository.save(SOURCE_A, "event-unnamed", mediaC);
+
+    var result = repository.attachmentIdsByObjectId(SOURCE_A, List.of(OBJECT_A, OBJECT_B, "none"));
+
+    assertEquals(Map.of(OBJECT_A, Set.of(mediaA, mediaB), OBJECT_B, Set.of(mediaC)), result);
+  }
+
+  @Test
+  void saveAll_insertsEveryLinkInOneWriteAndKeepsThoseThatExist() {
+    var mediaA = UUID.randomUUID();
+    var mediaB = UUID.randomUUID();
+    seedAttachment(mediaA);
+    seedAttachment(mediaB);
+    repository.save(SOURCE_A, OBJECT_A, mediaA);
+
+    repository.saveAll(
+        List.of(
+            new EventAttachmentAssociation(SOURCE_A, OBJECT_A, mediaA),
+            new EventAttachmentAssociation(SOURCE_A, OBJECT_A, mediaB),
+            new EventAttachmentAssociation(SOURCE_A, OBJECT_B, mediaA)));
+    repository.saveAll(List.of());
+
+    assertEquals(
+        Map.of(OBJECT_A, Set.of(mediaA, mediaB), OBJECT_B, Set.of(mediaA)),
+        repository.attachmentIdsByObjectId(SOURCE_A, List.of(OBJECT_A, OBJECT_B)));
   }
 
   private void seedUser(UUID userId) {

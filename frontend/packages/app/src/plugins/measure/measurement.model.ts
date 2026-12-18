@@ -10,15 +10,15 @@ import {
     type Position2D,
 } from "@opencop/elements";
 
-/** The product type a measurement is drawn as, in the host's session store. */
-export const MEASURE_PRODUCT_TYPE = "measure:ruler";
+/** The kind a measurement is drafted as. */
+export const MEASURE_PRODUCT_TYPE = "ruler";
 
 /** The geometry of each measure shape: a ruler line, an area polygon or a radius circle. */
 export type MeasureGeometry = PolylineGeometry | PolygonGeometry | CircleGeometry;
 
 /**
- * A measurement as the measure tool drafts it: a geometry and the measure product
- * type, and nothing an element carries — a measurement has no source, no symbol
+ * A measurement as the measure tool drafts it: a geometry and the kind
+ * {@link MEASURE_PRODUCT_TYPE}, and nothing an element carries — a measurement has no source, no symbol
  * and no style, and is never stored. Its shape is its geometry's class.
  */
 export interface Measurement<G extends MeasureGeometry = MeasureGeometry> extends DraftObject {

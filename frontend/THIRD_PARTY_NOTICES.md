@@ -14,23 +14,23 @@ Their existing source notices describe the OpenCOP modifications.
 
 | OpenCOP file | Upstream source |
 | --- | --- |
-| [diff.util.ts](packages/layers/src/diff.util.ts) | [deck.gl 9.3.1 layers utilities](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/utils.ts) |
-| [mixed-billboard-multi-icon-layer-vertex.glsl.ts](packages/layers/src/mixed-billboard-text-layer/mixed-billboard-multi-icon-layer-vertex.glsl.ts) | [deck.gl 9.3.1 multi-icon vertex shader](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/text-layer/multi-icon-layer/multi-icon-layer-vertex.glsl.ts) |
-| [TerrainOutlineEffect.ts](packages/layers/src/terrain-outline-extension/TerrainOutlineEffect.ts) | [deck.gl 9.3.1 terrain effect, `_updateTerrainCover`](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/extensions/src/terrain/terrain-effect.ts) |
+| [TerrainOutlineEffect.ts](packages/layers/src/terrain-outline-extension/TerrainOutlineEffect.ts) | [deck.gl 9.3.11 terrain effect, `_updateTerrainCover`](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/extensions/src/terrain/terrain-effect.ts) |
 | [terrain.shader.ts](packages/layers/src/terrain-outline-extension/terrain.shader.ts) | [deck.gl 9.3.1 terrain shader module](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/extensions/src/terrain/shader-module.ts) |
 | [shader-module.ts](packages/layers/src/text-collision-extension/shader-module.ts) | [deck.gl 9.2.8 collision-filter shader module](https://github.com/visgl/deck.gl/blob/v9.2.8/modules/extensions/src/collision-filter/shader-module.ts) |
-| [mixed-icon-layer.shader.ts](packages/scene/src/batches/icon/mixed-icon-layer.shader.ts) | [deck.gl 9.3.1 icon vertex shader](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/icon-layer/icon-layer-vertex.glsl.ts) |
-| [mixed-multi-icon-layer.shader.ts](packages/scene/src/batches/text/mixed-multi-icon-layer.shader.ts) | [deck.gl 9.3.1 multi-icon vertex shader](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/text-layer/multi-icon-layer/multi-icon-layer-vertex.glsl.ts) |
-| [text.util.ts](packages/scene/src/batches/text/text.util.ts) | [deck.gl 9.3.1 text-layer utilities](https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/text-layer/utils.ts) |
+| [mixed-icon-layer.shader.ts](packages/scene/src/batches/icon/mixed-icon-layer.shader.ts) | [deck.gl 9.3.11 icon vertex shader](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/icon-layer/icon-layer-vertex.glsl.ts) |
+| [mixed-multi-icon-layer.shader.ts](packages/scene/src/batches/text/mixed-multi-icon-layer.shader.ts) | [deck.gl 9.3.11 multi-icon vertex shader](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/text-layer/multi-icon-layer/multi-icon-layer-vertex.glsl.ts) |
+| [text.util.ts](packages/scene/src/batches/text/text.util.ts) | [deck.gl 9.3.11 text-layer utilities](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/text-layer/utils.ts) |
+| [TinySDFRenderer.ts](packages/scene/src/batches/text/TinySDFRenderer.ts) | [deck.gl 9.3.11 font atlas manager, `measureText` and glyph drawing](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/text-layer/font-atlas-manager.ts) |
+| [FontSettings.ts](packages/scene/src/batches/text/FontSettings.ts) | [deck.gl 9.3.11 font atlas manager, `FontSettings`](https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/text-layer/font-atlas-manager.ts) |
 
-The following patches modify deck.gl 9.3.1 packages under the same MIT license:
+The following patches modify deck.gl 9.3.11 packages under the same MIT license:
 
-- [@deck.gl/core](patches/@deck.gl+core+9.3.1.patch)
-- [@deck.gl/extensions](patches/@deck.gl+extensions+9.3.1.patch)
-- [@deck.gl/layers](patches/@deck.gl+layers+9.3.1.patch)
+- [@deck.gl/core](patches/@deck.gl+core+9.3.11.patch)
+- [@deck.gl/extensions](patches/@deck.gl+extensions+9.3.11.patch)
+- [@deck.gl/layers](patches/@deck.gl+layers+9.3.11.patch)
 
 See [patch documentation](docs/public/patches/) for the modifications and their
-rationale. The upstream [deck.gl 9.3.1 LICENSE](https://github.com/visgl/deck.gl/blob/v9.3.1/LICENSE)
+rationale. The upstream [deck.gl 9.3.11 LICENSE](https://github.com/visgl/deck.gl/blob/v9.3.11/LICENSE)
 and [deck.gl 9.2.8 LICENSE](https://github.com/visgl/deck.gl/blob/v9.2.8/LICENSE)
 contain the following text:
 
@@ -58,12 +58,12 @@ THE SOFTWARE.
 
 ## luma.gl
 
-The [@luma.gl/shadertools 9.3.3 patch](patches/@luma.gl+shadertools+9.3.3.patch)
+The [@luma.gl/shadertools 9.3.6 patch](patches/@luma.gl+shadertools+9.3.6.patch)
 modifies luma.gl under the MIT license. See the
 [fragment output location patch documentation](docs/public/patches/fragment-output-location-patch.md)
 for the modification and rationale.
 
-The full upstream [luma.gl 9.3.3 LICENSE](https://github.com/visgl/luma.gl/blob/v9.3.3/LICENSE),
+The full upstream [luma.gl 9.3.6 LICENSE](https://github.com/visgl/luma.gl/blob/v9.3.6/LICENSE),
 including its additional attributions, follows:
 
 ```text
@@ -105,7 +105,7 @@ THE SOFTWARE.
 
 ## Esri joint military symbology catalog
 
-[packages/symbology/src/sidc.generated.ts](packages/symbology/src/sidc.generated.ts)
+[plugins/mil-symbols/src/core/sidc.generated.ts](plugins/mil-symbols/src/core/sidc.generated.ts)
 is generated by [scripts/generate-sidc-catalog.mjs](scripts/generate-sidc-catalog.mjs)
 from Esri's [joint-military-symbology-xml](https://github.com/Esri/joint-military-symbology-xml/tree/094e7647f0bdd001e42fd2a73ba802c995af20aa)
 at revision `094e7647f0bdd001e42fd2a73ba802c995af20aa`.

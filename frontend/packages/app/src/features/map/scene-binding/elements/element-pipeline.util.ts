@@ -5,15 +5,7 @@ import { shallow } from "zustand/shallow";
 import { TextPrimitive, type Primitive } from "@opencop/scene";
 import type { Element } from "@opencop/elements";
 import type { RenderState, Selector } from "../RenderSink";
-
-/** Values of a label's second filter channel. */
-export const LABEL = {
-    /** Hidden by the text settings. */
-    hidden: 0,
-    shown: 1,
-    /** Hovered or selected: shown at every zoom, and despite its source's text setting. */
-    pinned: 2,
-} as const;
+import { LABEL } from "../label.util";
 
 /** State every element's decoration depends on. */
 export const settingsSelector: Selector<{
@@ -36,13 +28,6 @@ export const emphasisSelector: Selector<[selected: string | null, hovered: strin
     select: (state) => [state.emphasis.selected, state.emphasis.hovered],
     equalityFn: shallow,
 };
-
-/** Shows the text among primitives that aren't elements at every zoom. */
-export function pinLabels<P extends Primitive>(primitives: P[]): P[] {
-    for (const primitive of primitives)
-        if (TextPrimitive.is(primitive)) primitive.filter = [1, LABEL.pinned];
-    return primitives;
-}
 
 /** What a primitive takes from render state on top of what its mapper produced. */
 type Decoration = { filter: number[]; outline: boolean };

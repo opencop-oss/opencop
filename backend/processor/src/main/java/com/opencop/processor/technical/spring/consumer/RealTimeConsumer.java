@@ -5,6 +5,7 @@ package com.opencop.processor.technical.spring.consumer;
 
 import com.opencop.processor.ports.business.usecase.event.RealTimeEventHandler;
 import java.util.List;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.geojson.Feature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,22 +27,24 @@ public class RealTimeConsumer {
       id = "realTimeConsumer",
       topics = "${opencop.messaging-broker.listeners.realTime.topic}",
       containerFactory = "realTimeFactory")
-  public void realTimeEvent(List<Feature> features) {
+  public void realTimeEvent(List<ConsumerRecord<String, Feature>> records) {
     long startedAtNanos = System.nanoTime();
-    log.debug("Consuming real-time batch: count={}", features.size());
+    log.debug("Consuming real-time batch: count={}", records.size());
 
     try {
-      usecase.process(features);
+      ReadableGeoRecords.handOn(
+          records,
+          readable -> usecase.process(readable.stream().map(ConsumerRecord::value).toList()));
       log.info(
           "Real-time batch processed successfully: count={}, durationMs={}",
-          features.size(),
+          records.size(),
           ConsumerLogSupport.elapsedMillisSince(startedAtNanos));
     } catch (Exception e) {
       log.error(
           "Real-time batch failed: count={}, durationMs={}, featureIds={}",
-          features.size(),
+          records.size(),
           ConsumerLogSupport.elapsedMillisSince(startedAtNanos),
-          ConsumerLogSupport.featureIds(features),
+          ConsumerLogSupport.featureIds(records.stream().map(ConsumerRecord::value).toList()),
           e);
       throw e;
     }

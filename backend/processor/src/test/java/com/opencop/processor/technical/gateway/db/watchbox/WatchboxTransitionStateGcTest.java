@@ -6,14 +6,13 @@ package com.opencop.processor.technical.gateway.db.watchbox;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.SOURCE_ID;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.WATCHBOX_ID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
+import com.opencop.core.sdk.technical.leadership.ScriptedLeadership;
 import com.opencop.processor.business.model.watchbox.WatchboxStateKey;
 import com.opencop.processor.business.model.watchbox.WatchboxStateRow;
 import com.opencop.processor.business.policy.watchbox.WatchboxChurnBreaker;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
-import com.opencop.processor.technical.spring.config.ProcessorStartupLeader;
 import com.opencop.processor.technical.spring.config.watchbox.WatchboxStateProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
@@ -26,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +37,8 @@ class WatchboxTransitionStateGcTest {
   private static DataSource dataSource;
   private static JdbcTemplate jdbc;
   private static PostgresWatchboxTransitionStateRepository repository;
+  private final ScriptedLeadership leading = new ScriptedLeadership("processor");
+  private final ScriptedLeadership notLeading = new ScriptedLeadership("processor");
   private MutableClock clock;
 
   @BeforeAll
@@ -57,6 +59,13 @@ class WatchboxTransitionStateGcTest {
   void reset() {
     WatchboxPostgresTestSupport.clearRuntimeRows(jdbc);
     clock = new MutableClock(Instant.parse("2026-07-16T12:00:00Z"));
+    leading.grantNextTerm();
+  }
+
+  @AfterEach
+  void releaseLeadership() {
+    leading.destroy();
+    notLeading.destroy();
   }
 
   @Test
@@ -69,7 +78,7 @@ class WatchboxTransitionStateGcTest {
     repository.upsertAll(rows);
     var properties = properties(true, 2, 2);
     var registry = new SimpleMeterRegistry();
-    var scheduler = scheduler(properties, leader(true), registry);
+    var scheduler = scheduler(properties, leading, registry);
 
     scheduler.tick();
 
@@ -88,12 +97,12 @@ class WatchboxTransitionStateGcTest {
   @Test
   void disabledOrNonLeaderTickIsNoOp() {
     repository.upsertAll(List.of(row("expired", Instant.parse("2026-07-16T10:00:00Z"))));
-    var disabled = scheduler(properties(false, 1, 1), leader(true), new SimpleMeterRegistry());
+    var disabled = scheduler(properties(false, 1, 1), leading, new SimpleMeterRegistry());
     disabled.tick();
     assertThat(objectIds()).containsExactly("expired");
     disabled.stop();
 
-    var nonLeader = scheduler(properties(true, 1, 1), leader(false), new SimpleMeterRegistry());
+    var nonLeader = scheduler(properties(true, 1, 1), notLeading, new SimpleMeterRegistry());
     nonLeader.tick();
     assertThat(objectIds()).containsExactly("expired");
     nonLeader.stop();
@@ -101,7 +110,7 @@ class WatchboxTransitionStateGcTest {
 
   private WatchboxRetentionCleanupScheduler scheduler(
       WatchboxStateProperties properties,
-      ProcessorStartupLeader leader,
+      LeadershipCoordinator leadership,
       SimpleMeterRegistry registry) {
     var gc = properties.getGc();
     var breaker = new WatchboxChurnBreaker(true, 10, properties.getRetention());
@@ -117,7 +126,7 @@ class WatchboxTransitionStateGcTest {
         repository::deleteExpiredBatch,
         breaker::pruneIdleScopes,
         "opencop.watchbox.state.gc",
-        leader,
+        leadership,
         clock,
         new ProcessorMetrics(registry));
   }
@@ -129,12 +138,6 @@ class WatchboxTransitionStateGcTest {
     properties.getGc().setBatchSize(batchSize);
     properties.getGc().setMaxBatchesPerTick(maxBatchesPerTick);
     return properties;
-  }
-
-  private static ProcessorStartupLeader leader(boolean leader) {
-    var startupLeader = mock(ProcessorStartupLeader.class);
-    when(startupLeader.isLeader()).thenReturn(leader);
-    return startupLeader;
   }
 
   private static WatchboxStateRow row(String objectId, Instant observedAt) {

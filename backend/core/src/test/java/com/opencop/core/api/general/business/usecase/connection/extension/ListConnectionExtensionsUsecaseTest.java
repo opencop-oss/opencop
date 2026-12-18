@@ -21,12 +21,14 @@ import com.opencop.core.sdk.business.model.integration.connection.extension.Acce
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionBody;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionDescriptor;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.business.registry.integration.connection.extension.ConnectionExtensionRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.transport.UdpConfig;
 import com.opencop.core.sdk.model.datasource.AccessMode;
+import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.integration.connection.extension.ConnectionExtensionCapability;
@@ -128,6 +130,35 @@ class ListConnectionExtensionsUsecaseTest {
     assertThat(usecase.list(SOURCE_ID, USER_ID, false)).isEmpty();
   }
 
+  /** It has no setup to lend an extension, whatever integration it is bound to. */
+  @Test
+  void aConnectionTheHostProvisionsItselfHasNoExtensions() {
+    when(dataSources.findById(SOURCE_ID))
+        .thenReturn(
+            Optional.of(
+                new KafkaDataSource(
+                    SOURCE_ID,
+                    "connection",
+                    "tenant",
+                    "topic",
+                    null,
+                    null,
+                    SCHEMA.reference(),
+                    AccessMode.READ,
+                    true,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "kafka",
+                    true)));
+
+    assertThat(usecase.list(SOURCE_ID, USER_ID, true)).isEmpty();
+  }
+
   private ListConnectionExtensionsUsecase usecase() {
     List<IntegrationConnectionSchema> schemas = List.of(SCHEMA);
     var settings = new ConnectionSettingsRegistry(schemas, List.of());
@@ -212,12 +243,21 @@ class ListConnectionExtensionsUsecaseTest {
 
   private static ExtensionOperation<NoConnectionSettings, Void, Void> operation(
       ExtensionMethod method, String path, AccessLevel access) {
-    return ExtensionOperation.of(
-        method,
-        path,
-        access,
-        ExtensionBody.none(),
-        ExtensionBody.none(),
-        (context, request) -> null);
+    return switch (access) {
+      case READ ->
+          ExtensionOperation.read(
+              method,
+              path,
+              ExtensionBody.none(),
+              ExtensionResponse.none(),
+              (context, request) -> null);
+      case MANAGE ->
+          ExtensionOperation.manage(
+              method,
+              path,
+              ExtensionBody.none(),
+              ExtensionResponse.none(),
+              (context, request) -> null);
+    };
   }
 }

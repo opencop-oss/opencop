@@ -1,0 +1,28 @@
+{
+    "editor": {
+        "colorLabel": "文字顏色",
+        "contentLabel": "文字",
+        "contentPlaceholder": "輸入文字框內容…",
+        "sizeInvalid": "文字大小必須是數字，後面可加上 {{unit}}。",
+        "sizeLabelWithUnit": "文字大小（{{unit}}）",
+        "sizePresets": "預設大小",
+        "sizeUnitInfo": "以地圖距離（Web Mercator）計算，而非地面距離：在赤道與地面距離相同，越接近兩極涵蓋越少（在 60° 約為一半），讓文字與文字框保持比例。",
+        "sizeUnitInfoLabel": "關於文字大小單位",
+        "title": "文字框",
+        "visibleDescription": "隱藏文字但不刪除。",
+        "visibleLabel": "顯示文字"
+    },
+    "editorPanel": {
+        "collapse": "收合面板",
+        "expand": "展開面板"
+    },
+    "style": {
+        "fillColor": "填充顏色",
+        "strokeColor": "筆畫顏色",
+        "strokePattern": "筆畫樣式",
+        "strokeWeight": "筆畫粗細"
+    },
+    "toolbar": {
+        "textbox": "文字框"
+    }
+}

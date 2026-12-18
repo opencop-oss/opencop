@@ -4,12 +4,12 @@
 import { act, render, screen } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Point } from "@opencop/elements";
-import { useToolSession, useToolSessionRevision } from "@opencop/tools";
-import { TbPointFilled } from "react-icons/tb";
-import { __resetToolRegistry, registerTool } from "~/features/contributions/tool-registry";
+import { kits, useToolSession, useToolSessionRevision } from "@opencop/tools";
+
 import { type Session } from "~/features/map/interaction-runtime/session/interaction.store";
 import { bumpRevForTest, resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import { ToolEditorOutlet } from "./ToolEditorOutlet";
+import { registerTool } from "~/test/registries";
 
 /**
  * The host owns editor placement: a subject declares `editor` on its descriptor
@@ -31,8 +31,8 @@ vi.mock("~/features/map/MapManagerContext", () => {
 function registerEditorTool(id: string, withEditor = true) {
     registerTool({
         id,
-        label: id,
-        icon: TbPointFilled,
+        produces: { store: "fixtures" },
+        draw: kits.point,
         ...(withEditor ? { editor: () => <div>{EDITOR_TEXT}</div> } : {}),
     });
 }
@@ -64,7 +64,6 @@ function editSession(descriptorId: string, custody = true): Session {
 }
 
 function reset() {
-    __resetToolRegistry();
     resetInteractionForTest();
 }
 
@@ -111,8 +110,8 @@ describe("ToolEditorOutlet — scopes the editor's session to its tool", () => {
         }
         registerTool({
             id: "editorTool",
-            label: "editorTool",
-            icon: TbPointFilled,
+            produces: { store: "fixtures" },
+            draw: kits.point,
             editor: PhaseEditor,
         });
         act(() => setSessionForTest(editSession("editorTool")));
@@ -145,8 +144,8 @@ describe("ToolEditorOutlet — scopes the editor's session to its tool", () => {
         }
         registerTool({
             id: "editorTool",
-            label: "editorTool",
-            icon: TbPointFilled,
+            produces: { store: "fixtures" },
+            draw: kits.point,
             editor: Editor,
         });
         act(() => setSessionForTest(drawSession("editorTool")));

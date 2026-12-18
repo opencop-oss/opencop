@@ -103,9 +103,11 @@ class ResourceActivityCleanupIT {
     // Both rows are placed relative to the database's own clock rather than the JVM's: `now()` is
     // re-evaluated inside the delete, so a row positioned from Java at exactly the cutoff lands
     // microseconds outside it and the assertion would be a coin flip. One second either side is
-    // enough to catch a flipped comparison or an interval-scale error without that race.
-    insertLedgerRowNearCutoff("inside-by-a-second", "7 days", "-1 second");
-    insertLedgerRowNearCutoff("outside-by-a-second", "7 days", "1 second");
+    // enough to catch a flipped comparison or an interval-scale error without that race. The
+    // retention is in hours because production subtracts elapsed time (`Duration.toMillis()`);
+    // a calendar '7 days' is an hour off for a week after a daylight-saving change.
+    insertLedgerRowNearCutoff("inside-by-a-second", "168 hours", "-1 second");
+    insertLedgerRowNearCutoff("outside-by-a-second", "168 hours", "1 second");
 
     assertEquals(1, maintenance.deleteActivityOlderThan(Duration.ofDays(7)));
     assertEquals(

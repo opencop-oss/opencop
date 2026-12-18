@@ -3,8 +3,8 @@
 
 import type { ReactElement } from "react";
 import { Box, Flex, Text } from "@chakra-ui/react";
-import { TYPE_PALETTE } from "./type-colors.ts";
-import type { TypePaletteKey } from "./type-colors.ts";
+import { TYPE_PALETTE } from "./type-colors.const.ts";
+import type { TypePaletteKey } from "./type-colors.const.ts";
 
 export interface TypeColorLabelProps {
     label: string;

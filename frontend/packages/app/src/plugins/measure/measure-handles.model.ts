@@ -72,8 +72,8 @@ export const measureHandlesModel: EditModel<Measurement> = {
         }
     },
 
-    hitTest(measurement, screen, _lngLat, project, tolerancePx): EditIntent {
-        const cp = hitControlPoint(measureControlPoints(measurement), screen, project, tolerancePx);
+    hitTest(measurement, screen, _lngLat, project, tolerance): EditIntent {
+        const cp = hitControlPoint(measureControlPoints(measurement), screen, project, tolerance);
         return cp ? { kind: "handle", controlPoint: cp } : { kind: "none" };
     },
 

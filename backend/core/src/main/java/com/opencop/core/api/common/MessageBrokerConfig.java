@@ -15,6 +15,7 @@ import com.opencop.core.api.general.ports.gateway.job.JobPublisher;
 import com.opencop.core.api.iam.ports.usecase.identity.UserManager;
 import com.opencop.core.sdk.model.notification.OpencopNotification;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaProducer;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.config.BaseKafkaConfig;
 import com.opencop.core.sdk.technical.model.serializer.kafka.KafkaGeoJsonSerializer;
@@ -100,7 +101,7 @@ public class MessageBrokerConfig {
 
   @Bean("rawEventProducer")
   MessageBrokerProducer<byte[]> rawEventProducer(KafkaTemplate<String, byte[]> kafkaTemplate) {
-    return new KafkaProducer<>(kafkaTemplate, "opencop.event.external.raw");
+    return new KafkaProducer<>(kafkaTemplate, KafkaNaming.RAW_TOPIC);
   }
 
   @Bean

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ThemingConfig } from "@chakra-ui/react";
+import { FLUSHED_FOCUS, FLUSHED_INVALID_FOCUS } from "./flushed-focus";
 
 export const recipes: NonNullable<ThemingConfig["recipes"]> = {
     button: {
@@ -12,6 +13,32 @@ export const recipes: NonNullable<ThemingConfig["recipes"]> = {
         },
         variants: {
             size: {
+                // A map panel row's trailing icon button: a 24px square.
+                panelIcon: {
+                    h: "6",
+                    w: "6",
+                    minW: "6",
+                    px: "0",
+                    fontSize: "xs",
+                },
+                // A map panel's text action (with `variant="panelText"`): a 24px line of small text.
+                panelText: {
+                    h: "6",
+                    minW: "auto",
+                    px: "1.5",
+                    gap: "1",
+                    fontSize: "xs",
+                    _icon: { boxSize: "3" },
+                },
+                // Map-panel form actions: the height and text of the `panel` inputs beside them.
+                panel: {
+                    h: "control.panel",
+                    minW: "control.panel",
+                    px: "2.5",
+                    textStyle: "xs",
+                    gap: "1",
+                    _icon: { width: "3", height: "3" },
+                },
                 compact: {
                     h: "10",
                     minW: "8",
@@ -62,6 +89,20 @@ export const recipes: NonNullable<ThemingConfig["recipes"]> = {
                     _hover: {
                         borderColor: "active",
                         color: "active",
+                    },
+                },
+                // A map panel's text action (Create, Show all): accent text, no chrome. Pair with
+                // `size="panelText"`.
+                panelText: {
+                    bg: "transparent",
+                    color: "active",
+                    fontWeight: "500",
+                    borderRadius: "sm",
+                    _hover: { bg: "bg.interactive" },
+                    _disabled: {
+                        opacity: 0.4,
+                        cursor: "not-allowed",
+                        _hover: { bg: "transparent" },
                     },
                 },
                 toolbar: {
@@ -174,6 +215,40 @@ export const recipes: NonNullable<ThemingConfig["recipes"]> = {
             },
         },
         variants: {
+            size: {
+                // `sm`'s text and padding at `xs`'s 32px height, for dense rows of fields.
+                compact: {
+                    textStyle: "sm",
+                    px: "2.5",
+                    "--input-height": "sizes.8",
+                },
+                // Map-panel forms: the height and text of the panels' search fields.
+                panel: {
+                    textStyle: "xs",
+                    px: "2",
+                    "--input-height": "sizes.control.panel",
+                },
+            },
+            variant: {
+                // Underline only: focus glows under the line, not around the field.
+                flushed: FLUSHED_FOCUS,
+                // A value being read: the same box as `outline` with no visible frame, so its text
+                // stays put when the field becomes editable. Focus draws nothing (see `_focus`).
+                readOnly: {
+                    bg: "transparent",
+                    borderWidth: "1px",
+                    borderColor: "transparent",
+                    cursor: "default",
+                    // A value being read draws no box when clicked, or it looks editable. It is
+                    // kept out of the tab order (`tabIndex={-1}`), so focus only ever comes from
+                    // a click, and no keyboard user loses a ring.
+                    _focus: {
+                        borderColor: "transparent",
+                        boxShadow: "none",
+                        outline: "0",
+                    },
+                },
+            },
             invalid: {
                 true: {
                     _focusVisible: {
@@ -191,8 +266,15 @@ export const recipes: NonNullable<ThemingConfig["recipes"]> = {
                 },
             },
         },
+        compoundVariants: [{ variant: "flushed", invalid: true, css: FLUSHED_INVALID_FOCUS }],
     },
     textarea: {
+        variants: {
+            size: {
+                // Map-panel forms: the text and padding of the `panel` input.
+                panel: { textStyle: "xs", px: "2", py: "1.5" },
+            },
+        },
         base: {
             color: "fg",
             _placeholder: {

@@ -3,9 +3,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Line, Point } from "@opencop/elements";
-import { createActions } from "@opencop/ingest";
+import { createActions, ElementStore } from "@opencop/ingest";
 import { MapManager } from "./MapManager";
-import { ElementStore } from "../../../../ingest/src/ElementStore";
 
 function createManager(store?: ElementStore) {
     const elementStore = store ?? new ElementStore();

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Point, Polygon } from "@opencop/elements";
-import type { ToolDescriptor } from "@opencop/tools";
+import { kits, type ToolDescriptor } from "@opencop/tools";
 import { isInFlight, sessionEscape, type Session } from "./session";
 
 const element = () => Point.create({ position: [0, 0] });
@@ -92,8 +92,8 @@ describe("sessionEscape", () => {
     /** Measure's one declaration: Escape over the finished measurement re-arms. */
     const measureLike: ToolDescriptor = {
         id: "t",
-        label: "x",
-        icon: () => null,
+        produces: { store: "fixtures" },
+        draw: kits.point,
         onEscapeInEdit: "restart",
     };
     const editOf = (descriptorId: string | null, custody: boolean) => ({

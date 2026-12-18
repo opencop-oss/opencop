@@ -10,8 +10,9 @@
 #
 # The wrapper downloads Maven from one URL with no retry, so one HTTP 429 from Maven Central fails
 # the build. This tries Central and then MAVEN_CENTRAL_FALLBACK_URL, for three rounds with a growing
-# pause between rounds. The wrapper still does every download and still checks the
-# distributionSha256Sum in .mvn/wrapper/maven-wrapper.properties.
+# pause between rounds. The wrapper still does every download. It checks a checksum only when
+# .mvn/wrapper/maven-wrapper.properties sets distributionSha256Sum, and that file leaves it unset on
+# purpose (see ci/java/java-ci-contract-test.sh), so the downloaded archive is not verified.
 #
 # The wrapper installs into a directory named after a hash of the URL it downloaded from, so a
 # copy fetched from the fallback lands in a directory that a plain ./mvnw does not look in. That

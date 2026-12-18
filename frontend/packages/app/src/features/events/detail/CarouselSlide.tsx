@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Flex, Image, Link, Text } from "@chakra-ui/react";
-import type { EventAttachment, FileAttachment } from "@opencop/api";
+import type { ReadyAttachment, FileAttachment } from "@opencop/api";
 import { FileTypeIcon } from "@opencop/ui";
+import { useState, type SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { assertNever } from "assert-never";
+import { rendersInline } from "./attachment.util";
+import { useLatchedUrl } from "./use-latched-url.hook";
 import { UrlAttachmentPlayer } from "./UrlAttachmentPlayer";
 
 export function CarouselSlide({
@@ -13,7 +16,7 @@ export function CarouselSlide({
     sourceId,
     objectId,
 }: {
-    attachment: EventAttachment;
+    attachment: ReadyAttachment;
     sourceId: string;
     objectId: string;
 }) {
@@ -33,13 +36,25 @@ export function CarouselSlide({
 
 function FileCarouselSlide({ attachment }: { attachment: FileAttachment }) {
     const { t } = useTranslation();
+    // Download links take the freshest URL; rendered media keep theirs so polling can't reload them.
     const url = attachment.url;
+    const [mediaSrc, refreshMediaSrc] = useLatchedUrl(url);
+    // Set when loading fails with no newer URL to try (e.g. a codec this browser can't decode).
+    const [loadFailed, setLoadFailed] = useState(false);
+    const onPlaybackError = (e: SyntheticEvent<HTMLMediaElement>) => {
+        if (!refreshMediaSrc(e.currentTarget.currentTime)) setLoadFailed(true);
+    };
+
+    if (loadFailed) return <DownloadBlock attachment={attachment} />;
 
     switch (attachment.record.contentType) {
         case "IMAGE":
             return (
                 <Image
-                    src={url}
+                    src={mediaSrc}
+                    onError={() => {
+                        if (!refreshMediaSrc()) setLoadFailed(true);
+                    }}
                     alt={attachment.record.originalFilename}
                     maxWidth="100%"
                     maxHeight="100%"
@@ -54,7 +69,9 @@ function FileCarouselSlide({ attachment }: { attachment: FileAttachment }) {
         case "VIDEO":
             return (
                 <video
-                    src={url}
+                    src={mediaSrc}
+                    onError={onPlaybackError}
+                    aria-label={attachment.record.originalFilename}
                     controls
                     playsInline
                     style={{
@@ -85,14 +102,23 @@ function FileCarouselSlide({ attachment }: { attachment: FileAttachment }) {
                     <Text fontSize="sm" color="fg.muted">
                         {attachment.record.originalFilename}
                     </Text>
-                    <audio src={url} controls style={{ width: "100%", maxWidth: 400 }} />
+                    <audio
+                        src={mediaSrc}
+                        aria-label={attachment.record.originalFilename}
+                        onError={onPlaybackError}
+                        controls
+                        style={{ width: "100%", maxWidth: 400 }}
+                    />
                 </Flex>
             );
 
         case "DOCUMENT":
-            return attachment.record.mimeType === "application/pdf" ? (
+            return rendersInline(attachment) ? (
+                // Latched so a re-sign doesn't reload the open PDF; iframes fire no `error`, so an
+                // expired link (5–10 min PDF TTL) only recovers when the slide remounts.
                 <iframe
-                    src={url}
+                    src={mediaSrc}
+                    title={attachment.record.originalFilename}
                     style={{
                         width: "100%",
                         height: "100%",
@@ -123,40 +149,45 @@ function FileCarouselSlide({ attachment }: { attachment: FileAttachment }) {
                         color="blue.400"
                         textDecoration="underline"
                     >
-                        {t("common.openInBrowser")}
+                        {t("events.downloadFile")}
                     </Link>
                 </Flex>
             );
 
         case "OTHER":
-            return (
-                <Flex
-                    direction="column"
-                    align="center"
-                    justify="center"
-                    gap="3"
-                    height="100%"
-                    color="fg.muted"
-                >
-                    <FileTypeIcon
-                        mimeType={attachment.record.mimeType}
-                        contentType={attachment.record.contentType}
-                        size={48}
-                    />
-                    <Text fontSize="sm">{attachment.record.originalFilename}</Text>
-                    <Link
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        fontSize="xs"
-                        colorPalette="brand"
-                    >
-                        {t("common.openInBrowser")}
-                    </Link>
-                </Flex>
-            );
+            return <DownloadBlock attachment={attachment} />;
 
         default:
             return assertNever(attachment.record.contentType);
     }
+}
+
+function DownloadBlock({ attachment }: { attachment: FileAttachment }) {
+    const { t } = useTranslation();
+    return (
+        <Flex
+            direction="column"
+            align="center"
+            justify="center"
+            gap="3"
+            height="100%"
+            color="fg.muted"
+        >
+            <FileTypeIcon
+                mimeType={attachment.record.mimeType}
+                contentType={attachment.record.contentType}
+                size={48}
+            />
+            <Text fontSize="sm">{attachment.record.originalFilename}</Text>
+            <Link
+                href={attachment.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                fontSize="xs"
+                colorPalette="brand"
+            >
+                {t("events.downloadFile")}
+            </Link>
+        </Flex>
+    );
 }

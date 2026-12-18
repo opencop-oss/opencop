@@ -1,28 +1,27 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Flex, Text } from "@chakra-ui/react";
-import { FaSquare } from "react-icons/fa";
+import { Status, Text } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import {
     INTEGRATION_UNAVAILABLE,
     type ConnectionState,
     type ConnectionStateReason,
 } from "@opencop/api";
 
-// TODO add colors to theme
+/** The status square's palette and tooltip per connection state. */
 const STATUS_MAP = {
-    CONNECTED: { color: "#789D7A", tooltipKey: "connection.active" },
-    CONNECTING: { color: "#D4A35D", tooltipKey: "connection.connecting" },
-    FAILED: { color: "#d45d5d", tooltipKey: "connection.failed" },
-    DISCONNECTED: { color: "#d45d5d", tooltipKey: "connection.disconnected" },
-    STOPPED: { color: "#d45d5d", tooltipKey: "connection.stopped" },
-    NEW: { color: "var(--chakra-colors-gray-500)", tooltipKey: "connection.notStarted" },
+    CONNECTED: { palette: "green", tooltipKey: "connection.active" },
+    CONNECTING: { palette: "orange", tooltipKey: "connection.connecting" },
+    FAILED: { palette: "red", tooltipKey: "connection.failed" },
+    DISCONNECTED: { palette: "red", tooltipKey: "connection.disconnected" },
+    STOPPED: { palette: "red", tooltipKey: "connection.stopped" },
+    NEW: { palette: "gray", tooltipKey: "connection.notStarted" },
 } as const;
 
 const DEFAULT_STATUS = {
-    color: "var(--chakra-colors-gray-500)",
+    palette: "gray",
     tooltipKey: "connection.unknown",
 } as const;
 
@@ -42,23 +41,25 @@ interface ConnectionStatusIndicatorProps {
     state: ConnectionState;
     /** Why the state is `FAILED`, when Core reported a reason; replaces the generic tooltip. */
     reason?: ConnectionStateReason | null;
-    /** Optional size for the circle icon (default: 8) */
-    size?: number;
     /** Whether to show the status text label (default: true) */
     showLabel?: boolean;
     /** Font size for the label (default: "sm") */
     labelSize?: "xs" | "sm" | "md";
 }
 
+/**
+ * A connection's state as the theme's status square (Chakra `Status`) in the state's colour,
+ * then the state's name, with what the state means in a tooltip. The name takes the colour of
+ * where it sits, so it reads like the text around it; the status colour lives only in the square.
+ */
 export function ConnectionStatusIndicator({
     state,
     reason,
-    size = 8,
     showLabel = true,
     labelSize = "sm",
 }: ConnectionStatusIndicatorProps) {
     const { t } = useTranslation();
-    const { color, tooltipKey } = getStatusInfo(state);
+    const { palette, tooltipKey } = getStatusInfo(state);
     // Core sends a reason only beside FAILED; a stale reason must not relabel another state.
     const reasonKey =
         state === "FAILED" && reason && Object.hasOwn(REASON_TOOLTIP_KEYS, reason)
@@ -66,15 +67,15 @@ export function ConnectionStatusIndicator({
             : undefined;
 
     return (
-        <Tooltip content={t(reasonKey ?? tooltipKey)}>
-            <Flex alignItems="center" gap={2} cursor="default">
-                <FaSquare size={size} color={color} />
+        <OcTooltip content={t(reasonKey ?? tooltipKey)}>
+            <Status.Root colorPalette={palette} cursor="default">
+                <Status.Indicator />
                 {showLabel && (
-                    <Text fontSize={labelSize} color={color}>
+                    <Text fontSize={labelSize} color="inherit">
                         {state || "UNKNOWN"}
                     </Text>
                 )}
-            </Flex>
-        </Tooltip>
+            </Status.Root>
+        </OcTooltip>
     );
 }

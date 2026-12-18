@@ -4,6 +4,16 @@
 import type { Element } from "@opencop/elements";
 import type { Primitive } from "@opencop/scene";
 import type { LabelUnits } from "@opencop/tools";
+import type { ListLayout, PlacementHint } from "./placement.ts";
+
+/**
+ * Map Settings' text toggles as a list. The host has none of its own; its single landmark is
+ * the point `start`, and toggles go after it, owner by owner.
+ */
+export const TEXT_TOGGLE_LAYOUT = {
+    layout: [{ point: "start" }],
+    defaultHint: { anchor: "start", side: "after" },
+} as const satisfies ListLayout;
 
 /**
  * The render state a mapper may depend on: the units labels are written in, the
@@ -51,7 +61,10 @@ export interface MapperSelector<S> {
  * refused.
  */
 export interface ElementMapper<E extends Element = Element, S = undefined> {
-    /** The element type drawn. */
+    /**
+     * The element type drawn, named by the one reference rule: short for the owner's own type,
+     * `<ownerId>:<name>` for another owner's, a legacy name as it is.
+     */
     readonly type: string;
     readonly selector?: MapperSelector<S>;
     /** The primitives drawing the element; their ids need only be unique within it. */
@@ -60,9 +73,9 @@ export interface ElementMapper<E extends Element = Element, S = undefined> {
     preview?(element: E): CanvasImageSource | null;
     /**
      * The operator's text toggle for this type, in Map Settings: its label's
-     * translation key, and where it is listed (lower first).
+     * translation key, and where it is listed ({@link TEXT_TOGGLE_LAYOUT}).
      */
-    readonly textSetting?: { readonly labelKey: string; readonly order?: number };
+    readonly textSetting?: { readonly labelKey: string; readonly placement?: PlacementHint };
     /**
      * Whether this type's text is the object itself rather than a label about
      * it — the content of a box a plugin draws, say.

@@ -8,7 +8,7 @@ import { Controller, useForm, type SubmitHandler } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getErrorMessage } from "@opencop/api";
-import { OcTabSelect, type SelectItem } from "@opencop/ui";
+import { OcTabSelect, type OcSelectItem } from "@opencop/ui";
 import z from "zod";
 import { DrawerEditActions } from "~/features/drawers/DrawerEditActions";
 import { layerGroupMutations } from "~/features/layer-groups/layer-groups.queries";
@@ -46,7 +46,7 @@ export function AdminLayerGroupEditContent({
         },
     });
 
-    const accessScopes: SelectItem[] = [
+    const accessScopes: OcSelectItem[] = [
         { label: t("adminLayerGroups.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayerGroups.scopeGlobal"), value: "GLOBAL" },
     ];
@@ -79,7 +79,7 @@ export function AdminLayerGroupEditContent({
                         {...register("name")}
                         placeholder={t("adminLayerGroups.enterGroupName")}
                     />
-                    <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                    <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                 </Field.Root>
 
                 <Field.Root>

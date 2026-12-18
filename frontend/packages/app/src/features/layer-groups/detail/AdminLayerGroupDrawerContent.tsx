@@ -5,8 +5,8 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaLayerGroup, FaPencilAlt, FaTrash } from "react-icons/fa";
 import { TbUserFilled, TbUsers } from "react-icons/tb";
-import { DetailTable, DrawerSideNavLayout } from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
+import { DrawerSideNavLayout, FieldGroups } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import { DrawerToolbarButton } from "~/features/drawers/DrawerToolbarButton";
 import { createOverviewSection } from "~/features/drawers/relation-section.util";
 import { useAuditHistorySection } from "~/features/drawers/use-audit-history-section.hook";
@@ -14,7 +14,7 @@ import { useViewMode } from "~/features/drawers/use-view-mode.hook";
 import { formatDateOnly } from "~/date.util";
 import type { AdminLayerGroupModalState } from "../AdminLayerGroupDrawer";
 import type { LayerGroup } from "../layer-groups.queries";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { TypeIndicator } from "~/features/layers/TypeIndicator";
 import { AdminLayerGroupEditContent } from "./AdminLayerGroupEditContent";
 import { LayerGroupMembersSection } from "./LayerGroupMembersSection";
@@ -34,7 +34,7 @@ export function AdminLayerGroupDrawerContent({
     const { mode, toView, toEdit } = useViewMode();
     const editing = mode === "edit";
 
-    const rows = [
+    const details: DetailTableRow[] = [
         { key: "name", label: t("adminLayerGroups.name"), value: group.name },
         {
             key: "accessScope",
@@ -46,6 +46,8 @@ export function AdminLayerGroupDrawerContent({
             label: t("adminLayerGroups.description"),
             value: group.description ?? "-",
         },
+    ];
+    const activity: DetailTableRow[] = [
         {
             key: "createdAt",
             label: t("adminLayerGroups.createdAt"),
@@ -53,7 +55,14 @@ export function AdminLayerGroupDrawerContent({
         },
     ];
 
-    const essentials = <DetailTable rows={rows} compact />;
+    const essentials = (
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows: details },
+                { key: "activity", title: t("drawerSections.group.activity"), rows: activity },
+            ]}
+        />
+    );
 
     const auditSection = useAuditHistorySection("LAYER_GROUP", group.id);
 

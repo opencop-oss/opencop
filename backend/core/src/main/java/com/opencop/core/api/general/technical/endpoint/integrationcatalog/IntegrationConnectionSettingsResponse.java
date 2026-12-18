@@ -74,7 +74,8 @@ public record IntegrationConnectionSettingsResponse(
   /**
    * One settings field. Only the constraint members of the field's kind are present: {@code
    * maxLength} for TEXT, {@code min}, {@code max} and {@code integer} for NUMBER, {@code min} and
-   * {@code max} for DURATION, {@code options} for CHOICE.
+   * {@code max} for DURATION, {@code options} for CHOICE, and {@code controls} for a BOOLEAN that
+   * switches other fields on.
    */
   @Schema(name = "ConnectionSettingsField")
   @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -95,6 +96,11 @@ public record IntegrationConnectionSettingsResponse(
           Object max,
       @Schema(description = "NUMBER: whether only whole numbers are accepted") Boolean integer,
       @Schema(description = "CHOICE: the accepted values, compared exactly") List<String> options,
+      @Schema(
+              description =
+                  "BOOLEAN: names of the fields in the same section this switch turns on; while"
+                      + " it is off they have no effect. Absent when it controls none.")
+          List<String> controls,
       @JsonProperty("default")
           @JsonInclude(JsonInclude.Include.ALWAYS)
           @Schema(
@@ -116,6 +122,7 @@ public record IntegrationConnectionSettingsResponse(
                 null,
                 null,
                 null,
+                null,
                 text.defaultValue());
         case NumberField number ->
             new FieldResponse(
@@ -126,6 +133,7 @@ public record IntegrationConnectionSettingsResponse(
                 wire(number.min()),
                 wire(number.max()),
                 number.integer(),
+                null,
                 null,
                 wire(number.defaultValue()));
         case BooleanField flag ->
@@ -138,6 +146,7 @@ public record IntegrationConnectionSettingsResponse(
                 null,
                 null,
                 null,
+                flag.controls().isEmpty() ? null : flag.controls(),
                 flag.defaultValue());
         case DurationField duration ->
             new FieldResponse(
@@ -147,6 +156,7 @@ public record IntegrationConnectionSettingsResponse(
                 null,
                 wire(duration.min()),
                 wire(duration.max()),
+                null,
                 null,
                 null,
                 wire(duration.defaultValue()));
@@ -160,6 +170,7 @@ public record IntegrationConnectionSettingsResponse(
                 null,
                 null,
                 choice.options(),
+                null,
                 choice.defaultValue());
       };
     }

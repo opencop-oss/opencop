@@ -1,0 +1,113 @@
+{
+    "filter": {
+        "fields": {
+            "sidc": "SIDC",
+            "standardIdentity": "SIDC: 標準識別",
+            "symbol": "符號（2525D/E）",
+            "symbolSet": "SIDC: 符號集"
+        },
+        "noValuesFound": "沒有符合的值",
+        "pattern": {
+            "any": "任何",
+            "anyEntity": "任何實體",
+            "anySymbol": "任何符號",
+            "edit": "編輯符號條件",
+            "editionsNotice": "僅比對 2525D 與 2525E 符號。2525C 符號（包括許多 TAK 軌跡）永遠不符合，因此反向條件會保留它們。",
+            "entityHint": "選擇符號集或進行搜尋以挑選實體。",
+            "title": "符號條件"
+        },
+        "standardIdentities": {
+            "assumedFriend": "假定友軍",
+            "friend": "友軍",
+            "hostile": "敵對/偽裝",
+            "neutral": "中立",
+            "pending": "待定",
+            "suspect": "可疑/干擾",
+            "unknown": "不明"
+        },
+        "symbolSetLegacyIsBroad": "在舊版資料中，此條件也可能比對到其他符號集——2525C 只記錄大範圍的戰鬥維度，並非您選擇的特定符號集。",
+        "symbolSets": {
+            "activities": "活動",
+            "air": "空中",
+            "airMissile": "空中飛彈",
+            "controlMeasure": "管制措施",
+            "cyberspace": "網路空間",
+            "landCivilian": "陸上民間",
+            "landEquipment": "陸上裝備",
+            "landInstallation": "陸上設施",
+            "landUnits": "陸上部隊",
+            "meteorologicalAtmospheric": "氣象 - 大氣",
+            "meteorologicalOceanographic": "氣象 - 海洋",
+            "meteorologicalSpace": "氣象 - 太空",
+            "mineWarfare": "水雷戰",
+            "seaSubsurface": "水下",
+            "seaSurface": "海面",
+            "signalsIntelligenceAir": "信號情報 - 空中",
+            "signalsIntelligenceLand": "信號情報 - 陸地",
+            "signalsIntelligenceSpace": "信號情報 - 太空",
+            "signalsIntelligenceSubsurface": "信號情報 - 水下",
+            "signalsIntelligenceSurface": "信號情報 - 海面",
+            "space": "太空",
+            "spaceMissile": "太空飛彈"
+        },
+        "symbolValuePlaceholder": "選擇值"
+    },
+    "history": {
+        "enterLabel": "輸入此符號的標籤（選填）",
+        "labelHelper": "新增自訂名稱以便日後輕鬆識別此符號",
+        "noFavorites": "尚無最愛符號",
+        "noFavoritesHint": "點擊預覽區中的星星按鈕來儲存符號",
+        "noRecents": "尚無最近使用的符號",
+        "noRecentsHint": "您選擇的符號將顯示在這裡",
+        "noSearchResults": "沒有符號符合您的搜尋"
+    },
+    "symbolWizard": {
+        "amplifier": "增強器",
+        "classification": "分類",
+        "condition": "狀況",
+        "conditionDamaged": "受損",
+        "conditionDestroyed": "摧毀",
+        "conditionFullToCapacity": "滿載",
+        "conditionFullyCapable": "完全作戰能力",
+        "conditionUnspecified": "未指定",
+        "context": "情境",
+        "contextExercise": "演習",
+        "contextReality": "現實",
+        "contextSimulation": "模擬",
+        "descriptor": "描述符號",
+        "designation": "指定",
+        "entity": "實體",
+        "hqtfFeintDummy": "佯攻/假目標",
+        "hqtfHeadquarters": "指揮部",
+        "hqtfTaskForce": "特遣隊",
+        "identityAssumedFriend": "假定友軍",
+        "identityFriend": "友軍",
+        "identityHostileFaker": "敵對/偽裝",
+        "identityNeutral": "中立",
+        "identitySuspectJoker": "可疑/干擾",
+        "identityUnknown": "不明",
+        "legacy2525cReadOnly": "此代碼為較舊的 2525C 格式，因此符號編輯器為唯讀 — 編輯會覆寫該代碼。",
+        "modifier1": "修飾符 1",
+        "modifier2": "修飾符 2",
+        "notFoundReadOnly": "找不到此符號，因此此編輯器為唯讀 — 編輯會覆寫其代碼。",
+        "notInCatalogReadOnly": "此符號不在符號編輯器的目錄中，因此編輯器為唯讀 — 編輯會覆寫其代碼。",
+        "sidc": "SIDC",
+        "standardIdentity": "標準識別",
+        "status": "狀態",
+        "statusAnticipated": "預期",
+        "statusPresent": "當前",
+        "symbolEditor": "符號編輯器",
+        "symbolSet": "符號集",
+        "unspecified": "未指定",
+        "validation": {
+            "invalid": "SIDC 無效",
+            "notFound": "找不到符號"
+        }
+    },
+    "textLabels": {
+        "symbol": "符號文字"
+    },
+    "toolbar": {
+        "symbol": "符號"
+    }
+}

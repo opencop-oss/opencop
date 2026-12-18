@@ -3,15 +3,17 @@
 
 import {
     Box,
+    Button,
     Field as ChakraField,
     Flex,
+    HStack,
     Input,
     RadioGroup,
     Stack,
     Text,
     VisuallyHidden,
 } from "@chakra-ui/react";
-import { OcSelect, Tooltip } from "@opencop/ui";
+import { OcSelect, OcTooltip } from "@opencop/ui";
 import { useId } from "react";
 import { Controller, useFormContext, useFormState } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -192,13 +194,13 @@ export function IntegrationStep({ setup }: IntegrationStepProps) {
                                         return option.supported ? (
                                             wrapped
                                         ) : (
-                                            <Tooltip
+                                            <OcTooltip
                                                 key={option.value}
                                                 content={unsupportedReason}
                                                 uppercase={false}
                                             >
                                                 {wrapped}
-                                            </Tooltip>
+                                            </OcTooltip>
                                         );
                                     })}
                                 </Stack>
@@ -215,6 +217,16 @@ export function IntegrationStep({ setup }: IntegrationStepProps) {
                 <Text color="fg.error" fontSize="sm">
                     {t("connectionSetup.setupLoadFailed")}
                 </Text>
+            )}
+            {chosen && setup.settingsFailed && (
+                <HStack gap={2}>
+                    <Text color="fg.warning" fontSize="sm">
+                        {t("connectionSetup.settings.loadFailed")}
+                    </Text>
+                    <Button type="button" size="xs" variant="ghost" onClick={setup.retrySettings}>
+                        {t("common:retry")}
+                    </Button>
+                </HStack>
             )}
             {setup.noProtocolSetup && (
                 <Text color="fg.error" fontSize="sm">

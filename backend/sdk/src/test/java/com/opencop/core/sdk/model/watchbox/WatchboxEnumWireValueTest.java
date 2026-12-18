@@ -79,7 +79,7 @@ class WatchboxEnumWireValueTest {
   @Test
   void filterOperationWireValuesRemainStable() {
     assertThat(enumNames(WatchboxFilterOperation.class))
-        .containsExactlyInAnyOrder("EXISTS", "EQUALS", "IN", "SUBSTRING_IN");
+        .containsExactlyInAnyOrder("EXISTS", "EQUALS", "IN", "SUBSTRING_IN", "MATCHES_MASK");
   }
 
   @Test

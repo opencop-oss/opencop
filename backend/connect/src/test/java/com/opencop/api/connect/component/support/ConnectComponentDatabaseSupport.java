@@ -4,17 +4,23 @@
 package com.opencop.api.connect.component.support;
 
 import com.opencop.api.connect.ports.gateway.repository.DesiredSocketSourceRepository;
+import com.opencop.api.connect.technical.gateway.repository.DesiredExtensionRecordJpaRepository;
 import com.opencop.api.connect.technical.gateway.repository.DesiredSocketSourceJpaRepository;
 import com.opencop.api.connect.technical.gateway.repository.JpaDesiredSocketSourceRepository;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.business.model.profile.MapperQualifier;
+import com.opencop.core.sdk.business.registry.integration.connection.behavior.ConnectionBehaviorRegistry;
 import com.opencop.core.sdk.component.database.AbstractDatabaseIT;
+import com.opencop.core.sdk.integration.builtin.business.model.NativeConnectionSchema;
+import com.opencop.core.sdk.integration.builtin.business.model.NativeIntegration;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.technical.gateway.db.FlywayGeoFeaturesPlaceholders;
 import com.opencop.core.sdk.testing.integration.NativeIntegrationFixture;
+import com.opencop.core.sdk.testing.integration.connection.behavior.capability.StubOnConnectAction;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import jakarta.persistence.EntityManagerFactory;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -27,6 +33,9 @@ import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import tools.jackson.databind.ObjectMapper;
 
 public class ConnectComponentDatabaseSupport extends AbstractDatabaseIT {
+
+  protected static final NativeConnectionSchema NATIVE_SCHEMA =
+      new NativeConnectionSchema(new NativeIntegration());
 
   private static final EmbeddedPostgres POSTGRES = embeddedPostgres();
   private static final javax.sql.DataSource DATA_SOURCE = POSTGRES.getPostgresDatabase();
@@ -51,6 +60,17 @@ public class ConnectComponentDatabaseSupport extends AbstractDatabaseIT {
       UUID.fromString("3c9d1e44-6a2b-4f0e-8b7d-1a2b3c4d5e6f");
   private static final UUID TEST_EGRESS_MAPPER_ID =
       UUID.fromString("7b1f0c55-4f7e-4a7a-9d8e-2f4e5a6b7c80");
+
+  /**
+   * The one extension whose records the desired-state reads lend on-connect actions here, as an
+   * action of the test's integration declares; records of any other extension are left unread.
+   */
+  public static final String ACTION_RECORDS_EXTENSION = "fixture-sync";
+
+  /** The component database, for a test's own reads and writes of the tables it covers. */
+  public static NamedParameterJdbcTemplate jdbc() {
+    return JDBC;
+  }
 
   public static void resetSources() {
     JDBC.getJdbcTemplate().execute("TRUNCATE TABLE profiles.data_source CASCADE");
@@ -248,7 +268,15 @@ public class ConnectComponentDatabaseSupport extends AbstractDatabaseIT {
 
   public static DesiredSocketSourceRepository desiredSocketSourceRepository(
       ObjectMapper objectMapper) {
-    return new JpaDesiredSocketSourceRepository(desiredSocketSourceJpaRepository(), objectMapper);
+    return new JpaDesiredSocketSourceRepository(
+        repository(DesiredSocketSourceJpaRepository.class),
+        repository(DesiredExtensionRecordJpaRepository.class),
+        new ConnectionBehaviorRegistry(
+            List.of(NATIVE_SCHEMA),
+            List.of(
+                new StubOnConnectAction(NATIVE_SCHEMA, "reader", _ -> {})
+                    .readingRecordsOf(ACTION_RECORDS_EXTENSION))),
+        objectMapper);
   }
 
   private static EmbeddedPostgres embeddedPostgres() {
@@ -261,11 +289,10 @@ public class ConnectComponentDatabaseSupport extends AbstractDatabaseIT {
     }
   }
 
-  private static DesiredSocketSourceJpaRepository desiredSocketSourceJpaRepository() {
+  private static <T> T repository(Class<T> type) {
     var entityManager =
         SharedEntityManagerCreator.createSharedEntityManager(ENTITY_MANAGER_FACTORY);
-    return new JpaRepositoryFactory(entityManager)
-        .getRepository(DesiredSocketSourceJpaRepository.class);
+    return new JpaRepositoryFactory(entityManager).getRepository(type);
   }
 
   /** Stores integration settings overrides for a source already bound to its integration. */
@@ -286,6 +313,32 @@ public class ConnectComponentDatabaseSupport extends AbstractDatabaseIT {
             integration.schemaVersion(),
             "settings",
             settingsJson));
+  }
+
+  /** Stores a record an extension of the source's integration keeps on it, as Core would. */
+  public static void seedExtensionRecord(
+      UUID sourceId,
+      UUID integrationId,
+      String extensionId,
+      String collection,
+      String key,
+      String documentJson,
+      long revision) {
+    JDBC.update(
+        """
+        INSERT INTO profiles.connection_integration_records
+            (source_id, integration_id, extension_id, collection, record_key, document, revision)
+        VALUES (:sourceId, :integrationId, :extensionId, :collection, :key,
+                CAST(:document AS jsonb), :revision)
+        """,
+        Map.of(
+            "sourceId", sourceId,
+            "integrationId", integrationId,
+            "extensionId", extensionId,
+            "collection", collection,
+            "key", key,
+            "document", documentJson,
+            "revision", revision));
   }
 
   private static EntityManagerFactory entityManagerFactory() {

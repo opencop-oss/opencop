@@ -5,7 +5,7 @@ import { Box, Button, Flex, HStack, Text, VStack } from "@chakra-ui/react";
 import { ThemesSection } from "../ThemesSection";
 import { ExampleSection } from "../ExampleSection";
 import { ConnectionStatusIndicator } from "~/features/websocket/ConnectionStatusIndicator";
-import { Tooltip, Divider } from "@opencop/ui";
+import { OcTooltip, Divider } from "@opencop/ui";
 import type { ConnectionState } from "@opencop/api";
 
 const CONNECTION_STATES: ConnectionState[] = [
@@ -41,23 +41,23 @@ export function FeedbackSection() {
 
                 <ExampleSection
                     label="Tooltip"
-                    code={`import { Tooltip } from "@opencop/ui";
+                    code={`import { OcTooltip } from "@opencop/ui";
 
-<Tooltip content="Help text">
+<OcTooltip content="Help text">
     <Button>Hover me</Button>
-</Tooltip>
+</OcTooltip>
 
-<Tooltip content="With portal" portalled>
+<OcTooltip content="With portal" portalled>
     <Button variant="outline">Portalled</Button>
-</Tooltip>`}
+</OcTooltip>`}
                 >
                     <HStack gap="4">
-                        <Tooltip content="Help text">
+                        <OcTooltip content="Help text">
                             <Button>Hover me</Button>
-                        </Tooltip>
-                        <Tooltip content="With portal" portalled>
+                        </OcTooltip>
+                        <OcTooltip content="With portal" portalled>
                             <Button variant="outline">Portalled</Button>
-                        </Tooltip>
+                        </OcTooltip>
                     </HStack>
                 </ExampleSection>
 

@@ -8,6 +8,7 @@ import { useMapStore } from "../core/map.store";
 import { useMapSettingsStore } from "../map-settings.store";
 import type { CompiledFilter } from "~/features/map-filter/compiled-filter.model";
 import { useFilterPanelStore } from "~/features/filters/filter-panel.store";
+import type { HiddenObjectGroups } from "~/features/filters/HiddenObjectGroups";
 import type { UserPreferences } from "@opencop/api";
 import type { LabelUnits } from "@opencop/tools";
 import { shallow } from "zustand/shallow";
@@ -18,7 +19,8 @@ import { isCustodyEdit } from "../interaction-runtime/session/session";
 import {
     getInteractionState,
     subscribeInteraction,
-} from "../interaction-runtime/session/interaction.store";
+} from "../interaction-runtime/session/selectors";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 export type RenderState = {
     /** Which identities are emphasized. */
@@ -76,6 +78,13 @@ type Subscriber<State = unknown> = {
 
 export class RenderSink {
     private readonly client: QueryClient;
+    private readonly interaction: InteractionRuntime;
+    private readonly hidden: HiddenObjectGroups | undefined;
+    private composed: {
+        active: readonly CompiledFilter[];
+        hidden: CompiledFilter;
+        filters: readonly CompiledFilter[];
+    } | null = null;
     private readonly subscribers = new Set<Subscriber>();
     private detach?: () => void;
     private historical: HistoricalDataManager | null = null;
@@ -83,9 +92,31 @@ export class RenderSink {
 
     private state: RenderState;
 
-    constructor(client: QueryClient) {
+    /**
+     * @param interaction The interaction runtime whose custody edit the emphasis follows.
+     * @param hidden The objects the user hid by hiding an Object Group. Without it nothing is
+     *   hidden by group.
+     */
+    constructor(client: QueryClient, interaction: InteractionRuntime, hidden?: HiddenObjectGroups) {
         this.client = client;
+        this.interaction = interaction;
+        this.hidden = hidden;
         this.state = this.read();
+    }
+
+    /**
+     * The map filters the user turned on, and, while Object Groups are hidden, the filter that
+     * hides their objects. The same array until one of them changes, so the elements are not
+     * decorated again for an unrelated state change.
+     */
+    private composeFilters(active: readonly CompiledFilter[]): readonly CompiledFilter[] {
+        const hidden = this.hidden?.getFilter() ?? null;
+        if (hidden === null) return active;
+        const cached = this.composed;
+        if (cached && cached.active === active && cached.hidden === hidden) return cached.filters;
+        const filters = [...active, hidden];
+        this.composed = { active, hidden, filters };
+        return filters;
     }
 
     /** The current render state; cached while anything is subscribed, read fresh otherwise. */
@@ -108,7 +139,7 @@ export class RenderSink {
         const { knownSources, textVisibleSources } = useFilterPanelStore.getState();
         const { active } = useMapFilterStore.getState();
         const { mode } = useHistoricalStore.getState();
-        const { session } = getInteractionState();
+        const { session } = getInteractionState(this.interaction);
 
         return {
             emphasis: {
@@ -118,7 +149,7 @@ export class RenderSink {
                 custodyEdit: isCustodyEdit(session),
             },
             inclusion: {
-                filters: active,
+                filters: this.composeFilters(active),
                 historical: mode === "historical",
                 playheadRange: this.historical?.dataFilterRange ?? null,
             },
@@ -249,10 +280,11 @@ export class RenderSink {
             useHistoricalStore.subscribe((state, prev) => {
                 if (state.mode !== prev.mode) this.updateState();
             }),
-            subscribeInteraction((state, prev) => {
+            subscribeInteraction(this.interaction, (state, prev) => {
                 if (isCustodyEdit(state.session) !== isCustodyEdit(prev.session))
                     this.updateState();
             }),
+            ...(this.hidden ? [this.hidden.subscribe(() => this.updateState())] : []),
         ];
         this.listenToHistorical();
         this.detach = () => {

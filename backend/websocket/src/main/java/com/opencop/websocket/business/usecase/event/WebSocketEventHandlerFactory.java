@@ -4,7 +4,7 @@
 package com.opencop.websocket.business.usecase.event;
 
 import com.opencop.websocket.ports.business.usecase.event.EventHandler;
-import com.opencop.websocket.ports.business.usecase.event.UserEventHandler;
+import com.opencop.websocket.ports.business.usecase.event.SessionEventHandler;
 import com.opencop.websocket.ports.gateway.cache.geo.GeoEventReader;
 import com.opencop.websocket.ports.gateway.websocket.SocketProducer;
 import com.opencop.websocket.technical.spring.websocket.WsSessionRegistry;
@@ -20,7 +20,7 @@ public class WebSocketEventHandlerFactory {
     return new GeoEventHandler(sessionRegistry, reader, webSocketProducer);
   }
 
-  public static UserEventHandler<String> onConnectEventHandler(
+  public static SessionEventHandler<String> onConnectEventHandler(
       final GeoEventReader reader,
       final SocketProducer webSocketProducer,
       final ObjectMapper objectMapper) {

@@ -14,7 +14,26 @@ export interface AppMetadata {
         };
         runtimeFeatures?: RuntimeFeature[];
     };
+    /** Absent in builds without licensing support (public source builds). */
+    systemLicense?: SystemLicense;
 }
+
+/**
+ * The installation's system license, as Core reports it on each request.
+ *
+ * `RESTRICTED` comes with a `reason`. `expiresAt` (ISO-8601 UTC) is present for `VALID` and for
+ * `RESTRICTED` / `EXPIRED`. `licenseId` is sent to global admins only, and never for
+ * `BUILD_CONFIGURATION`. The backend may add values later, so readers treat an unknown `state` or
+ * `reason` as a license problem.
+ */
+export interface SystemLicense {
+    state: "UNRESTRICTED" | "VALID" | "RESTRICTED";
+    reason?: SystemLicenseReason;
+    expiresAt?: string;
+    licenseId?: string;
+}
+
+export type SystemLicenseReason = "EXPIRED" | "MISSING" | "INVALID" | "BUILD_CONFIGURATION";
 
 export interface RuntimeFeatureAvailability {
     name: string;

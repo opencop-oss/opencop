@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
-import { Box, Button, Flex, Input, Text, VStack } from "@chakra-ui/react";
+import { Box, Button, Flex, Input, Text } from "@chakra-ui/react";
 import { Field as FormikField, Formik, Form, type FieldProps } from "formik";
 import * as Yup from "yup";
 import { useTranslation } from "react-i18next";
-import { AccentHeading, OcSelect } from "@opencop/ui";
+import { OcSelect, Section } from "@opencop/ui";
 import { toMilliseconds } from "~/date.util";
 
 interface HistoryControlsProps {
@@ -61,8 +61,7 @@ export function HistoryControls({ maxPoints, onApply }: HistoryControlsProps) {
     );
 
     return (
-        <VStack gap={2} align="stretch">
-            <AccentHeading>{t("timeline.settings")}</AccentHeading>
+        <Section heading={t("timeline.settings")}>
             <Formik
                 initialValues={{
                     timeRange: "1day",
@@ -76,10 +75,10 @@ export function HistoryControls({ maxPoints, onApply }: HistoryControlsProps) {
             >
                 {({ values, setFieldValue }) => (
                     <Form>
-                        <Flex gap={2} align="flex-end">
+                        <Flex gap={1.5} align="flex-end">
                             <Box flex={1} mx="-2px" overflow="visible">
                                 <Box px="2px">
-                                    <Text fontWeight="bold" fontSize="xs" mb="2">
+                                    <Text fontSize="11px" color="fg.muted" mb="0.5">
                                         {t("timeline.timeRange")}
                                     </Text>
                                     <OcSelect
@@ -87,7 +86,8 @@ export function HistoryControls({ maxPoints, onApply }: HistoryControlsProps) {
                                         value={values.timeRange}
                                         onValueChange={(value) => setFieldValue("timeRange", value)}
                                         placeholder={t("timeline.selectTimeRange")}
-                                        size="sm"
+                                        size="panel"
+                                        variant="flushed"
                                     />
                                 </Box>
                             </Box>
@@ -95,12 +95,13 @@ export function HistoryControls({ maxPoints, onApply }: HistoryControlsProps) {
                                 <FormikField name="maxPoints">
                                     {({ field, meta }: FieldProps<string>) => (
                                         <>
-                                            <Text fontWeight="bold" fontSize="xs" mb="2">
+                                            <Text fontSize="11px" color="fg.muted" mb="0.5">
                                                 {t("timeline.maxPoints")}
                                             </Text>
                                             <Input
                                                 {...field}
-                                                size="sm"
+                                                size="panel"
+                                                variant="flushed"
                                                 aria-label={t("timeline.maxPoints")}
                                                 aria-describedby={
                                                     meta.touched && meta.error
@@ -124,13 +125,13 @@ export function HistoryControls({ maxPoints, onApply }: HistoryControlsProps) {
                                     )}
                                 </FormikField>
                             </Box>
-                            <Button type="submit" size="sm" variant="solid" colorPalette="brand">
+                            <Button type="submit" size="xs" variant="solid" colorPalette="brand">
                                 {t("timeline.applyFilters")}
                             </Button>
                         </Flex>
                     </Form>
                 )}
             </Formik>
-        </VStack>
+        </Section>
     );
 }

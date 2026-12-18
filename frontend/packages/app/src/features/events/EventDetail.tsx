@@ -1,10 +1,10 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Box, Button, Flex, Spinner, Text } from "@chakra-ui/react";
-import { Breadcrumbs } from "@opencop/ui";
+import { Box, Flex, Spinner, Tabs, Text } from "@chakra-ui/react";
+import { PanelHeader } from "@opencop/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorBoundaryWrapper } from "~/features/errors/ErrorBoundaryWrapper";
 import { useHistoricalMode } from "~/features/historical/data-plane/historical.store";
@@ -12,7 +12,8 @@ import { useEditability } from "~/features/map/use-editability.hook";
 import { useClearPickedElement } from "~/features/map/use-picked-element.hook";
 import { useIsEditing } from "~/features/map/interaction-runtime/session/selectors";
 import { EventsHeader } from "./EventsHeader";
-import { EventsTabs, type EventsTab } from "./EventsTabs";
+import { EventsTabs } from "./EventsTabs";
+import { isEventsTab, type EventsTab } from "./events-tab.util";
 import { PushMenu } from "./PushMenu";
 import { DeleteDialog } from "./detail/DeleteDialog";
 import { EditButton } from "./detail/EditButton";
@@ -148,44 +149,51 @@ export function EventDetail(): ReactElement {
     // system; the rule names no element type.
     const canPush = details.source !== "local" && geometry?.type === "Point" && !!element.getCode();
 
+    const informationSection = (
+        <ErrorBoundaryWrapper componentName="InformationSection">
+            <InformationSection
+                details={details}
+                geometry={geometry}
+                element={element}
+                urlAttachments={urlAttachments}
+            />
+        </ErrorBoundaryWrapper>
+    );
+
     return (
-        <Flex direction="column" height="100%" width="100%" overflowY="hidden" overflow="visible">
+        <Tabs.Root
+            value={activeTab}
+            onValueChange={(e) => {
+                if (isEventsTab(e.value)) setActiveTab(e.value);
+            }}
+            variant="plain"
+            size="sm"
+            lazyMount
+            unmountOnExit
+            display="flex"
+            flexDirection="column"
+            height="100%"
+            width="100%"
+            overflowY="hidden"
+            overflow="visible"
+        >
             {listOrigin !== null && (
-                <Breadcrumbs
-                    px={0}
-                    items={[
-                        { label: t("selectionPanel.backToList"), href: "#" },
-                        { label: details.displayName || details.objectId.slice(0, 8) },
-                    ]}
-                    renderLink={({ children }: { href: string; children: ReactNode }) => (
-                        <Button
-                            type="button"
-                            variant="plain"
-                            alignItems="center"
-                            gap={1}
-                            p={0}
-                            minW="auto"
-                            h="auto"
-                            fontSize="sm"
-                            color="fg"
-                            fontWeight="semibold"
-                            cursor="pointer"
-                            textDecoration="underline"
-                            textUnderlineOffset="3px"
-                            _hover={{ color: "active" }}
-                            display="inline-flex"
-                            onClick={handleBackToList}
-                        >
-                            {children}
-                        </Button>
-                    )}
-                />
+                <Box mb="1">
+                    <PanelHeader
+                        title={t("selectionPanel.eventsList")}
+                        back={{ label: t("selectionPanel.backToList"), onClick: handleBackToList }}
+                    />
+                </Box>
             )}
-            {/* Action Buttons */}
-            <Box mb="6" pos="relative">
-                <Flex gap={1} pos="absolute" top="0" right="0">
-                    {showEditActions && (
-                        <>
+            {/* The header reserves a right gutter for the actions; the tabs sit on its bottom rule. */}
+            <Box
+                pos="relative"
+                borderBottomWidth={showEditActions ? "0" : "1px"}
+                borderColor="border.muted"
+            >
+                {showEditActions && (
+                    <>
+                        <Flex pos="absolute" top="0" right="0" gap="0.5">
                             <EditButton
                                 disabled={!editability.canEditProperties}
                                 disabledReason={
@@ -200,17 +208,27 @@ export function EventDetail(): ReactElement {
                                 disabled={!editability.canDelete}
                                 disabledReason={
                                     !editability.canDelete
-                                        ? t(getDeleteTooltip(editability, "common.delete") as never)
+                                        ? t(getDeleteTooltip(editability, "common:delete") as never)
                                         : undefined
                                 }
                                 showDataSourceWarning={editability.reason === "dataSourceOwner"}
                                 mutationTarget={editability.mutationTarget}
                             />
-                        </>
-                    )}
-                </Flex>
+                        </Flex>
+                        <Flex
+                            pos="absolute"
+                            bottom="0"
+                            left="0"
+                            right="0"
+                            align="flex-end"
+                            pointerEvents="none"
+                        >
+                            <Box flex="1" borderBottomWidth="1px" borderColor="border.muted" />
+                            <EventsTabs />
+                        </Flex>
+                    </>
+                )}
                 <EventsHeader details={details} element={element} />
-                {showEditActions && <EventsTabs activeTab={activeTab} onTabChange={setActiveTab} />}
             </Box>
 
             {isEditing ? (
@@ -218,7 +236,7 @@ export function EventDetail(): ReactElement {
                     direction="column"
                     w="full"
                     flex={1}
-                    px="2"
+                    px="0"
                     overflow="visible"
                     overflowY="auto"
                     borderRadius="sm"
@@ -230,37 +248,36 @@ export function EventDetail(): ReactElement {
                     direction="column"
                     w="full"
                     flex={1}
-                    px="2"
+                    px="0"
                     overflow="visible"
                     overflowY="auto"
                     borderRadius="sm"
                 >
-                    {(isHistorical || activeTab === "information") && (
-                        <ErrorBoundaryWrapper componentName="InformationSection">
-                            <InformationSection
-                                details={details}
-                                geometry={geometry}
-                                element={element}
-                                urlAttachments={urlAttachments}
-                            />
-                        </ErrorBoundaryWrapper>
-                    )}
-                    {!isHistorical && activeTab === "media" && (
-                        <ErrorBoundaryWrapper componentName="MediaSection">
-                            <MediaSection details={details} />
-                        </ErrorBoundaryWrapper>
-                    )}
-                    {!isHistorical && activeTab === "remarks" && (
-                        <RemarksSection key={details.objectId} details={details} />
-                    )}
-                    {!isHistorical && activeTab === "history" && (
-                        <ErrorBoundaryWrapper componentName="HistorySection">
-                            <HistorySection />
-                        </ErrorBoundaryWrapper>
+                    {showEditActions ? (
+                        <>
+                            <Tabs.Content value="information" p="0">
+                                {informationSection}
+                            </Tabs.Content>
+                            <Tabs.Content value="media" p="0">
+                                <ErrorBoundaryWrapper componentName="MediaSection">
+                                    <MediaSection details={details} />
+                                </ErrorBoundaryWrapper>
+                            </Tabs.Content>
+                            <Tabs.Content value="remarks" p="0" h="full">
+                                <RemarksSection key={details.objectId} details={details} />
+                            </Tabs.Content>
+                            <Tabs.Content value="history" p="0" h="full">
+                                <ErrorBoundaryWrapper componentName="HistorySection">
+                                    <HistorySection />
+                                </ErrorBoundaryWrapper>
+                            </Tabs.Content>
+                        </>
+                    ) : (
+                        informationSection
                     )}
                 </Flex>
             )}
-        </Flex>
+        </Tabs.Root>
     );
 }
 

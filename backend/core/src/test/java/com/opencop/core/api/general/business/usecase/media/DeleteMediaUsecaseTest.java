@@ -16,6 +16,7 @@ import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import java.time.Instant;
@@ -120,7 +121,8 @@ class DeleteMediaUsecaseTest {
         "image/jpeg",
         null,
         null,
-        null);
+        null,
+        MediaStatus.READY);
   }
 
   private static MediaRecord thumbnail() {
@@ -137,6 +139,7 @@ class DeleteMediaUsecaseTest {
         "image/jpeg",
         null,
         MEDIA_ID,
-        null);
+        null,
+        MediaStatus.READY);
   }
 }

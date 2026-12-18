@@ -94,9 +94,9 @@ public class WatchboxRetainedRetryTracker
 
   @Override
   public void failedDelivery(
-      @NonNull ConsumerRecord<?, ?> record, @Nullable Exception ex, int deliveryAttempt) {
-    // Record-level retries never reach this tracker: the watchbox listener is batch mode, and the
-    // tracker is registered only on that listener's error handler.
+      @NonNull ConsumerRecord<?, ?> consumerRecord, @Nullable Exception ex, int deliveryAttempt) {
+    // Record-level retries never reach this tracker: it is registered only on the error handlers of
+    // retry-in-place listeners, which are batch mode.
   }
 
   @Override

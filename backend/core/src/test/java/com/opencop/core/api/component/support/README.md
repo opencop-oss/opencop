@@ -41,6 +41,12 @@ Tests should verify the endpoint's real contract, even when that contract is sli
 - `assertion/` owns repeated domain response checks.
 - Domain-specific setup or assertions should not be added to `AbstractWebIT`.
 
+## Shared database
+
+Every class extending `AbstractDatabaseIT` in one test JVM shares one embedded PostgreSQL database, and the class order differs between machines and CI. A class must not leave connections (`profiles.data_source`) or mappers owned by an integration behind: a later class that empties the integration catalog fails on them, in some orders only. Call [`ConnectionFixtures.reset()`](./fixture/ConnectionFixtures.java) after each test to remove those connections and mappers.
+
+[`SharedDatabaseLeakGuard`](./SharedDatabaseLeakGuard.java) fails a test that leaves either behind and then deletes them, so the failure names the test that leaked instead of a later class.
+
 ## Fixture conventions
 
 Every fixture helper should follow the same lifecycle-oriented API:

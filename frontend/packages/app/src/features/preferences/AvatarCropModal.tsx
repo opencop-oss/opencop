@@ -9,7 +9,7 @@ import { MdRotateRight } from "react-icons/md";
 import {
     BaseDialog,
     DialogActions,
-    DialogHeader,
+    OcDialogHeader,
     OcSlider,
     THUMBNAIL_FORMAT,
     THUMBNAIL_QUALITY,
@@ -86,7 +86,7 @@ export function AvatarCropModal({ file, onClose, onSave, isSaving }: AvatarCropM
 
     return (
         <BaseDialog open onClose={onClose} size="sm">
-            <DialogHeader title={t("userPreferences.cropAvatar")} />
+            <OcDialogHeader title={t("userPreferences.cropAvatar")} />
 
             <Dialog.Body>
                 <VStack gap={4} align="center">
@@ -138,11 +138,11 @@ export function AvatarCropModal({ file, onClose, onSave, isSaving }: AvatarCropM
 
             <DialogActions
                 onClose={onClose}
-                cancelLabel={t("common.cancel")}
+                cancelLabel={t("common:cancel")}
                 onAction={handleSave}
-                actionLabel={t("common.save")}
+                actionLabel={t("common:save")}
                 loading={isSaving}
-                loadingText={t("common.saving")}
+                loadingText={t("common:saving")}
             />
         </BaseDialog>
     );

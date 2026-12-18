@@ -11,14 +11,14 @@ import {
 } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { dataSourceQueries } from "../data-sources/data-sources.queries";
+import { getPushTargetSources } from "../data-sources/push-eligibility.util";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useEventPush } from "./use-event-push.hook";
 import { useToast } from "../notifications/use-toast.hook";
 import { MdOutlineFileUpload } from "react-icons/md";
 import { useEventDetails } from "./use-event-details.hook";
-import { ConfirmDialog, Tooltip } from "@opencop/ui";
-import { isOffered } from "~/features/filters/panel-exclusion.util";
+import { ConfirmDialog, OcTooltip } from "@opencop/ui";
 import { usePanelExcludedIds } from "~/features/filters/use-panel-excluded-ids.hook";
 
 export function PushMenu() {
@@ -34,17 +34,10 @@ export function PushMenu() {
 
     const items = useMemo(
         () =>
-            sources
-                ?.filter(
-                    (source) =>
-                        isOffered(excludedIds, source.serverId) &&
-                        (source.access === "RW" || source.access === "W") &&
-                        (source.role === "OWNER" || source.role === "ADMIN"),
-                )
-                .map((source) => ({
-                    label: source.serverName,
-                    value: source.serverId,
-                })) ?? [],
+            getPushTargetSources(sources ?? [], excludedIds).map((source) => ({
+                label: source.serverName,
+                value: source.serverId,
+            })),
         [sources, excludedIds],
     );
 
@@ -94,10 +87,15 @@ export function PushMenu() {
                 onSelect={onSelect}
             >
                 <Menu.Trigger asChild>
-                    <IconButton size="md" color="orange">
-                        <Tooltip content={t("pushMenu.pushToDataSource")}>
+                    <IconButton
+                        size="panelIcon"
+                        variant="ghost"
+                        color="orange"
+                        aria-label={t("pushMenu.pushToDataSource")}
+                    >
+                        <OcTooltip content={t("pushMenu.pushToDataSource")}>
                             <MdOutlineFileUpload />
-                        </Tooltip>
+                        </OcTooltip>
                     </IconButton>
                 </Menu.Trigger>
                 <Portal>

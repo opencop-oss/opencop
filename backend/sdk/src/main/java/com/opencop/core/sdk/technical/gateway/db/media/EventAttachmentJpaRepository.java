@@ -3,6 +3,7 @@
 
 package com.opencop.core.sdk.technical.gateway.db.media;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,9 @@ public interface EventAttachmentJpaRepository
   List<EventAttachmentEntity> findByIdSourceIdAndIdObjectId(UUID sourceId, String objectId);
 
   List<EventAttachmentEntity> findByIdAttachmentId(UUID attachmentId);
+
+  List<EventAttachmentEntity> findByIdSourceIdAndIdObjectIdIn(
+      UUID sourceId, Collection<String> objectIds);
 
   int countByIdSourceIdAndIdObjectId(UUID sourceId, String objectId);
 

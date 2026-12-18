@@ -17,9 +17,10 @@ import {
     useSourceCount,
 } from "./use-elements.hook";
 import { db } from "../sources/LocalSource";
+import { createTestElementTypes } from "../test-support/element-types";
 
 function Wrapper({ children }: PropsWithChildren) {
-    return <IngestProvider>{children}</IngestProvider>;
+    return <IngestProvider elementTypes={createTestElementTypes()}>{children}</IngestProvider>;
 }
 
 function makeCircle(objectId: string) {

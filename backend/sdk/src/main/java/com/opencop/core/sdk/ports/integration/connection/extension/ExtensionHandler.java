@@ -4,18 +4,14 @@
 package com.opencop.core.sdk.ports.integration.connection.extension;
 
 /**
- * Serves one extension operation.
- *
- * <p>A handler reaching a remote system sets connect and read timeouts on its own client and
- * reports an expired one as {@link ExtensionFailure#UPSTREAM_TIMEOUT}; the host never interrupts a
- * handler.
+ * Serves an extension operation that only reads.
  *
  * @param <S> the effective settings type of the connection's schema
  * @param <B> the type of the request body's value, {@link Void} when it takes none
  * @param <R> the type of the response body's value, {@link Void} when it returns none
  */
 @FunctionalInterface
-public interface ExtensionHandler<S, B, R> {
+public non-sealed interface ExtensionHandler<S, B, R> extends ExtensionOperationHandler<S, B, R> {
 
   /**
    * @return the response body's value, or null when the operation returns none

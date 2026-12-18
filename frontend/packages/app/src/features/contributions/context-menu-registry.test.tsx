@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { contributionsIn } from "@opencop/contributions/host";
 import { nativeOwner } from "~/features/contributions/contribution-guard";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Logger from "js-logger";
@@ -11,8 +12,7 @@ import {
     getContextMenuItemCount,
     registerContextMenuItem,
     resolveContextMenuItems,
-} from "./context-menu-registry";
-import { __resetContributionFailureLog } from "./contribution-guard";
+} from "~/test/registries";
 
 const disposers: Array<() => void> = [];
 const register = (item: ContextMenuItemContribution) =>
@@ -27,11 +27,11 @@ const action = (id: string, target: ContextMenuItemContribution["target"], extra
         ...extra,
     }) as ContextMenuItemContribution;
 
+/** The contributed items' ids, after the host's own block. */
 const ids = (at: Parameters<typeof resolveContextMenuItems>[0]) =>
-    resolveContextMenuItems(at).map((item) => item.id);
+    contributionsIn(resolveContextMenuItems(at)).map((item) => item.id);
 
 beforeEach(() => {
-    __resetContributionFailureLog();
     vi.spyOn(Logger.get("plugins"), "error").mockImplementation(() => undefined);
 });
 
@@ -44,19 +44,22 @@ afterEach(() => {
 describe("context-menu items", () => {
     it("shows ground items on empty map and object items on the type they name", () => {
         register(action("ground", { kind: "ground" }));
-        register(action("angle-late", { kind: "object", type: "angle" }, { order: 20 }));
+        register(
+            action("angle-late", { kind: "object", type: "angle" }, { placement: { order: 20 } }),
+        );
         register(
             action(
                 "angle-early",
                 { kind: "object", store: ELEMENT_STORE_ID, type: "angle" },
-                {
-                    order: 10,
-                },
+                { placement: { order: 10 } },
             ),
         );
 
-        expect(ids({ historical: false })).toEqual(["ground"]);
-        expect(ids({ type: "angle", historical: false })).toEqual(["angle-early", "angle-late"]);
+        expect(ids({ historical: false })).toEqual(["opencop.test:ground"]);
+        expect(ids({ type: "angle", historical: false })).toEqual([
+            "opencop.test:angle-early",
+            "opencop.test:angle-late",
+        ]);
         expect(ids({ type: "line", historical: false })).toEqual([]);
     });
 
@@ -64,8 +67,8 @@ describe("context-menu items", () => {
         register(action("drop", { kind: "ground" }, { mutates: true }));
         register(action("copy", { kind: "ground" }));
 
-        expect(ids({ historical: true })).toEqual(["copy"]);
-        expect(ids({ historical: false })).toEqual(["drop", "copy"]);
+        expect(ids({ historical: true })).toEqual(["opencop.test:copy"]);
+        expect(ids({ historical: false })).toEqual(["opencop.test:copy", "opencop.test:drop"]);
     });
 
     it.each([
@@ -92,7 +95,7 @@ describe("context-menu items", () => {
                 throw new Error("body broke");
             },
         });
-        const [item] = resolveContextMenuItems({ historical: false });
+        const [item] = contributionsIn(resolveContextMenuItems({ historical: false }));
         vi.spyOn(console, "error").mockImplementation(() => undefined);
         const SIBLING = "sibling";
 

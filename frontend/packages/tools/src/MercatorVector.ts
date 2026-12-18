@@ -33,3 +33,13 @@ export class MercatorVector extends Vector3 {
         ];
     }
 }
+
+/** A mercator direction (y south) as a map-laid pixel offset (x east, y north). */
+export function toMapOffset(direction: MercatorVector): [x: number, y: number] {
+    return [direction.x, -direction.y];
+}
+
+/** The mercator direction (y south) a map-laid pixel offset (x east, y north) points along. */
+export function fromMapOffset([x, y]: readonly [number, number]): MercatorVector {
+    return new MercatorVector(x, -y, 0);
+}

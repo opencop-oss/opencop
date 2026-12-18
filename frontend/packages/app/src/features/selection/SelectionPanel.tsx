@@ -8,7 +8,7 @@ import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getElementKey, localEventSource, type Element } from "@opencop/elements";
-import { getErrorMessage, downloadExport, type MyLayerInfo } from "@opencop/api";
+import { getErrorMessage, downloadExport, type MyDataSource, type MyLayerInfo } from "@opencop/api";
 import {
     clearAreaSelection,
     useAreaSelectionStore,
@@ -23,11 +23,13 @@ import { EventsListLayout } from "~/features/events/EventsListLayout";
 import { focusElementFromList } from "~/features/events/events-navigation.store";
 import { formatTimestamp } from "~/features/events/helpers.util";
 import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
+import { usePanelExcludedIds } from "~/features/filters/use-panel-excluded-ids.hook";
+import { getPushTargetSources } from "~/features/data-sources/push-eligibility.util";
 import { selectionCheckboxControlProps } from "./selection-checkbox-control.const";
 import { TemporarySelectionPanelToolbar } from "./TemporarySelectionPanelToolbar";
 import { useBulkCopyToLayer } from "./use-bulk-copy-to-layer.hook";
 import { useBulkEventDelete } from "./use-bulk-event-delete.hook";
-import { ConfirmDialog, Tooltip, VirtualList } from "@opencop/ui";
+import { ConfirmDialog, OcTooltip, VirtualList } from "@opencop/ui";
 import { DELETE_DISABLED_REASON_KEYS } from "~/features/events/delete-disabled-reason.const";
 import { CopyToLayerDialog } from "./CopyToLayerDialog";
 import { ReadOnlyTabNotice } from "./ReadOnlyTabNotice";
@@ -37,10 +39,13 @@ import {
     type SelectionPermissionStatus,
 } from "./use-selection-editability.hook";
 import { getCopyTargetLayers } from "./copy-to-layer.util";
+import { countBySource } from "./send-to-source.util";
+import { SendToSourceDialog } from "./SendToSourceDialog";
+import { useBulkSendToSource } from "./use-bulk-send-to-source.hook";
 
-//~32px icon + 2x20px text lines + 16px vertical padding.
-const ROW_HEIGHT = 88;
-const ROW_GAP = 6;
+// One PanelCard line.
+const ROW_HEIGHT = 24;
+const ROW_GAP = 0;
 
 // Stable reference so `?? EMPTY_ELEMENTS` doesn't invalidate memoization every
 // render while there's no selection (a fresh `[]` literal would).
@@ -58,7 +63,7 @@ interface EventCardProps {
     element: Element;
     index: number;
     isChecked: boolean;
-    /** Layer or data source shown after the Copy ID button. */
+    /** Layer or data source named in the row's gray meta. */
     container?: EventListItemContainer;
     /** Set when the user can't delete this element: the i18n key explaining why. */
     readOnlyReasonKey?: ParseKeys;
@@ -86,7 +91,7 @@ function EventCard({
 
     const selectionCheckbox = (
         <Checkbox.Root
-            size="sm"
+            size="xs"
             checked={isChecked}
             aria-label={t("selectionPanel.selectItem", { name: element.getDisplayName() })}
             onCheckedChange={() => onToggleChecked(key)}
@@ -99,7 +104,7 @@ function EventCard({
     );
 
     const readOnlyBadge = readOnlyReasonKey && (
-        <Tooltip content={t(readOnlyReasonKey)} uppercase={false}>
+        <OcTooltip content={t(readOnlyReasonKey)} uppercase={false}>
             {/* The span is the focusable trigger, so Tab reaches it and the tooltip renders from
                 the keyboard. Its aria-label keeps the visible "Read-only" text (label-in-name)
                 and adds the reason, since Ark only sets aria-describedby once focused. */}
@@ -113,7 +118,7 @@ function EventCard({
                     {t("selectionPanel.readOnlyBadge")}
                 </Badge>
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 
     return (
@@ -187,6 +192,7 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
     const {
         editability,
         permissionStatus: accessStatus,
+        dataSourcesStatus,
         myLayers,
         myDataSources,
     } = useSelectionEditability(selectedElements);
@@ -240,6 +246,24 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
     const copyTargetLayers = useMemo(() => getCopyTargetLayers(myLayers), [myLayers]);
     const [copyDialogOpen, setCopyDialogOpen] = useState(false);
     const [copyDialogKey, setCopyDialogKey] = useState(0);
+    const {
+        blockedElements: sendBlockedElements,
+        isSending,
+        sendSelected,
+    } = useBulkSendToSource(checkedElements, { editability, permissionStatus: accessStatus });
+    const excludedIds = usePanelExcludedIds();
+    const sendTargetSources = useMemo(
+        () => getPushTargetSources(myDataSources, excludedIds),
+        [myDataSources, excludedIds],
+    );
+    const [sendDialogOpen, setSendDialogOpen] = useState(false);
+    const [sendDialogKey, setSendDialogKey] = useState(0);
+    // Counted when the dialog opens, since a send unticks what it sent and would shrink the counts
+    // mid-send.
+    const [sendCounts, setSendCounts] = useState<{
+        total: number;
+        bySource: Readonly<Record<string, number>>;
+    }>({ total: 0, bySource: {} });
     // Counted when the dialog opens, by calling the hook's count functions, so render doesn't read
     // the clock and the copy unticking what it copied doesn't shrink the count mid-copy.
     const [copyCounts, setCopyCounts] = useState<{
@@ -343,6 +367,26 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
               ? t("selectionPanel.copyAllStale", { count: checkedElements.length })
               : undefined);
 
+    // Gated on the data-source list's own status as well as `accessStatus`, which reports "ready"
+    // for an all-local selection before the data sources have loaded.
+    const sendTargetsReason =
+        hasChecked && dataSourcesStatus === "pending"
+            ? t("selectionPanel.checkingSendTargets")
+            : hasChecked && dataSourcesStatus === "error"
+              ? t("selectionPanel.sendTargetsUnavailable")
+              : undefined;
+    const sendDisabledReason =
+        getPermissionDisabledReason(hasChecked, accessStatus, {
+            checking: t("selectionPanel.checkingSendPermissions"),
+            unavailable: t("selectionPanel.sendPermissionsUnavailable"),
+            blocked: t("selectionPanel.sendBlocked", { count: sendBlockedElements.length }),
+            blockedCount: sendBlockedElements.length,
+        }) ??
+        sendTargetsReason ??
+        (hasChecked && sendTargetSources.length === 0
+            ? t("selectionPanel.sendNoTargets")
+            : undefined);
+
     const handleOpenCopyDialog = () => {
         setCopyCounts({
             total: checkedElements.length,
@@ -372,15 +416,45 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
         })();
     };
 
-    // Copying unchecks what it copied, so a copy that covered every checked item leaves Copy
-    // disabled; focus then goes to the selected tab rather than to a disabled button. Scoped to
-    // the visible tab: ticks on the other tab don't keep Copy enabled here.
-    const getCopyFinalFocusEl = (): HTMLElement | null => {
+    const handleOpenSendDialog = () => {
+        setSendCounts({
+            total: checkedElements.length,
+            bySource: countBySource(checkedElements),
+        });
+        // A new key remounts the dialog, so it opens with no destination chosen.
+        setSendDialogKey((key) => key + 1);
+        setSendDialogOpen(true);
+    };
+
+    const handleConfirmSend = (target: MyDataSource) => {
+        void (async () => {
+            const result = await sendSelected(target);
+            // Another send is already running and will close the dialog when it finishes.
+            if (result === "busy") return;
+            // Nothing was checked any more: say so rather than closing as if it had worked.
+            if (result === "skipped") {
+                showToast({
+                    type: "warning",
+                    title: t("selectionPanel.sendNothingTitle"),
+                    description: t("selectionPanel.sendNotRunDescription"),
+                });
+            }
+            setSendDialogOpen(false);
+        })();
+    };
+
+    const copyDisabled = checkedElements.length === 0 || copyDisabledReason !== undefined;
+    const sendDisabled = !hasChecked || sendDisabledReason !== undefined;
+
+    // A dialog's button is disabled once its action covered every checked item (the action unchecks
+    // what it handled) and when a reason appears while the dialog is open; focus can't return to a
+    // disabled button, so it goes to the selected tab instead. Scoped to the visible tab: ticks on
+    // the other tab don't keep the button enabled.
+    const getBulkActionFinalFocusEl = (actionDisabled: boolean) => (): HTMLElement | null => {
         const { checkedKeys: liveCheckedKeys } = useAreaSelectionStore.getState();
-        const copyStillAvailable = visibleElements.some((e) =>
-            liveCheckedKeys.has(getElementKey(e)),
-        );
-        return copyStillAvailable
+        const actionStillAvailable =
+            !actionDisabled && visibleElements.some((e) => liveCheckedKeys.has(getElementKey(e)));
+        return actionStillAvailable
             ? null
             : (rootRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
                   null);
@@ -441,9 +515,9 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
 
     const layout = (
         <EventsListLayout
-            controls={
+            subheader={
                 <>
-                    <Flex align="center" gap="2" color="fg.muted" fontSize="xs">
+                    <Flex align="center" gap="1.5" h="6" px="0.5" color="fg.muted" fontSize="xs">
                         <PiLasso aria-hidden />
                         <Text>{t("selectionPanel.lassoSelection")}</Text>
                     </Flex>
@@ -456,12 +530,14 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
                                 <Tabs.Trigger
                                     key={value}
                                     value={value}
-                                    gap="2"
+                                    gap="1.5"
+                                    h="6"
+                                    px="2"
                                     fontSize="xs"
-                                    px="3"
+                                    whiteSpace="nowrap"
                                 >
                                     {label}
-                                    <Badge size="xs" variant="subtle" fontFamily="mono">
+                                    <Badge size="xs" variant="subtle">
                                         {count}
                                     </Badge>
                                 </Tabs.Trigger>
@@ -478,11 +554,13 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
                         }
                         deleteDisabledReason={deleteDisabledReason}
                         isDeleting={isDeleting}
-                        copyDisabled={
-                            checkedElements.length === 0 || copyDisabledReason !== undefined
-                        }
+                        copyDisabled={copyDisabled}
                         copyDisabledReason={copyDisabledReason}
                         isCopying={isCopying}
+                        sendDisabled={sendDisabled}
+                        sendDisabledReason={sendDisabledReason}
+                        isSending={isSending}
+                        onSendSelected={handleOpenSendDialog}
                         onToggleSelectAll={handleToggleSelectAll}
                         onExport={() => exportCsv(buildElementExportRequest(checkedIds))}
                         onDeleteSelected={() => {
@@ -529,7 +607,20 @@ export function SelectionPanel({ onFocus, onClose, finalFocusEl }: SelectionPane
                 disabledReason={copyDisabledReason}
                 isCopying={isCopying}
                 onConfirm={handleConfirmCopy}
-                finalFocusEl={getCopyFinalFocusEl}
+                finalFocusEl={getBulkActionFinalFocusEl(copyDisabled)}
+            />
+
+            <SendToSourceDialog
+                key={sendDialogKey}
+                open={sendDialogOpen}
+                onClose={() => setSendDialogOpen(false)}
+                targetSources={sendTargetSources}
+                count={sendCounts.total}
+                countBySource={sendCounts.bySource}
+                disabledReason={sendDisabledReason}
+                isSending={isSending}
+                onConfirm={handleConfirmSend}
+                finalFocusEl={getBulkActionFinalFocusEl(sendDisabled)}
             />
 
             <ConfirmDialog

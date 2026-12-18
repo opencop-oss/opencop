@@ -2,21 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ReactNode } from "react";
-import { Center, Flex, Spinner, Text, VStack } from "@chakra-ui/react";
+import { Text, VStack } from "@chakra-ui/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { tileQueries, wmsCapabilitiesQueries } from "~/features/imagery/imagery.queries";
 import type { MapTile, WmsTileConfig, WmtsTileConfig } from "@opencop/api";
-import { SortableLayerList } from "@opencop/ui";
+import { NoResults, PanelLoading, SortableLayerList } from "@opencop/ui";
 import { isKvpWmtsUrl } from "@opencop/layers";
-import { arrayMove } from "@dnd-kit/sortable";
 import { isImageryOverlayCapable } from "./imagery.util";
 import { isWeatherTile } from "~/features/weather/weather.util";
 import { getTileKind } from "./tile-config.util";
 import type { ImageryOverlayEntry } from "./imagery-overlay.store";
 import { useImageryOverlayStore, useImageryOverlayActions } from "./imagery-overlay.store";
 import { SortableImageryEntry } from "./SortableImageryEntry";
+import { matchesSearch } from "@opencop/utils";
+import { compact, differenceBy, keyBy } from "lodash";
 
 function buildOverlayTooltip(
     tile: MapTile,
@@ -45,26 +46,18 @@ interface WmsAwareSortableEntryProps {
     overlay: ImageryOverlayEntry;
     tile: MapTile;
     kindLabel: string;
-    candidateIdx: number;
-    totalCandidates: number;
-    candidateIds: string[];
-    onReorderCandidates: (ids: string[]) => void;
     onOpacityChange: (v: number) => void;
     onVisibleChange: (v: boolean) => void;
-    initialOpen?: boolean;
+    suspended: boolean;
 }
 
 function WmsAwareSortableEntry({
     overlay,
     tile,
     kindLabel,
-    candidateIdx,
-    totalCandidates,
-    candidateIds,
-    onReorderCandidates,
     onOpacityChange,
     onVisibleChange,
-    initialOpen,
+    suspended,
 }: WmsAwareSortableEntryProps) {
     const { t } = useTranslation();
     const { setOverlayTime } = useImageryOverlayActions();
@@ -77,10 +70,7 @@ function WmsAwareSortableEntry({
     const wmsLayerName = isWms ? ((tile.config.tile as WmsTileConfig).layers[0] ?? "") : "";
     const kvpWmtsLayerName = isKvpWmts ? ((tile.config.tile as WmtsTileConfig).layer ?? "") : "";
 
-    const [detailsOpen, setDetailsOpen] = useState(initialOpen ?? false);
-    if (initialOpen && !detailsOpen) {
-        setDetailsOpen(true);
-    }
+    const [detailsOpen, setDetailsOpen] = useState(false);
 
     const { data: wmsCapabilities, isFetched: wmsFetched } = useQuery({
         ...wmsCapabilitiesQueries.timeDimension(tileUrl, wmsLayerName),
@@ -117,16 +107,7 @@ function WmsAwareSortableEntry({
             nameTooltip={nameTooltip}
             opacity={overlay.opacity}
             visible={overlay.visible}
-            canMoveUp={candidateIdx > 0}
-            canMoveDown={candidateIdx < totalCandidates - 1}
-            onMoveUp={() => {
-                if (candidateIdx > 0)
-                    onReorderCandidates(arrayMove(candidateIds, candidateIdx, candidateIdx - 1));
-            }}
-            onMoveDown={() => {
-                if (candidateIdx < totalCandidates - 1)
-                    onReorderCandidates(arrayMove(candidateIds, candidateIdx, candidateIdx + 1));
-            }}
+            suspended={suspended}
             onOpacityChange={onOpacityChange}
             onVisibleChange={onVisibleChange}
             hasTimeControls={hasTimeControls}
@@ -141,15 +122,21 @@ function WmsAwareSortableEntry({
     );
 }
 
-export function TileList() {
+interface TileListProps {
+    /** Filters the rows by name; reordering still acts on the full list. */
+    search?: string;
+    /** Locks the rows while terrain is drawn, since imagery can't drape on it. */
+    suspended?: boolean;
+}
+
+/** The imagery overlay rows of the Overlays tab: eye, drag handle, opacity and WMS time. */
+export function TileList({ search = "", suspended = false }: TileListProps) {
     const { t } = useTranslation();
     const { data: allTiles = [], isLoading } = useQuery(tileQueries.list());
 
     const overlays = useImageryOverlayStore((s) => s.overlays);
     const { toggleOverlay, setOverlayOpacity, setOverlayVisible, reorderOverlays } =
         useImageryOverlayActions();
-
-    const [justActivatedIds, setJustActivatedIds] = useState<Set<string>>(() => new Set());
 
     const overlayCandidates = useMemo(
         () =>
@@ -164,15 +151,13 @@ export function TileList() {
         [allTiles],
     );
 
-    // userOrder tracks the user's explicit drag-to-reorder sequence.
-    // candidateOrder merges it with the live candidate list: kept entries
-    // preserve their slot, new candidates are appended, stale ones are dropped.
-    const [userOrder, setUserOrder] = useState<string[]>([]);
-    const candidateOrder = useMemo(() => {
-        const currentIds = new Set(overlayCandidates.map((t) => t.id));
-        const kept = userOrder.filter((id) => currentIds.has(id));
-        const added = overlayCandidates.filter((t) => !userOrder.includes(t.id)).map((t) => t.id);
-        return [...kept, ...added];
+    // The store keeps the dragged order so it survives this list unmounting. Dragged tiles hold
+    // their slot; tiles the user never dragged follow in API order.
+    const userOrder = useImageryOverlayStore((s) => s.listOrder);
+    const orderedCandidates = useMemo(() => {
+        const byId = keyBy(overlayCandidates, "id");
+        const ordered = compact(userOrder.map((id) => byId[id]));
+        return [...ordered, ...differenceBy(overlayCandidates, ordered, "id")];
     }, [overlayCandidates, userOrder]);
 
     const overlayById = useMemo(
@@ -186,31 +171,13 @@ export function TileList() {
         [overlays, allTiles],
     );
 
-    const candidateById = useMemo(
-        () => new Map(overlayCandidates.map((t) => [t.id, t])),
-        [overlayCandidates],
-    );
-
-    // Ordered candidate list — falls back to API order before candidateOrder initialises.
-    const orderedCandidates = useMemo(() => {
-        if (candidateOrder.length === 0) return overlayCandidates;
-        return candidateOrder.flatMap((id) => {
-            const tile = candidateById.get(id);
-            return tile ? [tile] : [];
-        });
-    }, [candidateOrder, candidateById, overlayCandidates]);
-
     if (isLoading) {
-        return (
-            <Center h="200px" w="full">
-                <Spinner size="lg" color="active" />
-            </Center>
-        );
+        return <PanelLoading />;
     }
 
     if (overlayCandidates.length === 0) {
         return (
-            <VStack w="full" py={10} gap={2}>
+            <VStack w="full" py="4" gap="1">
                 <Text color="fg.muted" fontSize="sm">
                     {t("imagery.noTiles")}
                 </Text>
@@ -221,20 +188,15 @@ export function TileList() {
         );
     }
 
-    const totalCandidates = orderedCandidates.length;
     const candidateIds = orderedCandidates.map((t) => t.id);
+    const shownCandidates = orderedCandidates.filter((tile) => matchesSearch(tile.name, search));
 
     return (
-        <Flex direction="column" flex="1 1 0" minH="0px" w="full" userSelect="none" overflow="auto">
-            <SortableLayerList
-                ids={candidateIds}
-                onReorder={(newIds) => {
-                    setUserOrder(newIds);
-                    reorderOverlays(newIds);
-                }}
-            >
-                <VStack w="full" align="stretch" gap="0" divideY="1px">
-                    {orderedCandidates.map((tile, i) => {
+        <VStack w="full" align="stretch" gap="0" userSelect="none">
+            <NoResults show={shownCandidates.length === 0} />
+            <SortableLayerList ids={candidateIds} onReorder={reorderOverlays}>
+                <VStack w="full" align="stretch" gap="0">
+                    {shownCandidates.map((tile) => {
                         const kind = getTileKind(tile);
                         const kindLabel = t(`adminImagery.kinds.${kind.toLowerCase()}` as never);
                         const activeEntry = overlayById.get(tile.id);
@@ -251,13 +213,7 @@ export function TileList() {
                                 overlay={overlay}
                                 tile={tile}
                                 kindLabel={kindLabel}
-                                candidateIdx={i}
-                                totalCandidates={totalCandidates}
-                                candidateIds={candidateIds}
-                                onReorderCandidates={(newIds) => {
-                                    setUserOrder(newIds);
-                                    reorderOverlays(newIds);
-                                }}
+                                suspended={suspended}
                                 onOpacityChange={(v) => {
                                     if (activeEntry) setOverlayOpacity(tile.id, v);
                                 }}
@@ -265,16 +221,14 @@ export function TileList() {
                                     if (activeEntry) {
                                         setOverlayVisible(tile.id, v);
                                     } else if (v) {
-                                        setJustActivatedIds((prev) => new Set(prev).add(tile.id));
                                         toggleOverlay(tile.id);
                                     }
                                 }}
-                                initialOpen={justActivatedIds.has(tile.id)}
                             />
                         );
                     })}
                 </VStack>
             </SortableLayerList>
-        </Flex>
+        </VStack>
     );
 }

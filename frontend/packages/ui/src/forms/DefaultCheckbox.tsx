@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Checkbox, VisuallyHidden } from "@chakra-ui/react";
+import { Checkbox } from "@chakra-ui/react";
 import { TacticalText } from "../typography/TacticalText";
 
 export interface DefaultCheckboxProps {
@@ -41,8 +41,10 @@ export function DefaultCheckbox({
             >
                 <Checkbox.Indicator />
             </Checkbox.Control>
-            <Checkbox.Label>
-                {label ? (
+            {/* With no visible label the hidden input's aria-label names it; an empty label element
+                would still take a gap's width beside the box. */}
+            {label && (
+                <Checkbox.Label>
                     <TacticalText
                         fontSize="2xs"
                         textTransform="uppercase"
@@ -51,10 +53,8 @@ export function DefaultCheckbox({
                     >
                         {label}
                     </TacticalText>
-                ) : (
-                    <VisuallyHidden>{ariaLabel}</VisuallyHidden>
-                )}
-            </Checkbox.Label>
+                </Checkbox.Label>
+            )}
         </Checkbox.Root>
     );
 }

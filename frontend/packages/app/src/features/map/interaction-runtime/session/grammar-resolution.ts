@@ -22,6 +22,7 @@ import {
 } from "@opencop/tools";
 import { getHost } from "../host";
 import { genericDragModel } from "./edit-models/generic-drag.model";
+import type { RuntimeState } from "../state";
 
 /**
  * The descriptor for a session's `descriptorId` — undefined when idle,
@@ -29,8 +30,8 @@ import { genericDragModel } from "./edit-models/generic-drag.model";
  * anyway). Resolved through the attached host's environment: the runtime
  * never imports the registry.
  */
-export function descriptorOf(id: string | null): ToolDescriptor | undefined {
-    return id === null ? undefined : getHost()?.environment.tool(id);
+export function descriptorOf(rt: RuntimeState, id: string | null): ToolDescriptor | undefined {
+    return id === null ? undefined : getHost(rt)?.environment.tool(id);
 }
 
 /**
@@ -40,25 +41,55 @@ export function descriptorOf(id: string | null): ToolDescriptor | undefined {
  * the interaction layer draws them, so what is drawn is what can be grabbed.
  */
 export function editModelOf(descriptor: ToolDescriptor | undefined): EditModel {
-    return descriptor?.draw?.editModel ?? genericDragModel;
+    return descriptor?.draw.editModel ?? genericDragModel;
 }
 
 export type GrammarResolution =
-    /** The grammar resolved; `undefined` for a content-only tool. */
-    | { readonly kind: "tool"; readonly grammar: DrawGrammar | undefined }
+    /** The grammar resolved. */
+    | { readonly kind: "tool"; readonly grammar: DrawGrammar }
     /** The subject declined these params (`ToolError`) — expected, nothing reported. */
     | { readonly kind: "refused"; readonly message: string }
     /** The subject threw — reported and attributed to the tool. */
     | { readonly kind: "defect" };
 
-export function resolveGrammarContained(
+/**
+ * A descriptor's grammar for a session's params, resolved once and contained: a refusal or
+ * a defect is reported on the first resolution only.
+ */
+export function sessionGrammar(
+    rt: RuntimeState,
     descriptor: ToolDescriptor,
     params: ToolParams,
 ): GrammarResolution {
-    const environment = getHost()?.environment;
-    let grammar;
+    const held = rt.grammarResolutions.get(descriptor);
+    if (held && held.params === params) return held.resolution;
+    const resolution = resolveGrammarContained(rt, descriptor, params);
+    rt.grammarResolutions.set(descriptor, { params, resolution });
+    return resolution;
+}
+
+/** The grammar for the session's params, or `undefined` when there is none, or it refused or threw. */
+export function grammarOf(
+    rt: RuntimeState,
+    descriptor: ToolDescriptor | undefined,
+    params: ToolParams,
+): DrawGrammar | undefined {
+    if (!descriptor) return undefined;
+    const resolution = sessionGrammar(rt, descriptor, params);
+    return resolution.kind === "tool" ? resolution.grammar : undefined;
+}
+
+function resolveGrammarContained(
+    rt: RuntimeState,
+    descriptor: ToolDescriptor,
+    params: ToolParams,
+): GrammarResolution {
+    const environment = getHost(rt)?.environment;
+    let grammar: DrawGrammar;
     try {
         grammar = resolveGrammar(descriptor, params);
+        // An untrusted factory may return nothing; that is a defect like a throw.
+        if (!grammar) throw new Error(`"${descriptor.id}" draw.grammar resolved to nothing`);
         // Reopen the once-per-tool log latch on success, or a second, different
         // defect in the same tool is never reported.
         environment?.clearToolDefect(descriptor.id);

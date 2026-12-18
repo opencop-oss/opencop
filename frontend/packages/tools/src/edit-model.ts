@@ -29,6 +29,12 @@ export type ScreenProjector = (lngLat: [number, number]) => [number, number] | u
 export interface ControlPoint {
     readonly kind: string;
     readonly position: [number, number];
+    /**
+     * Pixels the handle is drawn away from `position`, laid on the map: x east, y north,
+     * turning with its bearing. A constant on-screen gap at any zoom, for a handle that
+     * floats off its geometry rather than sitting on it.
+     */
+    readonly pixelOffset?: readonly [x: number, y: number];
     readonly index?: number;
     readonly id?: string;
 }
@@ -42,6 +48,17 @@ export type EditIntent =
     | { kind: "boundary" }
     | { kind: "body" }
     | { kind: "none" };
+
+/**
+ * The host's hit tolerances, in screen pixels: policy of the running app (pointer type,
+ * display density), not of the geometry, so every `hitTest` is handed them.
+ */
+export interface HitTolerance {
+    /** How near a control point, a line or a boundary the pointer must be to take it. */
+    readonly grabPx: number;
+    /** How near a point geometry's position (an icon, with no area) counts as on its body. */
+    readonly pointBodyPx: number;
+}
 
 /**
  * Declarative control-point editing for one kind of product — any
@@ -72,20 +89,20 @@ export interface EditModel<D extends DraftObject = DraftObject> {
 
     /**
      * Resolve what the pointer is over. When omitted, the host's default
-     * applies: nearest control point within `tolerancePx`, else `none`. Models
-     * with non-vertex hit regions (a circle's boundary ring, a shape body that
-     * supports translate) implement this.
+     * applies: nearest control point within `tolerance.grabPx`, else `none`.
+     * Models with non-vertex hit regions (a circle's boundary ring, a shape body
+     * that supports translate) implement this.
      *
-     * `tolerancePx` is the host's grab tolerance in screen pixels — a policy of
-     * the running app (pointer type, display density), not of the geometry, so
-     * it is passed in rather than chosen by each model.
+     * `tolerance` is the host's, in screen pixels — a policy of the running app
+     * (pointer type, display density), not of the geometry, so it is passed in
+     * rather than chosen by each model.
      */
     hitTest?(
         draft: D,
         screen: [number, number],
         lngLat: [number, number],
         project: ScreenProjector,
-        tolerancePx: number,
+        tolerance: HitTolerance,
     ): EditIntent;
 
     /** Drag response for a `boundary` intent (e.g. circle radius). */

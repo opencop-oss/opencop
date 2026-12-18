@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-plugins
+plugin-artifacts
 /license-audit-artifacts/
 chakra-config.json
 *.local

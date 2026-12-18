@@ -41,28 +41,29 @@ public class CacheEvictionConsumer {
       topics = "${opencop.messaging-broker.listeners.persist.topic}.dlt",
       groupId = "opencop-persist-dlt-eviction",
       containerFactory = "kafkaListenerContainerFactory")
-  public void evictFromDlt(ConsumerRecord<String, byte[]> record) {
-    String stage = headerString(record, DeadLetterHeaders.STAGE);
+  public void evictFromDlt(ConsumerRecord<String, byte[]> consumerRecord) {
+    String stage = headerString(consumerRecord, DeadLetterHeaders.STAGE);
     if (!DeadLetterHeaders.Stage.PERSIST.name().equals(stage)) {
       return;
     }
-    String exceptionMessage = headerString(record, DLT_EXCEPTION_MESSAGE);
+    String exceptionMessage = headerString(consumerRecord, DLT_EXCEPTION_MESSAGE);
     if (exceptionMessage != null && exceptionMessage.contains(DUPLICATE_ERROR)) {
       log.debug(
           "Skipping true-duplicate DLT message: partition={}, offset={}",
-          record.partition(),
-          record.offset());
+          consumerRecord.partition(),
+          consumerRecord.offset());
       return;
     }
-    evictFromRecord(record);
+    evictFromRecord(consumerRecord);
   }
 
-  private void evictFromRecord(ConsumerRecord<String, byte[]> record) {
-    if (record.value() == null) {
+  private void evictFromRecord(ConsumerRecord<String, byte[]> consumerRecord) {
+    if (consumerRecord.value() == null) {
       return;
     }
     try {
-      GeoJsonObject geoJson = deserializer.deserialize(record.topic(), record.value());
+      GeoJsonObject geoJson =
+          deserializer.deserialize(consumerRecord.topic(), consumerRecord.value());
       if (!(geoJson instanceof Feature feature)) {
         return;
       }
@@ -73,8 +74,8 @@ public class CacheEvictionConsumer {
       if (props.getTimestampz() == null) {
         log.warn(
             "Skipping ghost eviction — event has no trustworthy timestamp: partition={}, offset={}",
-            record.partition(),
-            record.offset());
+            consumerRecord.partition(),
+            consumerRecord.offset());
         return;
       }
       cacheGateway.evictObject(
@@ -82,14 +83,14 @@ public class CacheEvictionConsumer {
     } catch (Exception e) {
       log.error(
           "Failed to evict ghost from Redis: partition={}, offset={}",
-          record.partition(),
-          record.offset(),
+          consumerRecord.partition(),
+          consumerRecord.offset(),
           e);
     }
   }
 
-  private static String headerString(ConsumerRecord<?, ?> record, String headerName) {
-    Header header = record.headers().lastHeader(headerName);
+  private static String headerString(ConsumerRecord<?, ?> consumerRecord, String headerName) {
+    Header header = consumerRecord.headers().lastHeader(headerName);
     return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
   }
 }

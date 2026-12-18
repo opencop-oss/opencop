@@ -4,7 +4,8 @@
 import { useHistoricalMode } from "~/features/historical/data-plane/historical.store";
 import { activate, exit } from "~/features/map/interaction-runtime/session/commands";
 import { canChangeTool } from "~/features/map/interaction-runtime/session/derive/tool-change";
-import { useInteraction } from "~/features/map/interaction-runtime/session/interaction.store";
+import { useInteraction } from "~/features/map/interaction-runtime/session/selectors";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 /**
  * The state every toolbar tool button shares, whichever cluster renders it:
@@ -26,6 +27,7 @@ export function useToolButtonState(): {
     isHistorical: boolean;
     handleToolClick: (id: string) => void;
 } {
+    const interaction = useInteractionRuntime();
     const session = useInteraction((s) => s.session);
     const isHistorical = useHistoricalMode() === "historical";
     const toolsDisabled = !canChangeTool(session, { isHistorical });
@@ -33,8 +35,8 @@ export function useToolButtonState(): {
 
     function handleToolClick(id: string) {
         if (toolsDisabled) return;
-        if (activeDrawId === id) exit();
-        else activate(id);
+        if (activeDrawId === id) exit(interaction);
+        else activate(interaction, id);
     }
 
     return { toolsDisabled, activeDrawId, isHistorical, handleToolClick };

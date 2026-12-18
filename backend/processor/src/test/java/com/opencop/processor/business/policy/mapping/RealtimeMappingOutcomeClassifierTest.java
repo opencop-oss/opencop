@@ -45,7 +45,7 @@ class RealtimeMappingOutcomeClassifierTest {
   @Test
   void classifiesAcceptedAndUnclassifiedJavaNoOutput() {
     assertDecision(
-        DecodedMappingResult.acceptedNoOutput(MAPPER_ID, 1, "FIXTURE"),
+        DecodedMappingResult.acceptedNoOutput(MAPPER_ID, 1, "COT"),
         RealtimeMappingOutcome.ACCEPTED_NO_OUTPUT,
         RealtimeMappingReason.EXPLICIT_DECODER_CONTRACT,
         MappingDecoderKind.JAVA,
@@ -64,7 +64,7 @@ class RealtimeMappingOutcomeClassifierTest {
         DecodedMappingResult.acceptedNoOutput(
             MAPPER_ID,
             1,
-            "FIXTURE",
+            "COT",
             List.of(
                 new MappingDiagnostic(
                     "UNSUPPORTED_TYPE",
@@ -86,10 +86,10 @@ class RealtimeMappingOutcomeClassifierTest {
         DecodedMappingResult.acceptedNoOutput(
             MAPPER_ID,
             1,
-            "FIXTURE",
+            "COT",
             List.of(
                 new MappingDiagnostic(
-                    "UNSUPPORTED_FIXTURE_TYPE",
+                    "UNSUPPORTED_COT_TYPE",
                     MappingDiagnosticSeverity.WARNING,
                     "Unsupported input type",
                     java.util.Map.of("type", "unbounded-input"))));
@@ -129,9 +129,9 @@ class RealtimeMappingOutcomeClassifierTest {
         DecodedMappingResult.invalidMapping(
             MAPPER_ID,
             1,
-            "FIXTURE",
+            "COT",
             new MappingDiagnostic(
-                "INVALID_FIXTURE_MAPPING",
+                "INVALID_COT_MAPPING",
                 MappingDiagnosticSeverity.ERROR,
                 "Invalid mapping",
                 java.util.Map.of("field", "point")));

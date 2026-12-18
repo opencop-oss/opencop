@@ -7,6 +7,14 @@ import { getInteractionState } from "~/features/map/interaction-runtime/session/
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import type { MapManager } from "./MapManager";
 import { attachHistoricalModePolicy } from "./historical-mode.policy";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 /**
  * The live ↔ historical flip drops the map's interaction state and ends the
@@ -19,7 +27,7 @@ let detach: () => void;
 beforeEach(() => {
     useHistoricalStore.getState().actions.exitHistorical();
     mapManager = { resetInteractionState: vi.fn() };
-    detach = attachHistoricalModePolicy(mapManager as unknown as MapManager);
+    detach = attachHistoricalModePolicy(rt, mapManager as unknown as MapManager);
 });
 
 afterEach(() => {
@@ -47,7 +55,7 @@ describe("attachHistoricalModePolicy", () => {
         useHistoricalStore.getState().actions.enterHistorical();
 
         expect(mapManager.resetInteractionState).toHaveBeenCalledTimes(1);
-        expect(getInteractionState().session.kind).toBe("idle");
+        expect(getInteractionState(rt).session.kind).toBe("idle");
     });
 
     it("returning to live resets again; an unrelated store change does not", () => {

@@ -12,7 +12,7 @@ import {
     Text,
 } from "@chakra-ui/react";
 import { type MappingRule, type OnMissing, type TransformOperation } from "@opencop/api";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import scrollIntoView from "scroll-into-view-if-needed";
 import { useTranslation } from "react-i18next";
@@ -234,7 +234,7 @@ export function RuleCard({
                     </Text>
                 </Flex>
                 <Flex gap="0.5">
-                    <Tooltip
+                    <OcTooltip
                         content={t(
                             rule.enabled ? "mapperBuilder.disableRule" : "mapperBuilder.enableRule",
                         )}
@@ -253,10 +253,10 @@ export function RuleCard({
                         >
                             {rule.enabled ? <LuToggleRight /> : <LuToggleLeft />}
                         </IconButton>
-                    </Tooltip>
-                    <Tooltip content={t("common.delete")}>
+                    </OcTooltip>
+                    <OcTooltip content={t("common:delete")}>
                         <IconButton
-                            aria-label={t("common.delete")}
+                            aria-label={t("common:delete")}
                             size="2xs"
                             variant="ghost"
                             color="fg.subtle"
@@ -265,7 +265,7 @@ export function RuleCard({
                         >
                             <LuTrash2 />
                         </IconButton>
-                    </Tooltip>
+                    </OcTooltip>
                 </Flex>
             </Flex>
 

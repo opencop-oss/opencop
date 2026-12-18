@@ -3,9 +3,13 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.api.connect.business.connector.ConnectorListener;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
@@ -58,8 +62,19 @@ class ConnectionBehaviorReceiveIdleTest {
     var raw = new RecordingRawSocketConnector(SOURCE_ID);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      new ConnectionBehaviorRuntime(scheduler, executor, clock)
-          .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE)
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              clock)
+          .openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE)
           .start();
 
       clock.set(Instant.parse("2026-08-25T12:00:06Z"));
@@ -106,10 +121,17 @@ class ConnectionBehaviorReceiveIdleTest {
     var raw = new RecordingRawSocketConnector(SOURCE_ID);
 
     try (var behaviorExecutor = Executors.newVirtualThreadPerTaskExecutor()) {
-      new ConnectionBehaviorRuntime(scheduler, behaviorExecutor, clock)
-          .decorate(
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              behaviorExecutor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              clock)
+          .openSession(
               raw,
-              SOURCE_ID,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
               idlePlan(schema, messages, Duration.ofSeconds(10), null),
               NoConnectionSettings.INSTANCE)
           .start();
@@ -159,10 +181,21 @@ class ConnectionBehaviorReceiveIdleTest {
     var rawStateAtRestart = new AtomicReference<ConnectorState>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onStateChange(UUID sourceId, ConnectorState state) {
@@ -193,7 +226,7 @@ class ConnectionBehaviorReceiveIdleTest {
               restartRequested.countDown();
             }
           });
-      decorated.start();
+      session.start();
 
       clock.set(Instant.parse("2026-08-25T12:00:10Z"));
       scheduler.runNext(Duration.ofSeconds(10));
@@ -232,7 +265,7 @@ class ConnectionBehaviorReceiveIdleTest {
       assertThat(rawStateAtDisconnected).hasValue(ConnectorState.STOPPED);
       assertThat(rawStateAtRestart).hasValue(ConnectorState.STOPPED);
       assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.DISCONNECTED);
+      assertThat(session.state()).isEqualTo(ConnectorState.DISCONNECTED);
     } finally {
       releaseReconnectCallback.countDown();
       scheduler.shutdownNow();
@@ -269,10 +302,21 @@ class ConnectionBehaviorReceiveIdleTest {
                       failureEscaped.countDown();
                     })
                 .factory())) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onStateChange(UUID sourceId, ConnectorState state) {
@@ -293,7 +337,7 @@ class ConnectionBehaviorReceiveIdleTest {
               restartRequested.countDown();
             }
           });
-      decorated.start();
+      session.start();
 
       clock.set(Instant.parse("2026-08-25T12:00:10Z"));
       scheduler.runNext(Duration.ofSeconds(10));
@@ -309,7 +353,7 @@ class ConnectionBehaviorReceiveIdleTest {
       assertThat(reportedFailure).hasValue(closeFailure);
       assertThat(uncaughtFailure).hasValue(closeFailure);
       assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.DISCONNECTED);
+      assertThat(session.state()).isEqualTo(ConnectorState.DISCONNECTED);
     } finally {
       scheduler.shutdownNow();
     }
@@ -327,10 +371,21 @@ class ConnectionBehaviorReceiveIdleTest {
     var raw = new RecordingRawSocketConnector(SOURCE_ID);
 
     try (var executor = Executors.newSingleThreadExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.start();
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.start();
 
       clock.set(Instant.parse("2026-08-25T12:00:10Z"));
       scheduler.runNext(Duration.ofSeconds(10));
@@ -343,7 +398,7 @@ class ConnectionBehaviorReceiveIdleTest {
       executor.submit(() -> {}).get(1, TimeUnit.SECONDS);
 
       assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.DISCONNECTED);
+      assertThat(session.state()).isEqualTo(ConnectorState.DISCONNECTED);
     } finally {
       scheduler.shutdownNow();
     }
@@ -363,17 +418,28 @@ class ConnectionBehaviorReceiveIdleTest {
       var restartRequested = new CountDownLatch(1);
 
       try (var executor = new CoordinatedExecutor()) {
-        var decorated =
-            new ConnectionBehaviorRuntime(scheduler, executor, clock)
-                .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-        decorated.addListener(
+        var session =
+            new ConnectionBehaviorRuntime(
+                    scheduler,
+                    executor,
+                    noActionSupport(),
+                    noResources(),
+                    ConnectionTaskTestSupport.noTasks(),
+                    clock)
+                .openSession(
+                    raw,
+                    context(SOURCE_ID),
+                    OnConnectActionTestSupport.keptPlan(),
+                    plan,
+                    NoConnectionSettings.INSTANCE);
+        session.addListener(
             new ConnectorListener() {
               @Override
               public void onRestartRequested(UUID sourceId, Throwable reason) {
                 restartRequested.countDown();
               }
             });
-        decorated.start();
+        session.start();
         executor.coordinateNext(2);
 
         clock.set(Instant.parse("2026-08-25T12:00:10Z"));
@@ -410,17 +476,28 @@ class ConnectionBehaviorReceiveIdleTest {
     raw.blockSends(sendEntered, sendInterrupted, releaseSend);
 
     try {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onRestartRequested(UUID sourceId, Throwable reason) {
               restartRequested.countDown();
             }
           });
-      decorated.start();
+      session.start();
 
       executor.observeNextCompletion(pingCompleted);
       clock.set(Instant.parse("2026-08-25T12:00:05Z"));
@@ -437,7 +514,7 @@ class ConnectionBehaviorReceiveIdleTest {
       assertThat(pingCompleted.await(1, TimeUnit.SECONDS)).isTrue();
       assertThat(executor.observedCompletionWasInterrupted()).isTrue();
       assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.DISCONNECTED);
+      assertThat(session.state()).isEqualTo(ConnectorState.DISCONNECTED);
       assertThat(scheduler.pendingDelays()).isEmpty();
     } finally {
       releaseSend.countDown();
@@ -461,8 +538,19 @@ class ConnectionBehaviorReceiveIdleTest {
     raw.blockSends(sendEntered, new CountDownLatch(1), releaseSend);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      new ConnectionBehaviorRuntime(scheduler, executor, clock)
-          .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE)
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              clock)
+          .openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE)
           .start();
 
       clock.set(Instant.parse("2026-08-25T12:00:05Z"));
@@ -497,8 +585,19 @@ class ConnectionBehaviorReceiveIdleTest {
     raw.failSendsWith(new IOException("planned idle failure"));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      new ConnectionBehaviorRuntime(scheduler, executor, clock)
-          .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE)
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              clock)
+          .openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE)
           .start();
 
       clock.set(Instant.parse("2026-08-25T12:00:05Z"));
@@ -541,14 +640,21 @@ class ConnectionBehaviorReceiveIdleTest {
     raw.blockSends(sendEntered, sendInterrupted, releaseSend);
 
     try {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
                   raw,
-                  SOURCE_ID,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
                   idlePlan(schema, messages, Duration.ofSeconds(5), Duration.ofSeconds(20)),
                   NoConnectionSettings.INSTANCE);
-      decorated.start();
+      session.start();
 
       clock.set(Instant.parse("2026-08-25T12:00:01Z"));
       raw.emitState(ConnectorState.CONNECTED);
@@ -560,8 +666,8 @@ class ConnectionBehaviorReceiveIdleTest {
       scheduler.runNext(Duration.ofSeconds(5));
       assertThat(sendEntered.await(1, TimeUnit.SECONDS)).isTrue();
 
-      decorated.stop();
-      decorated.stop();
+      session.stop();
+      session.stop();
 
       assertThat(sendInterrupted.await(1, TimeUnit.SECONDS)).isTrue();
       releaseSend.countDown();

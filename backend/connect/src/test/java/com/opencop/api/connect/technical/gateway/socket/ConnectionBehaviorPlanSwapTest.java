@@ -3,9 +3,13 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.api.connect.business.connector.ConnectorListener;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
@@ -16,6 +20,7 @@ import com.opencop.core.sdk.testing.integration.connection.behavior.capability.S
 import com.opencop.core.sdk.testing.integration.connection.behavior.capability.StubRecurringBehavior;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -52,11 +57,11 @@ class ConnectionBehaviorPlanSwapTest {
 
   @Test
   void swapsTheRunningPlanAndAnnouncesItWithoutTouchingTheSocket() throws Exception {
-    var connector = decorate(plan(1, OLD_DELAY));
+    var connector = openSession(plan(1, OLD_DELAY));
     connector.start();
     raw.awaitSentCount(1, Duration.ofSeconds(1));
 
-    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(swapped).isTrue();
     assertThat(raw.awaitSentCount(2, AWAIT)).isTrue();
@@ -70,10 +75,10 @@ class ConnectionBehaviorPlanSwapTest {
 
   @Test
   void anEmptyPlanCanGainBehaviorsBySwapping() throws Exception {
-    var connector = decorate(ConnectionBehaviorPlan.empty());
+    var connector = openSession(ConnectionBehaviorPlan.empty());
     connector.start();
 
-    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(raw.awaitSentCount(1, AWAIT)).isTrue();
     assertThat(raw.sentPayloads()).extracting(payload -> payload[0]).containsExactly((byte) 2);
@@ -83,12 +88,12 @@ class ConnectionBehaviorPlanSwapTest {
   @Test
   @Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
   void aSwapReturnsWithoutWaitingForItsAnnouncementToBeSent() throws Exception {
-    var connector = decorate(ConnectionBehaviorPlan.empty());
+    var connector = openSession(ConnectionBehaviorPlan.empty());
     connector.start();
     var entered = new CountDownLatch(1);
     raw.blockSends(entered, new CountDownLatch(1), releaseSends);
 
-    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(swapped).isTrue();
     assertThat(entered.await(AWAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
@@ -99,7 +104,7 @@ class ConnectionBehaviorPlanSwapTest {
   @Test
   @Timeout(10)
   void aFatalAnnouncementFailsTheConnectorWithoutReachingTheSwapCaller() throws Exception {
-    var connector = decorate(ConnectionBehaviorPlan.empty());
+    var connector = openSession(ConnectionBehaviorPlan.empty());
     var failed = new CountDownLatch(1);
     connector.addListener(
         new ConnectorListener() {
@@ -118,7 +123,8 @@ class ConnectionBehaviorPlanSwapTest {
                 (_, _) -> {
                   throw new AssertionError("broken integration");
                 }),
-            NEW_SETTINGS);
+            NEW_SETTINGS,
+            List.of());
 
     assertThat(swapped).isTrue();
     assertThat(failed.await(AWAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
@@ -128,7 +134,7 @@ class ConnectionBehaviorPlanSwapTest {
   @Test
   @Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
   void aSwapLetsTheOldPlansInFlightSendFinishInsteadOfInterruptingIt() throws Exception {
-    var connector = decorate(plan(1, OLD_DELAY));
+    var connector = openSession(plan(1, OLD_DELAY));
     connector.start();
     assertThat(raw.awaitSentCount(1, AWAIT)).isTrue();
     var entered = new CountDownLatch(1);
@@ -137,7 +143,7 @@ class ConnectionBehaviorPlanSwapTest {
     scheduler.runNext(OLD_DELAY);
     assertThat(entered.await(AWAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
-    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(interrupted.await(200, TimeUnit.MILLISECONDS)).isFalse();
     releaseSends.countDown();
@@ -150,9 +156,9 @@ class ConnectionBehaviorPlanSwapTest {
 
   @Test
   void aPlanSwappedBeforeConnectingRunsOnceConnected() throws Exception {
-    var connector = decorate(plan(1, OLD_DELAY));
+    var connector = openSession(plan(1, OLD_DELAY));
 
-    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(raw.sentPayloads()).isEmpty();
     assertThat(scheduler.pendingDelays()).isEmpty();
@@ -165,11 +171,11 @@ class ConnectionBehaviorPlanSwapTest {
 
   @Test
   void aSwapAfterTheConnectorClosedChangesNothing() {
-    var connector = decorate(plan(1, OLD_DELAY));
+    var connector = openSession(plan(1, OLD_DELAY));
     connector.start();
     connector.stop();
 
-    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    var swapped = connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     assertThat(swapped).isFalse();
     assertThat(raw.sentPayloads()).extracting(payload -> payload[0]).containsExactly((byte) 1);
@@ -179,19 +185,29 @@ class ConnectionBehaviorPlanSwapTest {
 
   @Test
   void aTerminalStateAfterASwapCancelsTheSwappedPlan() {
-    var connector = decorate(plan(1, OLD_DELAY));
+    var connector = openSession(plan(1, OLD_DELAY));
     connector.start();
-    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS);
+    connector.applyPlan(plan(2, NEW_DELAY), NEW_SETTINGS, List.of());
 
     raw.emitState(ConnectorState.DISCONNECTED);
 
     assertThat(scheduler.pendingDelays()).isEmpty();
   }
 
-  private ConnectionBehaviorSocketConnector decorate(ConnectionBehaviorPlan plan) {
-    return (ConnectionBehaviorSocketConnector)
-        new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-            .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
+  private ConnectionSession openSession(ConnectionBehaviorPlan plan) {
+    return new ConnectionBehaviorRuntime(
+            scheduler,
+            executor,
+            noActionSupport(),
+            noResources(),
+            ConnectionTaskTestSupport.noTasks(),
+            Clock.systemUTC())
+        .openSession(
+            raw,
+            context(SOURCE_ID),
+            OnConnectActionTestSupport.keptPlan(),
+            plan,
+            NoConnectionSettings.INSTANCE);
   }
 
   /** A plan whose only behavior builds its on-connect message with {@code factory}. */

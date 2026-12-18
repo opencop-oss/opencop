@@ -71,6 +71,7 @@ class AppMetadataEndpointTest {
         .andExpect(jsonPath("$.features[0].enabled").value(true))
         .andExpect(jsonPath("$.features[1].name").value("watchbox"))
         .andExpect(jsonPath("$.features[1].enabled").value(false))
+        .andExpect(jsonPath("$.systemLicense").doesNotExist())
         .andExpect(jsonPath("$.admin").doesNotExist());
   }
 
@@ -108,6 +109,7 @@ class AppMetadataEndpointTest {
         .andExpect(jsonPath("$.features.length()").value(2))
         .andExpect(jsonPath("$.features[1].name").value("watchbox"))
         .andExpect(jsonPath("$.features[1].enabled").value(false))
+        .andExpect(jsonPath("$.systemLicense").doesNotExist())
         .andExpect(jsonPath("$.admin.bff.revision").value("abc123def456"))
         .andExpect(jsonPath("$.admin.bff.branch").value("release/0.3.0-2026-07-02"))
         .andExpect(jsonPath("$.admin.bff.buildDate").value("2026-07-03T12:00:00Z"))
@@ -229,7 +231,8 @@ class AppMetadataEndpointTest {
                   new RuntimeFeatureAvailability("watchbox", watchboxEnabled)),
               includeAdminState ? Optional.of(states) : Optional.empty());
         };
-    return MockMvcBuilders.standaloneSetup(new AppMetadataEndpoint(buildMetadata, metadataUsecase))
+    return MockMvcBuilders.standaloneSetup(
+            new AppMetadataEndpoint(buildMetadata, metadataUsecase, null))
         .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
         .setControllerAdvice(new GlobalExceptionManager())
         .build();

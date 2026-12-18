@@ -28,6 +28,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *       interval: 1h
  *       initial-delay: 5m
  *       retention: 30d
+ *     abandoned-upload-cleanup:
+ *       enabled: true
+ *       interval: 1h
+ *       initial-delay: 10m
+ *       retention: 24h
  * </pre>
  */
 @ConfigurationProperties(prefix = "opencop.core")
@@ -38,6 +43,7 @@ public class CoreProperties {
   private RuntimeObservationCleanup runtimeObservationCleanup = new RuntimeObservationCleanup();
   private ResourceActivityCleanup resourceActivityCleanup = new ResourceActivityCleanup();
   private ConnectWorkerRunCleanup connectWorkerRunCleanup = new ConnectWorkerRunCleanup();
+  private AbandonedUploadCleanup abandonedUploadCleanup = new AbandonedUploadCleanup();
 
   public AutoStart getAutoStartEnabledDataSourcesOnStartup() {
     return autoStartEnabledDataSourcesOnStartup;
@@ -80,22 +86,32 @@ public class CoreProperties {
     this.connectWorkerRunCleanup = connectWorkerRunCleanup;
   }
 
+  public AbandonedUploadCleanup getAbandonedUploadCleanup() {
+    return abandonedUploadCleanup;
+  }
+
+  public void setAbandonedUploadCleanup(AbandonedUploadCleanup abandonedUploadCleanup) {
+    this.abandonedUploadCleanup = abandonedUploadCleanup;
+  }
+
   /**
-   * Configuration for auto-starting enabled data sources on Core startup.
+   * Configuration for assigning enabled socket data sources during leader startup work.
    *
-   * <p>When enabled (default), Core reads all enabled data sources from the DB on startup and tells
-   * each assigned Connect instance to start them.
-   *
-   * <p>Set enabled to false when running multiple Core instances to avoid duplicate startup
-   * attempts. In a multi-Core deployment, only one instance should have this enabled, OR use an
-   * external orchestrator to trigger the process via the admin API.
+   * <p>When enabled (default), this runs on the Core process's first leadership grant. Ordinary
+   * follower startup does not run it. Static leadership preserves the single-Core Compose path.
    */
   public static class AutoStart {
 
     /** Whether to auto-start enabled data sources on Core startup. */
     private boolean enabled = true;
 
-    /** Expected number of Connect instances that should be registered before auto-start runs. */
+    /**
+     * Minimum number of route-fresh Connect workers to wait for, until the readiness timeout.
+     *
+     * <p>Deployment configuration should set this alongside the Connect replica count. A future
+     * Kubernetes option is reading Connect's Deployment/scale desired replicas through the API; the
+     * Downward API does not expose another workload's replica count.
+     */
     private int expectedConnectInstances = 1;
 
     /** Max seconds to wait for Connect instances to register before proceeding anyway. */
@@ -268,6 +284,47 @@ public class CoreProperties {
     private Duration interval = Duration.ofHours(1);
     private Duration initialDelay = Duration.ofMinutes(5);
     private Duration retention = Duration.ofDays(30);
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public Duration getInterval() {
+      return interval;
+    }
+
+    public void setInterval(Duration interval) {
+      this.interval = interval;
+    }
+
+    public Duration getInitialDelay() {
+      return initialDelay;
+    }
+
+    public void setInitialDelay(Duration initialDelay) {
+      this.initialDelay = initialDelay;
+    }
+
+    public Duration getRetention() {
+      return retention;
+    }
+
+    public void setRetention(Duration retention) {
+      this.retention = retention;
+    }
+  }
+
+  /** Configuration for deleting attachment uploads that were started but never completed. */
+  public static class AbandonedUploadCleanup {
+
+    private boolean enabled = true;
+    private Duration interval = Duration.ofHours(1);
+    private Duration initialDelay = Duration.ofMinutes(10);
+    private Duration retention = Duration.ofHours(24);
 
     public boolean isEnabled() {
       return enabled;

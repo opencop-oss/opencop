@@ -3,6 +3,7 @@
 
 package com.opencop.core.sdk.technical.gateway.broker.kafka;
 
+import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -35,6 +36,8 @@ class KafkaProducerTest {
     assertThat(sentRecord.key()).isEqualTo("source-key");
     assertThat(sentRecord.value()).isEqualTo("payload");
     assertThat(header(sentRecord, "trace-id")).isEqualTo("abc");
+    // A record's value type is its topic's: no producer names it on the record.
+    assertThat(sentRecord.headers().lastHeader(OPENCOP_TYPE.getName())).isNull();
   }
 
   @SuppressWarnings("unchecked")
@@ -47,7 +50,8 @@ class KafkaProducerTest {
     return ArgumentCaptor.forClass(ProducerRecord.class);
   }
 
-  private static String header(ProducerRecord<String, String> record, String headerName) {
-    return new String(record.headers().lastHeader(headerName).value(), StandardCharsets.UTF_8);
+  private static String header(ProducerRecord<String, String> producerRecord, String headerName) {
+    return new String(
+        producerRecord.headers().lastHeader(headerName).value(), StandardCharsets.UTF_8);
   }
 }

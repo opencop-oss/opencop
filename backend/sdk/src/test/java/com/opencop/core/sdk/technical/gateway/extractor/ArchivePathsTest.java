@@ -5,6 +5,7 @@ package com.opencop.core.sdk.technical.gateway.extractor;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -83,5 +84,46 @@ class ArchivePathsTest {
   @Test
   void resolve_returns_null_for_root_escape() {
     assertNull(ArchivePaths.resolve("doc.kml", "../../etc/passwd"));
+  }
+
+  /** Relative to each document first, as a KML names its images, then from the archive's root. */
+  @Test
+  void candidates_try_each_document_then_the_root() {
+    assertEquals(
+        List.of("sub/a.png", "other/a.png", "a.png"),
+        ArchivePaths.candidates(List.of("sub/doc.kml", "other/readme.txt"), "a.png"));
+  }
+
+  @Test
+  void candidates_from_a_root_document_name_one_path() {
+    assertEquals(
+        List.of("icons/a.png"), ArchivePaths.candidates(List.of("doc.kml"), "./icons//a.png"));
+  }
+
+  @Test
+  void candidates_leave_out_what_escapes_the_archive_or_cannot_be_a_path() {
+    assertEquals(List.of("a.png"), ArchivePaths.candidates(List.of("sub/doc.kml"), "../a.png"));
+    assertEquals(List.of(), ArchivePaths.candidates(List.of("doc.kml"), "../../a.png"));
+    assertEquals(List.of(), ArchivePaths.candidates(List.of("doc.kml"), "a\u0000.png"));
+    assertEquals(List.of(), ArchivePaths.candidates(List.of(), "https://example.com/a.png"));
+  }
+
+  /** A KML's href is a URL: a path naming a space names it {@code %20}, tried after as written. */
+  @Test
+  void candidates_then_try_the_href_percent_decoded() {
+    assertEquals(
+        List.of("sub/my%20icon.png", "my%20icon.png", "sub/my icon.png", "my icon.png"),
+        ArchivePaths.candidates(List.of("sub/doc.kml"), "my%20icon.png"));
+    assertEquals(
+        List.of("a+b%20c.png", "a+b c.png"), ArchivePaths.candidates(List.of(), "a+b%20c.png"));
+    assertEquals(List.of("a%zz.png"), ArchivePaths.candidates(List.of(), "a%zz.png"));
+  }
+
+  /** Decoded, an href is resolved as any is: it cannot climb out of the archive. */
+  @Test
+  void candidates_decoded_never_escape_the_archive() {
+    assertEquals(
+        List.of("%2e%2e/a.png"), ArchivePaths.candidates(List.of("doc.kml"), "%2e%2e/a.png"));
+    assertEquals(List.of("a%00.png"), ArchivePaths.candidates(List.of(), "a%00.png"));
   }
 }

@@ -17,6 +17,7 @@ import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +63,13 @@ class JpaActiveFeatureExportGatewayTest extends AbstractDatabaseIT {
 
   @BeforeEach
   void setUp() {
+    deleteRows();
+    insertMapper();
+  }
+
+  @AfterEach
+  void deleteRows() {
+    // Other classes in this test JVM share this database without resetting connection fixtures.
     jdbc.execute(DELETE_HELPER);
     jdbc.execute(DELETE_FEATURES);
     jdbc.execute(DELETE_SERVER_LAYER_ACCESS);
@@ -69,7 +77,6 @@ class JpaActiveFeatureExportGatewayTest extends AbstractDatabaseIT {
     jdbc.execute(DELETE_DATA_SOURCE);
     jdbc.execute(DELETE_DATA_MAPPER);
     jdbc.execute(DELETE_MAPPER);
-    insertMapper();
   }
 
   @Test

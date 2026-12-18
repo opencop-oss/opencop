@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { MessageProcessor } from "../MessageProcessor";
 import { useShallow } from "zustand/react/shallow";
 import { type SourceControllerStore, type SourceInfo } from "../source-controller.store";
 import type { Source, SourceState } from "../sources/Source";
@@ -34,6 +35,14 @@ export function useSourcesWithState(state: SourceState): string[] {
  */
 export function useLocalSource(): LocalSource {
     return useIngestContext().localSource;
+}
+
+/**
+ * The decoder a source's wire messages go through: each element type's decoders, as their
+ * owners registered them. Stable for the provider's lifetime.
+ */
+export function useMessageProcessor(): MessageProcessor {
+    return useIngestContext().processor;
 }
 
 /**

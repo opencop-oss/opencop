@@ -1,0 +1,26 @@
+{
+    "browser": {
+        "matchDirectories": "Match directories",
+        "matchLeaves": "Match leaves"
+    },
+    "editorPanel": {
+        "collapse": "Collapse panel",
+        "expand": "Expand panel",
+        "pin": "Pin panel",
+        "unpin": "Unpin panel"
+    },
+    "history": {
+        "addToFavorites": "Add to favorites",
+        "favorites": "Favorites",
+        "labelOptional": "Label (optional)",
+        "recent": "Recent",
+        "removeFavorite": "Remove from favorites",
+        "saveFavorite": "Save to favorites",
+        "searchFavorites": "Search favorites",
+        "searchRecents": "Search recents"
+    },
+    "preview": {
+        "enlarge": "Show a larger preview",
+        "title": "Preview"
+    }
+}

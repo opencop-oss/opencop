@@ -80,7 +80,7 @@ class WatchboxInfraRetryComponentIT {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(90);
 
-  @Autowired private KafkaTemplate<String, Feature> featureKafkaTemplate;
+  @Autowired private KafkaTemplate<String, Object> featureKafkaTemplate;
   @Autowired private KafkaListenerEndpointRegistry registry;
   @Autowired private EmbeddedKafkaBroker broker;
   @Autowired private RetryAttempts retryAttempts;

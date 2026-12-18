@@ -9,6 +9,7 @@ import com.opencop.core.api.general.business.model.profile.PluginMapperCatalogRe
 import com.opencop.core.api.general.business.model.profile.PluginMapperCatalogReconciliationPlan.Rejection;
 import com.opencop.core.api.general.business.model.profile.PluginMapperContribution;
 import com.opencop.core.api.general.ports.gateway.profile.MapperCatalogGateway;
+import com.opencop.core.api.general.ports.usecase.profile.mapping.PluginMapperCatalogReconciliation;
 import com.opencop.core.sdk.business.model.integration.mapping.egress.EgressMapperContributions;
 import com.opencop.core.sdk.business.model.integration.mapping.ingress.IngressMapperContributions;
 import com.opencop.core.sdk.business.model.profile.MapperQualifier;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Brings the mapper catalog in line with the mappers integrations contribute from code: ingress
  * mappers first, then egress mappers, each against the catalog as the previous step left it.
  */
-public class PluginMapperCatalogReconciliationUsecase {
+public class PluginMapperCatalogReconciliationUsecase implements PluginMapperCatalogReconciliation {
 
   private static final Logger log =
       LoggerFactory.getLogger(PluginMapperCatalogReconciliationUsecase.class);
@@ -43,8 +44,10 @@ public class PluginMapperCatalogReconciliationUsecase {
     this.catalog = catalog;
   }
 
+  @Override
   @Transactional
   public void reconcile() {
+    catalog.lockForReconciliation();
     reconcile(
         MapperQualifier.INGRESS, PluginMapperContributionFactory.ingress(ingressContributions));
     reconcile(MapperQualifier.EGRESS, PluginMapperContributionFactory.egress(egressContributions));

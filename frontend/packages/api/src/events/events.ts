@@ -165,12 +165,22 @@ export async function deleteSourceBroadcastEvent({
     });
 }
 
-export async function pushEvent(sourceId: string, feature: PartialOCFeature): Promise<unknown> {
+/**
+ * Pushes `features` to a data source in one request. The backend encodes the whole batch with the
+ * source's egress mapper before sending anything, so a feature the mapper declines fails the
+ * request with 400 (`INVALID_OUTBOUND_MAPPING` or `UNSUPPORTED_OUTBOUND_MAPPING`) and nothing is
+ * sent. A successful push is accepted (202) once the payloads are published to the source's
+ * Connect instance, with no per-feature result.
+ */
+export async function pushEvents(
+    sourceId: string,
+    features: readonly PartialOCFeature[],
+): Promise<unknown> {
     return apiFetch<unknown>(`/connections/${sourceId}/events/push`, {
         method: "POST",
         body: JSON.stringify({
             type: "FeatureCollection",
-            features: [feature],
+            features,
         }),
     });
 }
@@ -271,12 +281,24 @@ export interface MediaRecord {
     attributes: MediaImageAttributes | null;
     thumbnailOf: string | null;
     usage: "EVENT_DETAIL" | "AVATAR" | "LAYER_ICON";
+    /** Only `READY` files are served; the others are still uploading or being processed. */
+    status: MediaStatus;
 }
+
+export type MediaStatus = "UPLOADING" | "PROCESSING" | "READY";
 
 export interface FileAttachment {
     kind: "FILE";
     record: MediaRecord;
     url: string;
+    thumbnails: ThumbnailRef[] | null;
+}
+
+/** A file attachment whose upload hasn't finished; it has no URL until it is ready. */
+export interface PendingFileAttachment {
+    kind: "FILE";
+    record: MediaRecord;
+    url: null;
     thumbnails: ThumbnailRef[] | null;
 }
 
@@ -300,7 +322,16 @@ export interface UrlAttachment {
     record: UrlAttachmentRecord;
 }
 
-export type EventAttachment = FileAttachment | UrlAttachment;
+/** An attachment that can be opened: a ready file or a stream URL. */
+export type ReadyAttachment = FileAttachment | UrlAttachment;
+
+export type EventAttachment = ReadyAttachment | PendingFileAttachment;
+
+export function isPendingFileAttachment(
+    attachment: EventAttachment,
+): attachment is PendingFileAttachment {
+    return attachment.kind === "FILE" && attachment.url === null;
+}
 
 export async function fetchEventHistory(
     sourceId: string,
@@ -320,26 +351,69 @@ export async function fetchEventHistory(
     );
 }
 
-export async function uploadEventAttachment(
+/** A file the browser is about to send: its name and size in bytes. */
+export interface PlannedFile {
+    filename: string;
+    sizeBytes: number;
+}
+
+/**
+ * Where to `PUT` a started attachment's bytes, straight to blob storage. Each URL creates its
+ * file once and expires in minutes.
+ */
+export interface AttachmentUploadTicket {
+    id: string;
+    uploadUrl: string;
+    contentType: string;
+    thumbnail: { id: string; uploadUrl: string; contentType: string } | null;
+}
+
+/** Records the attachment as uploading (others see it as processing) and returns where to send it. */
+export async function startEventAttachmentUpload(
     sourceId: string,
     objectId: string,
-    original: File,
-    thumbnails: File[] = [],
+    file: PlannedFile & { thumbnail?: PlannedFile },
     options?: FetchOptions,
-): Promise<FileAttachment> {
-    const formData = new FormData();
-
-    formData.append("original", original);
-
-    for (const thumb of thumbnails) {
-        formData.append("thumbnails", thumb);
-    }
-
-    return apiFetch<FileAttachment>(`/events/${sourceId}/${objectId}/attachments`, {
+): Promise<AttachmentUploadTicket> {
+    return apiFetch<AttachmentUploadTicket>(`/events/${sourceId}/${objectId}/attachments/uploads`, {
         method: "POST",
-        body: formData,
+        body: JSON.stringify(file),
         signal: options?.signal,
     });
+}
+
+/** Marks an uploaded attachment ready, once its bytes are in storage. */
+export async function completeEventAttachmentUpload(
+    sourceId: string,
+    objectId: string,
+    attachmentId: string,
+    options?: FetchOptions,
+): Promise<FileAttachment> {
+    return apiFetch<FileAttachment>(
+        `/events/${sourceId}/${objectId}/attachments/${attachmentId}/complete`,
+        { method: "POST", signal: options?.signal },
+    );
+}
+
+/**
+ * Sends a file straight to blob storage through an upload URL. Not an API call: the URL is on
+ * the storage origin and carries its own authorization.
+ */
+export async function putToUploadUrl(
+    uploadUrl: string,
+    body: Blob,
+    contentType: string,
+    options?: FetchOptions,
+): Promise<void> {
+    const response = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: { "x-ms-blob-type": "BlockBlob", "Content-Type": contentType },
+        body,
+        signal: options?.signal,
+    });
+    if (!response.ok) {
+        throw new Error(`Upload to storage failed with HTTP ${response.status}`);
+    }
 }
 
 export async function registerEventAttachmentUrl(

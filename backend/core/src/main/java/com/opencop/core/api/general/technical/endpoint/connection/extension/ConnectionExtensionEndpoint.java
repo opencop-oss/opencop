@@ -3,12 +3,15 @@
 
 package com.opencop.core.api.general.technical.endpoint.connection.extension;
 
+import com.opencop.core.api.general.business.model.Caller;
 import com.opencop.core.api.general.ports.usecase.connection.extension.InvokeConnectionExtension;
 import com.opencop.core.api.general.ports.usecase.connection.extension.InvokeConnectionExtensionCommand;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -18,7 +21,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,10 +49,15 @@ public class ConnectionExtensionEndpoint {
 
   private final InvokeConnectionExtension usecase;
   private final ObjectMapper mapper;
+  private final ExtensionResponseWriter responseWriter;
 
-  ConnectionExtensionEndpoint(InvokeConnectionExtension usecase, ObjectMapper mapper) {
+  ConnectionExtensionEndpoint(
+      InvokeConnectionExtension usecase,
+      ObjectMapper mapper,
+      ExtensionResponseWriter responseWriter) {
     this.usecase = usecase;
     this.mapper = mapper;
+    this.responseWriter = responseWriter;
   }
 
   @RequestMapping(
@@ -66,7 +73,9 @@ public class ConnectionExtensionEndpoint {
       @AuthenticationPrincipal OpenCopPrincipal principal,
       @PathVariable UUID sourceId,
       @PathVariable String extensionId,
-      HttpServletRequest request) {
+      HttpServletRequest request,
+      HttpServletResponse response)
+      throws IOException {
     var method = extensionMethod(request.getMethod());
     if (method.isEmpty()) {
       return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).build();
@@ -75,21 +84,13 @@ public class ConnectionExtensionEndpoint {
         usecase.invoke(
             new InvokeConnectionExtensionCommand(
                 sourceId,
-                principal.internalUserId(),
-                principal.isGlobalAdmin(),
+                Caller.of(principal),
                 extensionId,
                 method.get(),
                 operationPath(request),
                 query(request),
                 new JsonRequestBody(request, mapper)));
-    if (!result.hasBody()) {
-      return ResponseEntity.noContent().build();
-    }
-    // Serialized here rather than by Spring, which writes a string body as plain text whatever
-    // the content type: every result, a string included, reaches the client as JSON.
-    return ResponseEntity.ok()
-        .contentType(MediaType.APPLICATION_JSON)
-        .body(mapper.writeValueAsBytes(result.body()));
+    return responseWriter.write(result, response);
   }
 
   /**

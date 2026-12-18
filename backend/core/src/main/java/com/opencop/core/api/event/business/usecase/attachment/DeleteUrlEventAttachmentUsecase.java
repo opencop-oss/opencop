@@ -51,7 +51,7 @@ public class DeleteUrlEventAttachmentUsecase implements DeleteEventAttachment {
 
     @Override
     public void delete() {
-      attachmentPolicy.assertOwnerOrAdmin(command.authentication(), mediaUrl.ownerId());
+      attachmentPolicy.assertCanRemoveAttachment(command.authentication(), mediaUrl.ownerId());
 
       mediaUrlRepository.deleteById(command.attachmentId());
       eventAttachmentRepository.delete(

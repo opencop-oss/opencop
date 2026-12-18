@@ -20,6 +20,7 @@
  * disposer cannot evict its replacement.
  */
 import Logger from "js-logger";
+import type { RuntimeState } from "../state";
 
 /** The modifier a chord needs. `ctrlOrMeta` is Ctrl on Windows and Linux, Cmd on macOS. */
 export type KeyModifier = "ctrlOrMeta";
@@ -39,14 +40,13 @@ export type KeyChord = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">;
 
 const logger = Logger.get("interaction");
 
-const bindings = new Map<string, KeyBinding>();
-
 function chordId(modifier: KeyModifier, key: string): string {
     return `${modifier}+${key.toLowerCase()}`;
 }
 
 /** Register a binding for its chord. Returns the disposer that withdraws it. */
-export function registerKeyBinding(binding: KeyBinding): () => void {
+export function registerKeyBinding(rt: RuntimeState, binding: KeyBinding): () => void {
+    const bindings = rt.keyBindings;
     const id = chordId(binding.modifier, binding.key);
     if (import.meta.env.DEV && bindings.has(id)) {
         logger.warn(`key binding "${id}" re-registered; the previous binding is replaced.`);
@@ -63,8 +63,8 @@ function modifierOf(e: KeyChord): KeyModifier | null {
 }
 
 /** The binding registered for this keydown's chord, if any. Plain keys match nothing. */
-export function matchKeyBinding(e: KeyChord): KeyBinding | undefined {
+export function matchKeyBinding(rt: RuntimeState, e: KeyChord): KeyBinding | undefined {
     const modifier = modifierOf(e);
     if (!modifier) return undefined;
-    return bindings.get(chordId(modifier, e.key));
+    return rt.keyBindings.get(chordId(modifier, e.key));
 }

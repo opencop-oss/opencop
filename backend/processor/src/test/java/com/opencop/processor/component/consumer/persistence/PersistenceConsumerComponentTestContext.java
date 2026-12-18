@@ -3,8 +3,10 @@
 
 package com.opencop.processor.component.consumer.persistence;
 
+import com.opencop.core.sdk.ports.gateway.connection.ConnectionWriteGuard;
 import com.opencop.core.sdk.ports.gateway.media.EventAttachmentRepository;
 import com.opencop.core.sdk.ports.gateway.media.MediaUrlRepository;
+import com.opencop.core.sdk.technical.model.serializer.kafka.KafkaGeoMessageSerializer;
 import com.opencop.processor.component.support.ProcessorKafkaComponentTestConfig;
 import com.opencop.processor.technical.spring.config.PostGisConfig;
 import com.opencop.processor.technical.spring.config.broker.KafkaConsumersProperties;
@@ -29,7 +31,6 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
-import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
@@ -67,13 +68,17 @@ public class PersistenceConsumerComponentTestContext {
   }
 
   @Bean
+  ConnectionWriteGuard connectionWriteGuard() {
+    return Mockito.mock(ConnectionWriteGuard.class);
+  }
+
+  @Bean
   PlatformTransactionManager transactionManager(DataSource dataSource) {
     return new DataSourceTransactionManager(dataSource);
   }
 
   @Bean
-  ProducerFactory<String, Feature> persistenceFeatureDltProducerFactory(
-      EmbeddedKafkaBroker broker) {
+  ProducerFactory<String, Object> persistenceFeatureDltProducerFactory(EmbeddedKafkaBroker broker) {
     return new DefaultKafkaProducerFactory<>(
         Map.of(
             ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
@@ -81,12 +86,12 @@ public class PersistenceConsumerComponentTestContext {
             ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG,
             StringSerializer.class,
             ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG,
-            JacksonJsonSerializer.class));
+            KafkaGeoMessageSerializer.class));
   }
 
   @Bean(name = {"persistenceFeatureDltKafkaTemplate", "featureDltTemplate"})
-  KafkaTemplate<String, Feature> persistenceFeatureDltKafkaTemplate(
-      ProducerFactory<String, Feature> persistenceFeatureDltProducerFactory) {
+  KafkaTemplate<String, Object> persistenceFeatureDltKafkaTemplate(
+      ProducerFactory<String, Object> persistenceFeatureDltProducerFactory) {
     return new KafkaTemplate<>(persistenceFeatureDltProducerFactory);
   }
 
@@ -102,7 +107,7 @@ public class PersistenceConsumerComponentTestContext {
       @Value("${opencop.test.kafka.max-size-bytes:1048576}") int maxSizeBytes,
       @Value("${opencop.test.kafka.poll-timeout-ms:250}") long pollTimeoutMs,
       @Qualifier("featureDltTemplate")
-          KafkaTemplate<String, Feature> persistenceFeatureDltKafkaTemplate) {
+          KafkaTemplate<String, Object> persistenceFeatureDltKafkaTemplate) {
     return kafkaListenerFactoryBuilder.featureFactory(
         Map.of(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString()),
         listenerProps(

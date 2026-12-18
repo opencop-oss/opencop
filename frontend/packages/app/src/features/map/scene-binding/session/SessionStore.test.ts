@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import { Line, Polygon, type DraftObject } from "@opencop/elements";
 import { ELEMENT_STORE_ID, createSequentialGrammar, type ToolDescriptor } from "@opencop/tools";
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
@@ -9,11 +9,17 @@ import { measureDescriptor } from "~/plugins/measure/measure.descriptor";
 import { lineMeasurement } from "~/plugins/measure/measurement.model";
 import type { Session } from "../../interaction-runtime/session/session";
 import { createSessionStore, type SessionObject } from "./SessionStore";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 const polygon: ToolDescriptor = {
     id: "polygon",
-    label: "polygon",
-    icon: () => null,
     produces: { store: ELEMENT_STORE_ID, type: "polygon" },
     draw: {
         grammar: createSequentialGrammar({
@@ -42,7 +48,7 @@ function drawing(descriptorId: string, draft: DraftObject): Session {
 
 /** A connected store over the running session, with every batch it emits. */
 function connected() {
-    const store = createSessionStore((id) => tools[id]);
+    const store = createSessionStore(rt, (id) => tools[id]);
     const events: { event: string; objects: SessionObject[] }[] = [];
     for (const event of ["add", "update", "remove"] as const)
         store.on(event, (objects) => events.push({ event, objects }));
@@ -65,18 +71,13 @@ describe("createSessionStore", () => {
         expect(events).toEqual([]);
     });
 
-    it("adds the session's product when it is placed, updates it on each change, and removes it when the session ends", () => {
+    it("adds the construction path while the draft is too short to draw, updates it, and removes it when the session ends", () => {
         const { store, events } = connected();
-        const measurement = lineMeasurement([0, 0]);
 
-        setSessionForTest(drawing(measureDescriptor.id, measurement));
+        setSessionForTest(drawing(polygon.id, Line.create({ positions: [0, 0, 1, 1] })));
         expect(events.map((e) => e.event)).toEqual(["add"]);
-        expect(store.get("current")?.product).toEqual({
-            tool: measureDescriptor,
-            draft: measurement,
-        });
 
-        setSessionForTest(drawing(measureDescriptor.id, measurement));
+        setSessionForTest(drawing(polygon.id, Line.create({ positions: [0, 0, 1, 1] })));
         expect(events.map((e) => e.event)).toEqual(["add", "update"]);
 
         resetInteractionForTest();
@@ -84,15 +85,19 @@ describe("createSessionStore", () => {
         expect([...store.getAll()]).toEqual([]);
     });
 
-    it("holds an element draft's construction path, but not the draft itself", () => {
+    it("holds nothing for a product a pipeline of its own draws", () => {
+        const { store } = connected();
+
+        setSessionForTest(drawing(measureDescriptor.id, lineMeasurement([0, 0])));
+
+        expect([...store.getAll()]).toEqual([]);
+    });
+
+    it("holds an element draft's construction path, not the draft itself", () => {
         const { store } = connected();
 
         setSessionForTest(drawing(polygon.id, Line.create({ positions: [0, 0, 1, 1] })));
 
-        expect(store.get("current")).toEqual({
-            key: "current",
-            product: null,
-            construction: [0, 0, 1, 1],
-        });
+        expect([...store.getAll()]).toEqual([{ key: "current", construction: [0, 0, 1, 1] }]);
     });
 });

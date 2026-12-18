@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { noop } from "lodash";
 import type { InteractionHost } from "../contract";
 import {
@@ -17,6 +17,14 @@ import {
     type ContextMenuInvocation,
     type MapSurfaceId,
 } from "./surface";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 /**
  * The open map surface — arbitration's one slot for a menu anchored over the
@@ -29,25 +37,25 @@ import {
 describe("the open map surface", () => {
     const openFor = (id: MapSurfaceId) => {
         const close = vi.fn();
-        const release = openSurface({ id, close });
+        const release = openSurface(rt, { id, close });
         return { close, release };
     };
 
     afterEach(() => {
-        withdrawSurface();
+        withdrawSurface(rt);
     });
 
     it("declares itself open, and closing clears the slot and tells the surface", () => {
         const { close } = openFor("map-context-menu");
-        expect(currentSurface()?.id).toBe("map-context-menu");
+        expect(currentSurface(rt)?.id).toBe("map-context-menu");
 
-        expect(closeSurface()).toBe(true);
+        expect(closeSurface(rt)).toBe(true);
         expect(close).toHaveBeenCalledTimes(1);
-        expect(currentSurface()).toBeNull();
+        expect(currentSurface(rt)).toBeNull();
     });
 
     it("closing with nothing open is a refusal, not a throw", () => {
-        expect(closeSurface()).toBe(false);
+        expect(closeSurface(rt)).toBe(false);
     });
 
     it("opening a second surface closes the first rather than hiding it", () => {
@@ -55,7 +63,7 @@ describe("the open map surface", () => {
         openFor("stacked-object-selection");
 
         expect(first.close).toHaveBeenCalledTimes(1);
-        expect(currentSurface()?.id).toBe("stacked-object-selection");
+        expect(currentSurface(rt)?.id).toBe("stacked-object-selection");
     });
 
     it("re-opening under the same id replaces the entry without closing it", () => {
@@ -63,7 +71,7 @@ describe("the open map surface", () => {
         openFor("map-context-menu");
 
         expect(close).not.toHaveBeenCalled();
-        expect(currentSurface()?.id).toBe("map-context-menu");
+        expect(currentSurface(rt)?.id).toBe("map-context-menu");
     });
 
     it("the disposer withdraws a surface that closed itself, without calling close", () => {
@@ -72,7 +80,7 @@ describe("the open map surface", () => {
         release();
 
         expect(close).not.toHaveBeenCalled();
-        expect(currentSurface()).toBeNull();
+        expect(currentSurface(rt)).toBeNull();
     });
 
     it("a stale disposer cannot evict the surface that replaced it", () => {
@@ -81,7 +89,7 @@ describe("the open map surface", () => {
 
         first.release();
 
-        expect(currentSurface()?.id).toBe("stacked-object-selection");
+        expect(currentSurface(rt)?.id).toBe("stacked-object-selection");
     });
 
     it("a stale disposer cannot evict its replacement under the SAME id", () => {
@@ -93,52 +101,52 @@ describe("the open map surface", () => {
 
         first.release();
 
-        expect(currentSurface()).not.toBeNull();
+        expect(currentSurface(rt)).not.toBeNull();
         expect(second.close).not.toHaveBeenCalled();
     });
 
     it("a surface whose close runs its own disposer does not recurse", () => {
         let release = noop;
         const close = vi.fn(() => release());
-        release = openSurface({ id: "map-context-menu", close });
+        release = openSurface(rt, { id: "map-context-menu", close });
 
-        expect(closeSurface()).toBe(true);
+        expect(closeSurface(rt)).toBe(true);
         expect(close).toHaveBeenCalledTimes(1);
-        expect(currentSurface()).toBeNull();
+        expect(currentSurface(rt)).toBeNull();
     });
 
     it("withdrawing clears the slot without closing — the surfaces unmount with the map", () => {
         const { close } = openFor("map-context-menu");
 
-        withdrawSurface();
+        withdrawSurface(rt);
 
         expect(close).not.toHaveBeenCalled();
-        expect(currentSurface()).toBeNull();
+        expect(currentSurface(rt)).toBeNull();
     });
 });
 
 describe("the surface as an Escape claimant", () => {
     afterEach(() => {
-        withdrawSurface();
+        withdrawSurface(rt);
     });
 
     it("is active while a surface is open, and dismissing closes it", () => {
-        expect(surfaceEscapeClaimant.isActive()).toBe(false);
+        expect(surfaceEscapeClaimant(rt).isActive()).toBe(false);
         const close = vi.fn();
-        openSurface({ id: "map-context-menu", close });
+        openSurface(rt, { id: "map-context-menu", close });
 
-        expect(surfaceEscapeClaimant.isActive()).toBe(true);
-        surfaceEscapeClaimant.dismiss();
+        expect(surfaceEscapeClaimant(rt).isActive()).toBe(true);
+        surfaceEscapeClaimant(rt).dismiss();
 
         expect(close).toHaveBeenCalledTimes(1);
-        expect(currentSurface()).toBeNull();
-        expect(surfaceEscapeClaimant.isActive()).toBe(false);
+        expect(currentSurface(rt)).toBeNull();
+        expect(surfaceEscapeClaimant(rt).isActive()).toBe(false);
     });
 });
 
 describe("the surface as a pointer owner", () => {
     afterEach(() => {
-        withdrawSurface();
+        withdrawSurface(rt);
     });
 
     /** A host whose deck listeners a test can fire. */
@@ -157,39 +165,39 @@ describe("the surface as a pointer owner", () => {
 
     it("is active while a surface is open, and hears the slot change", () => {
         const heard = vi.fn();
-        const unsubscribe = subscribeSurface(heard);
-        expect(surfacePointerOwner.isActive()).toBe(false);
+        const unsubscribe = subscribeSurface(rt, heard);
+        expect(surfacePointerOwner(rt).isActive()).toBe(false);
 
-        const release = openSurface({ id: "map-context-menu", close: vi.fn() });
-        expect(surfacePointerOwner.isActive()).toBe(true);
+        const release = openSurface(rt, { id: "map-context-menu", close: vi.fn() });
+        expect(surfacePointerOwner(rt).isActive()).toBe(true);
         expect(heard).toHaveBeenCalledTimes(1);
 
         release();
-        expect(surfacePointerOwner.isActive()).toBe(false);
+        expect(surfacePointerOwner(rt).isActive()).toBe(false);
         expect(heard).toHaveBeenCalledTimes(2);
         unsubscribe();
     });
 
     it("its set closes the surface on a primary or unknown button, never on the right button", () => {
         const close = vi.fn();
-        openSurface({ id: "map-context-menu", close });
+        openSurface(rt, { id: "map-context-menu", close });
         const { host, click } = hostWithDeck();
-        const bound = surfacePointerOwner.bind(host);
+        const bound = surfacePointerOwner(rt).bind(host);
         expect(bound).toHaveLength(1);
 
         click(2);
         expect(close).not.toHaveBeenCalled();
         click(undefined);
         expect(close).toHaveBeenCalledTimes(1);
-        expect(currentSurface()).toBeNull();
+        expect(currentSurface(rt)).toBeNull();
     });
 
     it("re-opening under the same id is not a change the runner needs to hear", () => {
         const heard = vi.fn();
-        openSurface({ id: "map-context-menu", close: vi.fn() });
-        const unsubscribe = subscribeSurface(heard);
+        openSurface(rt, { id: "map-context-menu", close: vi.fn() });
+        const unsubscribe = subscribeSurface(rt, heard);
 
-        openSurface({ id: "map-context-menu", close: vi.fn() });
+        openSurface(rt, { id: "map-context-menu", close: vi.fn() });
 
         // The instance changed, the slot's occupancy did not — and the owner's
         // identity is constant, so a notification would rebind an identical set.
@@ -206,28 +214,28 @@ describe("the context menu's opener", () => {
     };
 
     it("with none registered, invoking opens nothing and says so", () => {
-        expect(invokeContextMenu(at)).toBe(false);
+        expect(invokeContextMenu(rt, at)).toBe(false);
     });
 
     it("invoking reaches the registered opener with where the click landed", () => {
         const open = vi.fn();
-        const unregister = registerContextMenuOpener(open);
+        const unregister = registerContextMenuOpener(rt, open);
 
-        expect(invokeContextMenu(at)).toBe(true);
+        expect(invokeContextMenu(rt, at)).toBe(true);
         expect(open).toHaveBeenCalledWith(at);
 
         unregister();
-        expect(invokeContextMenu(at)).toBe(false);
+        expect(invokeContextMenu(rt, at)).toBe(false);
     });
 
     it("a stale disposer cannot evict the opener that replaced it", () => {
         const first = vi.fn();
         const second = vi.fn();
-        const unregisterFirst = registerContextMenuOpener(first);
-        const unregisterSecond = registerContextMenuOpener(second);
+        const unregisterFirst = registerContextMenuOpener(rt, first);
+        const unregisterSecond = registerContextMenuOpener(rt, second);
 
         unregisterFirst();
-        invokeContextMenu(at);
+        invokeContextMenu(rt, at);
 
         expect(second).toHaveBeenCalledTimes(1);
         expect(first).not.toHaveBeenCalled();

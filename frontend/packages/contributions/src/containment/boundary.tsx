@@ -4,6 +4,7 @@
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { describeOrigin, type ContributionOrigin } from "./origin.ts";
+import { ContributionOwnerScope } from "./owner-scope.tsx";
 
 export interface ContributionBoundaryProps {
     origin: ContributionOrigin;
@@ -30,7 +31,7 @@ export function createContributionBoundary(
     reportContributionFailure: (origin: ContributionOrigin, error: unknown) => void,
 ): (props: ContributionBoundaryProps) => ReactElement {
     /**
-     * Contain a **rendered** contribution — a tool's editor, a tool's icon.
+     * Contain a **rendered** contribution — a tool's editor, a toolbar item's icon.
      *
      * Without one, a throwing plugin component unwinds to the nearest host boundary,
      * which for anything mounted on the map is the whole `MapView`: one bad editor
@@ -68,7 +69,11 @@ export function createContributionBoundary(
                     onFallback?.();
                 }}
             >
-                {children}
+                {origin.owner ? (
+                    <ContributionOwnerScope owner={origin.owner}>{children}</ContributionOwnerScope>
+                ) : (
+                    children
+                )}
             </ErrorBoundary>
         );
     }

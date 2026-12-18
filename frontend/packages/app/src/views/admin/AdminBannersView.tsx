@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Badge, Box, Flex, Text } from "@chakra-ui/react";
+import { Box, Flex, Status, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     ColumnFilterBuilder,
@@ -135,18 +135,29 @@ function AdminBannersViewContent() {
                     const enabled = info.getValue();
                     if (!enabled) {
                         return (
-                            <Badge colorPalette="gray" variant="subtle">
+                            <Status.Root size="sm" colorPalette="red">
+                                <Status.Indicator />
                                 {t("adminBanners.disabled")}
-                            </Badge>
+                            </Status.Root>
                         );
                     }
                     if (
                         banner.endsAt !== BANNER_NO_EXPIRY_DATE &&
                         DateTime.fromISO(banner.endsAt) < DateTime.now()
                     ) {
-                        return <Badge colorPalette="red">{t("adminBanners.expired")}</Badge>;
+                        return (
+                            <Status.Root size="sm" colorPalette="red">
+                                <Status.Indicator />
+                                {t("adminBanners.expired")}
+                            </Status.Root>
+                        );
                     }
-                    return <Badge colorPalette="green">{t("adminBanners.enabled")}</Badge>;
+                    return (
+                        <Status.Root size="sm" colorPalette="green">
+                            <Status.Indicator />
+                            {t("adminBanners.enabled")}
+                        </Status.Root>
+                    );
                 },
                 enableSorting: false,
             }),
@@ -223,7 +234,7 @@ function AdminBannersViewContent() {
         isRefreshing: isFetching,
         actions: [
             {
-                label: t("common.create"),
+                label: t("common:create"),
                 icon: <FaPlus />,
                 showLabel: true,
                 onClick: () => setModal({ type: "addBanner" }),

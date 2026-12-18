@@ -1,0 +1,1692 @@
+[
+  {
+    "name": "no external folder: the bundled plugins, by id",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": []
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          }
+        ]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "name": "a plugin built for this minor release loads; a patch difference is ignored",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "good",
+          "readable": true,
+          "pkg": {
+            "name": "acme.good",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.good"
+              }
+            }
+          }
+        },
+        {
+          "dir": "patch",
+          "readable": true,
+          "pkg": {
+            "name": "acme.patch",
+            "version": "1.0.0",
+            "exports": {
+              ".": {
+                "default": "./dist/main.js"
+              }
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "^0.7.3"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.patch"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "acme.good",
+            "version": "1.0.0",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/good/dist/index.js"
+          },
+          {
+            "id": "acme.patch",
+            "version": "1.0.0",
+            "builtAgainst": "^0.7.3",
+            "source": "external",
+            "entryUrl": "/plugins/external/patch/dist/main.js"
+          },
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          }
+        ]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "name": "a plugin built for another minor release is refused, naming both versions",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "old",
+          "readable": true,
+          "pkg": {
+            "name": "acme.old",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.6.2"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.old"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.old",
+            "source": "external",
+            "dir": "old",
+            "refused": true,
+            "reason": "built for OpenCOP 0.6 (0.6.2); this OpenCOP is 0.7 (0.7.0-dev)"
+          }
+        ]
+      },
+      "warnings": [
+        "old: refused: built for OpenCOP 0.6 (0.6.2); this OpenCOP is 0.7 (0.7.0-dev)"
+      ]
+    }
+  },
+  {
+    "name": "a missing or malformed package.json is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "broken",
+          "readable": true,
+          "pkg": null
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "broken",
+            "source": "external",
+            "dir": "broken",
+            "refused": true,
+            "reason": "package.json is missing or not valid JSON"
+          }
+        ]
+      },
+      "warnings": [
+        "broken: refused: package.json is missing or not valid JSON"
+      ]
+    }
+  },
+  {
+    "name": "a folder with unreadable files is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "secret",
+          "readable": false,
+          "pkg": {
+            "name": "acme.secret",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.secret"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.secret",
+            "source": "external",
+            "dir": "secret",
+            "refused": true,
+            "reason": "some files cannot be read by the web server; make every file readable by all users"
+          }
+        ]
+      },
+      "warnings": [
+        "secret: refused: some files cannot be read by the web server; make every file readable by all users"
+      ]
+    }
+  },
+  {
+    "name": "an invalid id is refused, listed under its folder",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "bad-id",
+          "readable": true,
+          "pkg": {
+            "name": "Acme Bad",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "Acme Bad"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "bad-id",
+            "source": "external",
+            "dir": "bad-id",
+            "refused": true,
+            "reason": "package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+          }
+        ]
+      },
+      "warnings": [
+        "bad-id: refused: package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+      ]
+    }
+  },
+  {
+    "name": "no @opencop/contributions peer is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "nopeer",
+          "readable": true,
+          "pkg": {
+            "name": "x",
+            "version": "1.0.0",
+            "exports": "./i.js",
+            "opencop": {
+              "plugin": {
+                "id": "acme.nopeer"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.nopeer",
+            "source": "external",
+            "dir": "nopeer",
+            "refused": true,
+            "reason": "package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown"
+          }
+        ]
+      },
+      "warnings": [
+        "nopeer: refused: package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown"
+      ]
+    }
+  },
+  {
+    "name": "no entry file is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "noentry",
+          "readable": true,
+          "pkg": {
+            "name": "x",
+            "version": "1.0.0",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.noentry"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.noentry",
+            "source": "external",
+            "dir": "noentry",
+            "refused": true,
+            "reason": "package.json has no exports[\".\"] entry file"
+          }
+        ]
+      },
+      "warnings": [
+        "noentry: refused: package.json has no exports[\".\"] entry file"
+      ]
+    }
+  },
+  {
+    "name": "a bundled id wins over an external copy",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "textbox",
+          "readable": true,
+          "pkg": {
+            "name": "opencop.textbox",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "opencop.textbox"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "source": "external",
+            "dir": "textbox",
+            "refused": true,
+            "reason": "a bundled plugin already has the id opencop.textbox"
+          }
+        ]
+      },
+      "warnings": [
+        "textbox: refused: a bundled plugin already has the id opencop.textbox"
+      ]
+    }
+  },
+  {
+    "name": "two folders with one id: the first by folder name wins",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "zz",
+          "readable": true,
+          "pkg": {
+            "name": "acme.dup",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.dup"
+              }
+            }
+          }
+        },
+        {
+          "dir": "aa",
+          "readable": true,
+          "pkg": {
+            "name": "acme.dup",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.dup"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "acme.dup",
+            "version": "1.0.0",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/aa/dist/index.js"
+          },
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.dup",
+            "source": "external",
+            "dir": "zz",
+            "refused": true,
+            "reason": "the folder aa already has the id acme.dup"
+          }
+        ]
+      },
+      "warnings": [
+        "zz: refused: the folder aa already has the id acme.dup"
+      ]
+    }
+  },
+  {
+    "name": "an order file puts listed plugins first and warns about unknown ids",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": [
+        "acme.good",
+        "opencop.textbox",
+        "acme.gone"
+      ],
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "good",
+          "readable": true,
+          "pkg": {
+            "name": "acme.good",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.good"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "acme.good",
+            "version": "1.0.0",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/good/dist/index.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          }
+        ]
+      },
+      "warnings": [
+        "plugin order names acme.gone, which no loadable plugin has; ignored"
+      ]
+    }
+  },
+  {
+    "name": "a release host refuses a development build of another minor",
+    "input": {
+      "hostVersion": "0.8.1",
+      "bundled": [
+        {
+          "id": "opencop.mil-symbols",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+        },
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "dev",
+          "readable": true,
+          "pkg": {
+            "name": "acme.dev",
+            "version": "1.0.0",
+            "exports": "./dist/index.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0-dev"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.dev"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.8.1",
+        "plugins": [
+          {
+            "id": "opencop.mil-symbols",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/mil-symbols/index-a.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.dev",
+            "source": "external",
+            "dir": "dev",
+            "refused": true,
+            "reason": "built for OpenCOP 0.7 (0.7.0-dev); this OpenCOP is 0.8 (0.8.1)"
+          }
+        ]
+      },
+      "warnings": [
+        "dev: refused: built for OpenCOP 0.7 (0.7.0-dev); this OpenCOP is 0.8 (0.8.1)"
+      ]
+    }
+  },
+  {
+    "name": "a field of the wrong type refuses the plugin, listed under its folder",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "opencop-string",
+          "readable": true,
+          "pkg": {
+            "name": "acme.a",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": "acme.a"
+          }
+        },
+        {
+          "dir": "plugin-string",
+          "readable": true,
+          "pkg": {
+            "name": "acme.b",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": "acme.b"
+            }
+          }
+        },
+        {
+          "dir": "id-number",
+          "readable": true,
+          "pkg": {
+            "name": "x",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": 7
+              }
+            }
+          }
+        },
+        {
+          "dir": "peers-string",
+          "readable": true,
+          "pkg": {
+            "name": "acme.c",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": "0.7.0",
+            "opencop": {
+              "plugin": {
+                "id": "acme.c"
+              }
+            }
+          }
+        },
+        {
+          "dir": "peers-array",
+          "readable": true,
+          "pkg": {
+            "name": "acme.d",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": [
+              "@opencop/contributions"
+            ],
+            "opencop": {
+              "plugin": {
+                "id": "acme.d"
+              }
+            }
+          }
+        },
+        {
+          "dir": "peer-number",
+          "readable": true,
+          "pkg": {
+            "name": "acme.e",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": 0.7
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.e"
+              }
+            }
+          }
+        },
+        {
+          "dir": "exports-array",
+          "readable": true,
+          "pkg": {
+            "name": "acme.f",
+            "version": "1.0.0",
+            "exports": [
+              "./dist/index.js"
+            ],
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.f"
+              }
+            }
+          }
+        },
+        {
+          "dir": "default-number",
+          "readable": true,
+          "pkg": {
+            "name": "acme.g",
+            "version": "1.0.0",
+            "exports": {
+              ".": {
+                "default": 1
+              }
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.g"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.g",
+            "source": "external",
+            "dir": "default-number",
+            "refused": true,
+            "reason": "package.json has no exports[\".\"] entry file"
+          },
+          {
+            "id": "acme.f",
+            "source": "external",
+            "dir": "exports-array",
+            "refused": true,
+            "reason": "package.json has no exports[\".\"] entry file"
+          },
+          {
+            "id": "id-number",
+            "source": "external",
+            "dir": "id-number",
+            "refused": true,
+            "reason": "package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+          },
+          {
+            "id": "opencop-string",
+            "source": "external",
+            "dir": "opencop-string",
+            "refused": true,
+            "reason": "package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+          },
+          {
+            "id": "acme.e",
+            "source": "external",
+            "dir": "peer-number",
+            "refused": true,
+            "reason": "package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown"
+          },
+          {
+            "id": "acme.d",
+            "source": "external",
+            "dir": "peers-array",
+            "refused": true,
+            "reason": "package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown"
+          },
+          {
+            "id": "acme.c",
+            "source": "external",
+            "dir": "peers-string",
+            "refused": true,
+            "reason": "package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown"
+          },
+          {
+            "id": "plugin-string",
+            "source": "external",
+            "dir": "plugin-string",
+            "refused": true,
+            "reason": "package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+          }
+        ]
+      },
+      "warnings": [
+        "default-number: refused: package.json has no exports[\".\"] entry file",
+        "exports-array: refused: package.json has no exports[\".\"] entry file",
+        "id-number: refused: package.json has no valid opencop.plugin.id (<namespace>.<name>)",
+        "opencop-string: refused: package.json has no valid opencop.plugin.id (<namespace>.<name>)",
+        "peer-number: refused: package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown",
+        "peers-array: refused: package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown",
+        "peers-string: refused: package.json has no @opencop/contributions peer dependency, so its OpenCOP release is unknown",
+        "plugin-string: refused: package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+      ]
+    }
+  },
+  {
+    "name": "a version that is not a string is left out of the entry; the plugin loads",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "numbered",
+          "readable": true,
+          "pkg": {
+            "name": "acme.numbered",
+            "version": 1,
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.numbered"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "acme.numbered",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/numbered/dist/index.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          }
+        ]
+      },
+      "warnings": []
+    }
+  },
+  {
+    "name": "an id of three segments loads; a leading or trailing hyphen is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "geo",
+          "readable": true,
+          "pkg": {
+            "name": "acme.geo.heat-map",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.geo.heat-map"
+              }
+            }
+          }
+        },
+        {
+          "dir": "hyphen",
+          "readable": true,
+          "pkg": {
+            "name": "-acme.x-",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "-acme.x-"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "acme.geo.heat-map",
+            "version": "1.0.0",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/geo/dist/index.js"
+          },
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "hyphen",
+            "source": "external",
+            "dir": "hyphen",
+            "refused": true,
+            "reason": "package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+          }
+        ]
+      },
+      "warnings": [
+        "hyphen: refused: package.json has no valid opencop.plugin.id (<namespace>.<name>)"
+      ]
+    }
+  },
+  {
+    "name": "a peer that is not a version is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "next",
+          "readable": true,
+          "pkg": {
+            "name": "acme.next",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "next"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.next"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.next",
+            "source": "external",
+            "dir": "next",
+            "refused": true,
+            "reason": "package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown"
+          }
+        ]
+      },
+      "warnings": [
+        "next: refused: package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown"
+      ]
+    }
+  },
+  {
+    "name": "an entry file outside the plugin's folder is refused",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "escape",
+          "readable": true,
+          "pkg": {
+            "name": "acme.escape",
+            "version": "1.0.0",
+            "exports": {
+              ".": "../../bundled/textbox/index-b.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.escape"
+              }
+            }
+          }
+        },
+        {
+          "dir": "inner",
+          "readable": true,
+          "pkg": {
+            "name": "acme.inner",
+            "version": "1.0.0",
+            "exports": "./dist/../../x.js",
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.inner"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.escape",
+            "source": "external",
+            "dir": "escape",
+            "refused": true,
+            "reason": "package.json's exports[\".\"] entry file is outside the plugin's folder (..)"
+          },
+          {
+            "id": "acme.inner",
+            "source": "external",
+            "dir": "inner",
+            "refused": true,
+            "reason": "package.json's exports[\".\"] entry file is outside the plugin's folder (..)"
+          }
+        ]
+      },
+      "warnings": [
+        "escape: refused: package.json's exports[\".\"] entry file is outside the plugin's folder (..)",
+        "inner: refused: package.json's exports[\".\"] entry file is outside the plugin's folder (..)"
+      ]
+    }
+  },
+  {
+    "name": "only the import condition is no entry file",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "import-only",
+          "readable": true,
+          "pkg": {
+            "name": "acme.import-only",
+            "version": "1.0.0",
+            "exports": {
+              ".": {
+                "import": "./dist/index.js"
+              }
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.import-only"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.import-only",
+            "source": "external",
+            "dir": "import-only",
+            "refused": true,
+            "reason": "package.json has no exports[\".\"] entry file"
+          }
+        ]
+      },
+      "warnings": [
+        "import-only: refused: package.json has no exports[\".\"] entry file"
+      ]
+    }
+  },
+  {
+    "name": "a folder that cannot be read is refused as unreadable, even without a package.json",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "locked",
+          "readable": false,
+          "pkg": null
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "locked",
+            "source": "external",
+            "dir": "locked",
+            "refused": true,
+            "reason": "some files cannot be read by the web server; make every file readable by all users"
+          }
+        ]
+      },
+      "warnings": [
+        "locked: refused: some files cannot be read by the web server; make every file readable by all users"
+      ]
+    }
+  },
+  {
+    "name": "an order that names an id twice keeps its first place and warns once per unknown id",
+    "input": {
+      "hostVersion": "0.7.0-dev",
+      "bundled": [
+        {
+          "id": "opencop.textbox",
+          "version": "0.7.0-dev",
+          "builtAgainst": "0.7.0-dev",
+          "source": "bundled",
+          "entryUrl": "/plugins/bundled/textbox/index-b.js"
+        }
+      ],
+      "order": [
+        "opencop.textbox",
+        "acme.good",
+        "opencop.textbox",
+        "acme.gone",
+        "acme.gone"
+      ],
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "good",
+          "readable": true,
+          "pkg": {
+            "name": "acme.good",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.good"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "0.7.0-dev",
+        "plugins": [
+          {
+            "id": "opencop.textbox",
+            "version": "0.7.0-dev",
+            "builtAgainst": "0.7.0-dev",
+            "source": "bundled",
+            "entryUrl": "/plugins/bundled/textbox/index-b.js"
+          },
+          {
+            "id": "acme.good",
+            "version": "1.0.0",
+            "builtAgainst": "0.7.0",
+            "source": "external",
+            "entryUrl": "/plugins/external/good/dist/index.js"
+          }
+        ]
+      },
+      "warnings": [
+        "plugin order names acme.gone, which no loadable plugin has; ignored"
+      ]
+    }
+  },
+  {
+    "name": "with no host version every external plugin is refused",
+    "input": {
+      "hostVersion": "",
+      "bundled": [],
+      "order": null,
+      "externalUrl": "/plugins/external",
+      "candidates": [
+        {
+          "dir": "good",
+          "readable": true,
+          "pkg": {
+            "name": "acme.good",
+            "version": "1.0.0",
+            "exports": {
+              ".": "./dist/index.js"
+            },
+            "peerDependencies": {
+              "@opencop/contributions": "0.7.0"
+            },
+            "opencop": {
+              "plugin": {
+                "id": "acme.good"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expected": {
+      "index": {
+        "version": 1,
+        "hostVersion": "",
+        "plugins": [
+          {
+            "id": "acme.good",
+            "source": "external",
+            "dir": "good",
+            "refused": true,
+            "reason": "this OpenCOP's version is unknown, so no external plugin can be checked"
+          }
+        ]
+      },
+      "warnings": [
+        "good: refused: this OpenCOP's version is unknown, so no external plugin can be checked"
+      ]
+    }
+  }
+]

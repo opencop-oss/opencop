@@ -3,7 +3,7 @@
 
 import { Box, Button, Checkbox, Flex, Input, Popover, Portal, Stack } from "@chakra-ui/react";
 import type { ColumnFiltersState } from "@tanstack/react-table";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { FaPlus } from "react-icons/fa";
 import { v4 as uuidv4 } from "uuid";
@@ -27,6 +27,8 @@ export interface ColumnFilterBuilderProps {
     searchValue?: string;
     onSearchChange?: (value: string) => void;
     searchPlaceholder?: string;
+    /** The search input, for a caller that needs to focus it (say, after closing a detail view). */
+    searchInputRef?: Ref<HTMLInputElement>;
     /**
      * Caps how many chips can be applied. Set it on grids whose backend enforces a criteria limit,
      * so reaching the cap disables "+ Add Filter" instead of letting the next chip 400 the page.
@@ -90,7 +92,7 @@ function formatChipLabel(
     fv: ActiveColumnFilterValue,
     t: (k: string) => string,
 ): string {
-    const opLabel = t(`resourceTable.filterOperators.${fv.operator}`);
+    const opLabel = t(`ui:resourceTable.filterOperators.${fv.operator}`);
     if (NO_VALUE_OPERATORS.has(fv.operator)) return `${col.filterDef.label}: ${opLabel}`;
     if (fv.operator === "inList") {
         const labels = (fv.values ?? []).map(
@@ -115,6 +117,7 @@ export function ColumnFilterBuilder({
     searchValue,
     onSearchChange,
     searchPlaceholder,
+    searchInputRef,
     maxFilters,
 }: ColumnFilterBuilderProps): ReactElement {
     const { t } = useTranslation();
@@ -210,6 +213,7 @@ export function ColumnFilterBuilder({
                     onChange={onSearchChange}
                     placeholder={searchPlaceholder}
                     size="sm"
+                    inputRef={searchInputRef}
                 />
             )}
 
@@ -224,7 +228,7 @@ export function ColumnFilterBuilder({
                             closable
                             onClose={() => removeFilterAt(f.id, idx)}
                             // Named per chip so several applied at once stay distinguishable.
-                            closeLabel={t("resourceTable.filterRemove", { filter: chipLabel })}
+                            closeLabel={t("ui:resourceTable.filterRemove", { filter: chipLabel })}
                             colorPalette="brand"
                             size="sm"
                             // The default `sm` tag padding reads tight beside the search input it
@@ -254,12 +258,12 @@ export function ColumnFilterBuilder({
                             disabled={atFilterLimit}
                             title={
                                 atFilterLimit
-                                    ? t("resourceTable.filterLimitReached", { max: maxFilters })
+                                    ? t("ui:resourceTable.filterLimitReached", { max: maxFilters })
                                     : undefined
                             }
                         >
                             <FaPlus size={10} />
-                            {t("resourceTable.addFilter")}
+                            {t("ui:resourceTable.addFilter")}
                         </Button>
                     </Popover.Trigger>
                     <Portal>
@@ -295,7 +299,7 @@ export function ColumnFilterBuilder({
                                                 setPendingValueTo("");
                                                 setPendingValues([]);
                                             }}
-                                            placeholder={t("resourceTable.filterSelectColumn")}
+                                            placeholder={t("ui:resourceTable.filterSelectColumn")}
                                             size="sm"
                                         />
 
@@ -307,7 +311,7 @@ export function ColumnFilterBuilder({
                                                     ? operatorsFor(pendingCol.filterDef).map(
                                                           (op) => ({
                                                               label: t(
-                                                                  `resourceTable.filterOperators.${op}`,
+                                                                  `ui:resourceTable.filterOperators.${op}`,
                                                               ),
                                                               value: op,
                                                           }),
@@ -322,7 +326,7 @@ export function ColumnFilterBuilder({
                                                 setPendingValueTo("");
                                                 setPendingValues([]);
                                             }}
-                                            placeholder={t("resourceTable.filterSelectOperator")}
+                                            placeholder={t("ui:resourceTable.filterSelectOperator")}
                                             size="sm"
                                         />
 
@@ -331,7 +335,7 @@ export function ColumnFilterBuilder({
                                             <Input
                                                 size="sm"
                                                 disabled
-                                                placeholder={t("resourceTable.filterEnterValue")}
+                                                placeholder={t("ui:resourceTable.filterEnterValue")}
                                             />
                                         ) : (
                                             <>
@@ -348,7 +352,7 @@ export function ColumnFilterBuilder({
                                                             value={pendingValue as string}
                                                             onValueChange={setPendingValue}
                                                             placeholder={t(
-                                                                "resourceTable.filterEnterValue",
+                                                                "ui:resourceTable.filterEnterValue",
                                                             )}
                                                             size="sm"
                                                         />
@@ -395,7 +399,7 @@ export function ColumnFilterBuilder({
                                                     <Input
                                                         size="sm"
                                                         placeholder={t(
-                                                            "resourceTable.filterEnterValue",
+                                                            "ui:resourceTable.filterEnterValue",
                                                         )}
                                                         value={pendingValue as string}
                                                         onChange={(e) =>
@@ -415,7 +419,7 @@ export function ColumnFilterBuilder({
                                                         size="sm"
                                                         type="number"
                                                         placeholder={t(
-                                                            "resourceTable.filterEnterValue",
+                                                            "ui:resourceTable.filterEnterValue",
                                                         )}
                                                         value={pendingValue as string}
                                                         onChange={(e) =>
@@ -450,7 +454,7 @@ export function ColumnFilterBuilder({
                                                                 size="sm"
                                                                 type="date"
                                                                 placeholder={t(
-                                                                    "resourceTable.filterFrom",
+                                                                    "ui:resourceTable.filterFrom",
                                                                 )}
                                                                 value={pendingValue as string}
                                                                 onChange={(e) =>
@@ -461,7 +465,7 @@ export function ColumnFilterBuilder({
                                                                 size="sm"
                                                                 type="date"
                                                                 placeholder={t(
-                                                                    "resourceTable.filterTo",
+                                                                    "ui:resourceTable.filterTo",
                                                                 )}
                                                                 value={pendingValueTo as string}
                                                                 onChange={(e) =>
@@ -484,7 +488,7 @@ export function ColumnFilterBuilder({
                                             disabled={!canApply}
                                             onClick={handleApply}
                                         >
-                                            {t("resourceTable.filterApply")}
+                                            {t("ui:resourceTable.filterApply")}
                                         </Button>
                                     </Stack>
                                 </Popover.Body>

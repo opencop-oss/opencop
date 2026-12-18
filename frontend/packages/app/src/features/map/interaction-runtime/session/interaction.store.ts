@@ -12,12 +12,14 @@
  * element when the tool has one (`custody.ts`). React effects subscribe and
  * release; nothing in a React cleanup may destroy domain state.
  *
- * Deliberately NOT packaged: the store is a module-identity-sensitive
- * singleton — packaged and plugin-importable it would join the federation
- * shared-singleton set or split-brain the session.
+ * One store per runtime (`RuntimeState.store`), handed to its readers: React reads
+ * it with `useInteraction` under the runtime's provider, other code is handed the
+ * runtime. Deliberately NOT packaged: plugins read the session through their
+ * tool's scoped session, never this store.
  */
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
+import type { RuntimeState } from "../state";
+import { useInteractionRuntime } from "../RuntimeContext";
 import type { EditSub, IdleSession, Session } from "./session";
 
 export {
@@ -46,31 +48,28 @@ export const IDLE: IdleSession = { kind: "idle" };
 
 const NO_SUB: EditSub = { hotspot: null, dragging: null };
 
-const initialInteractionState: InteractionState = {
+/** The state a runtime starts in: idle, no geometry change seen. */
+export const INITIAL_INTERACTION_STATE: InteractionState = {
     session: IDLE,
     rev: 0,
 };
 
-// Module-private, and a vanilla store rather than a bound hook: the handle
-// never leaves this file, so `setState` cannot be reached from a component,
-// an effect or a test.
-const store = createStore<InteractionState>(() => initialInteractionState);
-
-/** Subscribe a component to a slice of interaction state. */
+/** Subscribe a component to a slice of the interaction state of the runtime it renders under. */
 export function useInteraction<T>(selector: (state: InteractionState) => T): T {
-    return useStore(store, selector);
+    return useStore(useInteractionRuntime().store, selector);
 }
 
 /** Synchronous snapshot for non-React readers (the runtime, `MapManager`). */
-export function getInteractionState(): InteractionState {
-    return store.getState();
+export function getInteractionState(rt: RuntimeState): InteractionState {
+    return rt.store.getState();
 }
 
 /** Change notification for non-React readers; returns the unsubscribe. */
 export function subscribeInteraction(
+    rt: RuntimeState,
     listener: (state: InteractionState, previous: InteractionState) => void,
 ): () => void {
-    return store.subscribe(listener);
+    return rt.store.subscribe(listener);
 }
 
 /**
@@ -79,13 +78,13 @@ export function subscribeInteraction(
  * `no-restricted-syntax` rule in `eslint.config.js`, pinned by
  * `eslint.boundaries.test.ts`. Everything else reads.
  */
-export function setSession(session: Session): void {
-    store.setState({ session });
+export function setSession(rt: RuntimeState, session: Session): void {
+    rt.store.setState({ session });
 }
 
 /** Bump the mutable-element fence after a session element's geometry changed. */
-export function bumpRev(): void {
-    store.setState((s) => ({ rev: s.rev + 1 }));
+export function bumpRev(rt: RuntimeState): void {
+    rt.store.setState((s) => ({ rev: s.rev + 1 }));
 }
 
 /** Fresh edit substate. */
@@ -93,8 +92,8 @@ export function emptySub(): EditSub {
     return NO_SUB;
 }
 
-// Epoch counter — global and monotonic so a (kind, epoch) pair never repeats.
-let epochCounter = 0;
-export function nextEpoch(): number {
-    return ++epochCounter;
+/** The runtime's next epoch: monotonic, so a (kind, epoch) pair never repeats. */
+export function nextEpoch(rt: RuntimeState): number {
+    rt.epoch += 1;
+    return rt.epoch;
 }

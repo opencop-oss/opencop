@@ -13,7 +13,9 @@ export function PredicateSummary({ summary }: PredicateSummaryProps) {
     const { t } = useTranslation();
     return (
         <>
+            {/* `Trans` has no language subscription of its own: it follows a switch because this component's `useTranslation()` re-renders, so it takes that `t`. */}
             <Trans
+                t={t}
                 i18nKey={summary.key}
                 values={summary.values}
                 components={{
@@ -47,7 +49,7 @@ export function PredicateSummary({ summary }: PredicateSummaryProps) {
             {summary.unavailable && (
                 <Box as="span" color="fg.muted" fontStyle="italic">
                     {" — "}
-                    {t("filter.unavailableCondition")}
+                    {t("ui:filter.unavailableCondition")}
                 </Box>
             )}
         </>

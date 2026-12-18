@@ -6,18 +6,18 @@ import type { NumberStyleSpec } from "../specs";
 import { capitalize } from "lodash";
 import { HStack, NumberInput, Text } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
-import { useStyleValue, createStyleChangeHandler } from "../tool.hooks";
+import { useStyleValue, useStyleChangeHandler } from "../tool.hooks";
 
 export function ToolNumber({
     spec,
-    toolKey,
+    elementType,
 }: {
     spec: NumberStyleSpec;
-    toolKey: string;
+    elementType: string;
 }): ReactElement {
     const { t } = useTranslation();
-    const value = useStyleValue(toolKey, spec.label, spec.input.defaultValue);
-    const onChange = createStyleChangeHandler(spec.input, toolKey, spec.label);
+    const value = useStyleValue(elementType, spec.label, spec.input.defaultValue);
+    const onChange = useStyleChangeHandler(spec.input, elementType, spec.label);
     const displayLabel = spec.labelKey
         ? t(spec.labelKey as never, { defaultValue: spec.label })
         : spec.label;

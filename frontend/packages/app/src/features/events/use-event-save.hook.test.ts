@@ -199,7 +199,7 @@ describe("useEventSave", () => {
         expect(mockPatchBroadcast).not.toHaveBeenCalled();
         expect(mockSave).toHaveBeenCalledTimes(1);
 
-        const savedElement = mockSave.mock.calls[0][0];
+        const savedElement = mockSave.mock.calls[0][1];
         expect(savedElement.id).toBe("local-rev-1");
         expect(savedElement.objectId).toBe("event-1");
         expect(savedElement.source).toBe("layer-1");
@@ -259,7 +259,7 @@ describe("useEventSave", () => {
         // source, whereas any broadcast path would set it to the target layer id. This
         // makes the assertion prove the isLocal → saveLocal() route rather than infer it
         // from the absence of broadcast calls.
-        expect(mockSave.mock.calls[0][0].source).toBe("local");
+        expect(mockSave.mock.calls[0][1].source).toBe("local");
         expect(mockCreateBroadcast).not.toHaveBeenCalled();
         expect(mockPatchBroadcast).not.toHaveBeenCalled();
         expect(mockPatchSourceBroadcast).not.toHaveBeenCalled();
@@ -309,7 +309,7 @@ describe("useEventSave", () => {
         expect(mockPatchBroadcast).toHaveBeenCalledTimes(1);
         expect(mockCreateBroadcast).not.toHaveBeenCalled();
 
-        const savedElement = mockSave.mock.calls[0][0];
+        const savedElement = mockSave.mock.calls[0][1];
         expect(savedElement.id).toBe("server-rev-2");
         expect(savedElement.objectId).toBe("server-object-2");
         expect(savedElement.source).toBe("layer-2");
@@ -422,7 +422,7 @@ describe("useEventSave", () => {
             // The element survives the remote delete and is re-saved under the
             // target layer, so the panel keeps a selected event throughout.
             expect(mockSave).toHaveBeenCalledTimes(1);
-            expect(mockSave.mock.calls[0][0].source).toBe("layer-2");
+            expect(mockSave.mock.calls[0][1].source).toBe("layer-2");
         });
 
         it("still re-adds the element when the delete evicts it from the store first", async () => {
@@ -447,7 +447,7 @@ describe("useEventSave", () => {
             // Without the pre-mutation snapshot this saves `undefined` and the
             // event disappears from the map instead of landing on layer-2.
             expect(mockSave).toHaveBeenCalledTimes(1);
-            const savedElement = mockSave.mock.calls[0][0];
+            const savedElement = mockSave.mock.calls[0][1];
             expect(savedElement).toBeDefined();
             expect(savedElement.source).toBe("layer-2");
             expect(savedElement.objectId).toBe(stored.objectId);
@@ -538,7 +538,7 @@ describe("useEventSave", () => {
 
         await expect(result.current()).resolves.toBeUndefined();
 
-        const savedElement = mockSave.mock.calls[0][0];
+        const savedElement = mockSave.mock.calls[0][1];
         expect(savedElement.id).toBe("local-rev-1");
         expect(savedElement.objectId).toBe("event-1");
         expect(savedElement.source).toBe("layer-1");

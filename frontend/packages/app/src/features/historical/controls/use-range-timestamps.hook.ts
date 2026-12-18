@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
-import { formatRangeBounds } from "./range-format";
+import { formatRangeBounds } from "@opencop/ui";
 
 /**
  * Returns minute-precision timestamps for the current range, formatted in the

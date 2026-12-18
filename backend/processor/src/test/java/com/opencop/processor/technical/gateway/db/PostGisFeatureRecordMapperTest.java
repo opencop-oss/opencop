@@ -34,18 +34,19 @@ class PostGisFeatureRecordMapperTest {
     var authorId = UUID.randomUUID();
     long now = System.currentTimeMillis();
 
-    var record = mapper.toRecord(feature("persisted-feature", sourceId, authorId, now));
+    var featureRecord = mapper.toRecord(feature("persisted-feature", sourceId, authorId, now));
 
     assertEquals(
-        UUID.nameUUIDFromBytes("persisted-feature".getBytes(StandardCharsets.UTF_8)), record.id());
-    assertEquals("track", record.kind());
-    assertEquals(sourceId, record.source());
-    assertEquals(authorId, record.authorId());
-    assertEquals("persisted-feature", record.objectId());
-    assertEquals(Instant.ofEpochMilli(now), record.startAt());
-    assertEquals(Instant.ofEpochMilli(now + 60_000), record.staleAt());
-    assertTrue(record.geometryJson().contains("Point"));
-    assertTrue(record.payloadJson().contains("persisted-feature"));
+        UUID.nameUUIDFromBytes("persisted-feature".getBytes(StandardCharsets.UTF_8)),
+        featureRecord.id());
+    assertEquals("track", featureRecord.kind());
+    assertEquals(sourceId, featureRecord.source());
+    assertEquals(authorId, featureRecord.authorId());
+    assertEquals("persisted-feature", featureRecord.objectId());
+    assertEquals(Instant.ofEpochMilli(now), featureRecord.startAt());
+    assertEquals(Instant.ofEpochMilli(now + 60_000), featureRecord.staleAt());
+    assertTrue(featureRecord.geometryJson().contains("Point"));
+    assertTrue(featureRecord.payloadJson().contains("persisted-feature"));
   }
 
   @Test
@@ -126,12 +127,12 @@ class PostGisFeatureRecordMapperTest {
             .build();
     var feature = OpenCopPropertiesParser.writeToFeature(properties, new Point(-75.1652, 39.9526));
 
-    var record = mapper.toRecord(feature);
+    var featureRecord = mapper.toRecord(feature);
     var updatedProperties = OpenCopPropertiesParser.readFromFeature(feature);
 
-    assertEquals(Instant.ofEpochMilli(now), record.startAt());
+    assertEquals(Instant.ofEpochMilli(now), featureRecord.startAt());
     assertEquals(now, updatedProperties.getTimestampz().getStart());
-    assertTrue(record.payloadJson().contains("\"start\":" + now));
+    assertTrue(featureRecord.payloadJson().contains("\"start\":" + now));
   }
 
   @Test
@@ -146,19 +147,22 @@ class PostGisFeatureRecordMapperTest {
     var feature = OpenCopPropertiesParser.writeToFeature(properties, new Point(-75.1652, 39.9526));
 
     var before = System.currentTimeMillis();
-    var record = mapper.toRecord(feature);
+    var featureRecord = mapper.toRecord(feature);
     var after = System.currentTimeMillis();
     var updatedProperties = OpenCopPropertiesParser.readFromFeature(feature);
 
-    assertTrue(!record.startAt().isBefore(Instant.ofEpochMilli(before)));
-    assertTrue(!record.startAt().isAfter(Instant.ofEpochMilli(after)));
+    assertTrue(!featureRecord.startAt().isBefore(Instant.ofEpochMilli(before)));
+    assertTrue(!featureRecord.startAt().isAfter(Instant.ofEpochMilli(after)));
     assertEquals(
-        record.startAt().plus(Duration.ofDays(DEFAULT_STALE_DAYS_OFFSET)), record.staleAt());
+        featureRecord.startAt().plus(Duration.ofDays(DEFAULT_STALE_DAYS_OFFSET)),
+        featureRecord.staleAt());
     assertEquals(
-        record.startAt(), Instant.ofEpochMilli(updatedProperties.getTimestampz().getStart()));
+        featureRecord.startAt(),
+        Instant.ofEpochMilli(updatedProperties.getTimestampz().getStart()));
     assertEquals(
-        record.staleAt(), Instant.ofEpochMilli(updatedProperties.getTimestampz().getStale()));
-    assertTrue(record.payloadJson().contains("\"timestampz\""));
+        featureRecord.staleAt(),
+        Instant.ofEpochMilli(updatedProperties.getTimestampz().getStale()));
+    assertTrue(featureRecord.payloadJson().contains("\"timestampz\""));
   }
 
   private static Feature feature(String objectId, UUID sourceId, UUID authorId, long now) {

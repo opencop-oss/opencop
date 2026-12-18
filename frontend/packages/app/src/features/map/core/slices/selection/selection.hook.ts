@@ -8,7 +8,8 @@ import type { SelectionActions, SelectionState } from "./selection.slice";
 export const useSelectionState = <T>(selector: (state: SelectionState) => T): T =>
     useMapStore(selector);
 
-export const useSelectionActions = (): SelectionActions =>
+/** The actions a component may call; recording a selection act is host code's. */
+export const useSelectionActions = (): Omit<SelectionActions, "recordSelectionAct"> =>
     useMapStore(
         useShallow((state) => ({
             select: state.select,

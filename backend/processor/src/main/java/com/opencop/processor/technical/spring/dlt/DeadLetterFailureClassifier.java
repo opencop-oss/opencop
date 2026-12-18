@@ -10,6 +10,7 @@ import com.opencop.core.sdk.ports.gateway.repository.RepositoryException;
 import com.opencop.core.sdk.ports.gateway.repository.RepositoryExceptionCodes;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.RawDataParsingException;
 import com.opencop.core.sdk.technical.mapper.engine.MapperEngineException;
+import com.opencop.processor.ports.business.usecase.event.ImportBlobAccessException;
 import com.opencop.processor.ports.business.usecase.event.MissingHeaderException;
 import java.sql.SQLException;
 import org.apache.kafka.common.KafkaException;
@@ -20,6 +21,10 @@ final class DeadLetterFailureClassifier {
   private DeadLetterFailureClassifier() {}
 
   static DeadLetterHeaders.FailureKind classify(Throwable failure) {
+    // Whatever the store threw, the record is not at fault: it is replayed once the store is back.
+    if (hasCause(failure, ImportBlobAccessException.class)) {
+      return DeadLetterHeaders.FailureKind.INFRA;
+    }
     var root = rootCause(failure);
     if (isUnsupported(root)) {
       return DeadLetterHeaders.FailureKind.CONTROL_UNSUPPORTED;

@@ -19,7 +19,7 @@ outside this demo's scope and remain the operator's responsibility.
 
 ## Lifecycle and reset
 
-**Demo behavior.** OpenBao keeps the secrets Core writes at runtime, such as connection credentials, mTLS material, and map-tile tokens, on the `openbao-data` volume. It initializes itself on the first start against an empty volume, creating the fixed token that Core and Connect read, and unseals itself with a static key on every later start. `docker compose stop`, plain `docker compose down`, and `docker compose up` keep this data together with the other services' volumes. `docker compose down -v` deletes all of it, including OpenBao's data and the default map and banners.
+**Demo behavior.** OpenBao keeps the secrets Core writes at runtime, such as connection credentials and map-tile tokens, on the `openbao-data` volume. It initializes itself on the first start against an empty volume, creating the fixed token that Core and Connect read, and unseals itself with a static key on every later start. `docker compose stop`, plain `docker compose down`, and `docker compose up` keep this data together with the other services' volumes. `docker compose down -v` deletes all of it, including OpenBao's data and the default map and banners.
 
 **Practical consequence.** Pause and resume the demo with `docker compose stop` and `docker compose up --wait --wait-timeout 900`. Reset it completely with:
 

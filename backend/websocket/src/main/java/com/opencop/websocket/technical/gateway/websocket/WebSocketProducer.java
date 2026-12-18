@@ -34,8 +34,24 @@ public class WebSocketProducer implements SocketProducer {
   }
 
   @Override
+  public boolean sendToSession(
+      String sessionId,
+      String destination,
+      byte[] event,
+      Map<String, String> headers,
+      boolean compress) {
+    return template.sendToSession(sessionId, destination, event, headers, compress);
+  }
+
+  @Override
   public void broadcast(String topic, byte[] event, boolean compress) {
     template.broadcast(topic, event, compress);
+  }
+
+  @Override
+  public void broadcast(
+      String destination, byte[] event, Map<String, String> headers, boolean compress) {
+    template.broadcast(destination, event, headers, compress);
   }
 
   @Override

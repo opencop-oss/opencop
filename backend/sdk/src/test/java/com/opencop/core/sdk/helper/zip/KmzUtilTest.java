@@ -79,6 +79,35 @@ class KmzUtilTest {
     assertNull(exception.getCause());
   }
 
+  /** A KMZ is a zip a mapper reads into memory: one past the limits is refused, not unzipped. */
+  @Test
+  void unwrap_to_kml_if_needed_refuses_a_kmz_with_more_entries_than_allowed() throws Exception {
+    var entries = new ZipEntryData[KmzUtil.MAX_ENTRIES + 1];
+    entries[0] = entry("doc.kml", "<kml/>".getBytes(StandardCharsets.UTF_8));
+    for (int index = 1; index < entries.length; index++) {
+      entries[index] = entry("images/icon-" + index + ".png", new byte[] {1});
+    }
+    byte[] kmz = zip(entries);
+
+    MapperEngineException exception =
+        assertThrows(MapperEngineException.class, () -> KmzUtil.unwrapToKmlIfNeeded(kmz));
+
+    assertEquals(KmzUtil.TOO_LARGE, exception.getCode());
+  }
+
+  @Test
+  void unwrap_to_kml_if_needed_refuses_a_kmz_that_unzips_past_the_limit() throws Exception {
+    byte[] kmz =
+        zip(
+            entry("doc.kml", "<kml/>".getBytes(StandardCharsets.UTF_8)),
+            entry("images/huge.png", new byte[Math.toIntExact(KmzUtil.MAX_INFLATED_BYTES + 1)]));
+
+    MapperEngineException exception =
+        assertThrows(MapperEngineException.class, () -> KmzUtil.unwrapToKmlIfNeeded(kmz));
+
+    assertEquals(KmzUtil.TOO_LARGE, exception.getCode());
+  }
+
   private static ZipEntryData entry(String name, byte[] bytes) {
     return new ZipEntryData(name, bytes);
   }

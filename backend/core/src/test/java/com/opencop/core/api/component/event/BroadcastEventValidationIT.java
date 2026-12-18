@@ -32,6 +32,7 @@ import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
 import com.opencop.core.sdk.technical.gateway.db.iam.ServerRole;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
+import com.opencop.core.sdk.technical.model.opencop.elements.Element;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import java.time.Instant;
 import java.util.List;
@@ -45,6 +46,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @ComponentWebIT(classes = BroadcastEventValidationWebTestApplication.class)
 class BroadcastEventValidationIT extends AbstractWebIT {
+
+  private static final String POINT_ELEMENT = "point";
 
   private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440181");
   private static final UUID TARGET_LAYER = UUID.fromString("550e8400-e29b-41d4-a716-446655440182");
@@ -287,8 +290,10 @@ class BroadcastEventValidationIT extends AbstractWebIT {
     verifyNoInteractions(producer);
   }
 
+  /** A stored row naming another layer is corrupt: the request is not at fault. */
   @Test
-  void deleteEvent_whenPersistedTargetLayerDoesNotMatchPath_returnsBadRequest() throws Exception {
+  void deleteEvent_whenPersistedTargetLayerDoesNotMatchPath_isRefusedAsAServerError()
+      throws Exception {
     when(userSpecificManager.getUserLayers(USER_ID))
         .thenReturn(
             List.of(
@@ -311,12 +316,12 @@ class BroadcastEventValidationIT extends AbstractWebIT {
                         OBJECT_ID)
                     .with(csrf())
                     .with(authentication(USER_AUTH)))
-            .andExpect(status().isBadRequest())
+            .andExpect(status().isInternalServerError())
             .andReturn();
 
     var error = readResponse(result, GlobalErrorResponse.class);
     assertEquals(
-        "Specified target layer does not match the event source specified", error.message());
+        "The object's latest stored revision cannot be read as that object", error.message());
     verifyNoInteractions(producer);
   }
 
@@ -331,6 +336,7 @@ class BroadcastEventValidationIT extends AbstractWebIT {
     properties.setObjectId(objectId);
     properties.setTimestampz(
         new Timestampz(now, now, Instant.now().plusSeconds(60).toEpochMilli()));
+    properties.setElement(new Element(POINT_ELEMENT));
     return OpenCopPropertiesParser.writeToFeature(properties, geometry);
   }
 

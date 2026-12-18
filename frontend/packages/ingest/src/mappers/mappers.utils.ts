@@ -1,13 +1,6 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import {
-    ArrowStyle,
-    ShapeStyle,
-    StrokeStyle,
-    StrokePattern,
-    TextBoxStyle,
-} from "@opencop/elements";
 import type { ElementClass, ElementMeta } from "@opencop/elements";
 import type { ElementMessage } from "@opencop/proto";
 import * as uuid from "uuid";
@@ -31,66 +24,6 @@ function normalizeTimestamp(value: unknown): number | undefined {
     if (value == null) return undefined;
     const timestamp = Number(value);
     return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : undefined;
-}
-
-export function pattern(string: string): StrokePattern {
-    let pattern: StrokePattern;
-
-    switch (string) {
-        case "solid":
-            pattern = StrokePattern.Solid;
-            break;
-        case "dashed":
-            pattern = StrokePattern.Dashed;
-            break;
-        case "dotted":
-            pattern = StrokePattern.Dotted;
-            break;
-        default:
-            pattern = StrokePattern.Outlined;
-    }
-
-    return pattern;
-}
-
-export function stroke(message: ElementMessage): StrokeStyle {
-    return StrokeStyle.fromProperties({
-        strokeColor: message.values["strokeColor"].string,
-        strokeWeight: message.values["strokeWeight"].double,
-        strokeStyle: message.values["strokeStyle"].string,
-    });
-}
-
-export function arrow(message: ElementMessage): ArrowStyle {
-    return ArrowStyle.fromProperties({
-        strokeColor: message.values["strokeColor"].string,
-        strokeWeight: message.values["strokeWeight"].double,
-        strokeStyle: message.values["strokeStyle"].string,
-        size: message.values["size"]?.double,
-    });
-}
-
-export function shape(message: ElementMessage): ShapeStyle {
-    return ShapeStyle.fromProperties({
-        fillColor: message.values["fillColor"].string,
-        strokeColor: message.values["strokeColor"].string,
-        strokeWeight: message.values["strokeWeight"].double,
-        strokeStyle: message.values["strokeStyle"].string,
-    });
-}
-
-/** Shape style plus the box's content and how it is drawn; every field defaults if absent. */
-export function textBox(message: ElementMessage): TextBoxStyle {
-    return TextBoxStyle.fromProperties({
-        fillColor: message.values["fillColor"]?.string,
-        strokeColor: message.values["strokeColor"]?.string,
-        strokeWeight: message.values["strokeWeight"]?.double,
-        strokeStyle: message.values["strokeStyle"]?.string,
-        text: message.values["text"]?.string,
-        textColor: message.values["textColor"]?.string,
-        textSize: message.values["textSize"]?.double,
-        textVisible: message.values["textVisible"]?.bool,
-    });
 }
 
 /**

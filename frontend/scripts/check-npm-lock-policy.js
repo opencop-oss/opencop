@@ -3,13 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
-const lockfilePath = resolve(repoRoot, "package-lock.json");
 const allowlistPath = resolve(__dirname, "check-npm-lock-policy.allowlist.json");
 
 const minReleaseAgeDays = Number.parseInt(process.env.NPM_LOCK_POLICY_MIN_AGE_DAYS || "7", 10);
@@ -27,145 +26,254 @@ const iocFragments = ["tanstack/setup", "router_init.js", "tanstack_runner"];
 const iocPackages = new Set(["plain-crypto-js"]);
 const iocVersions = new Set(["axios@1.14.1", "axios@0.30.4"]);
 
-const lockfileRaw = readFileSync(lockfilePath, "utf8");
-const lockfile = JSON.parse(lockfileRaw);
-const packages = lockfile.packages || {};
-const allowlist = JSON.parse(readFileSync(allowlistPath, "utf8"));
-
-if (!Number.isFinite(minReleaseAgeDays) || minReleaseAgeDays < 0) {
-    throw new Error(`Invalid NPM_LOCK_POLICY_MIN_AGE_DAYS value: ${process.env.NPM_LOCK_POLICY_MIN_AGE_DAYS}`);
+if (isMain()) {
+    await main(process.argv.slice(2));
 }
 
-if (!Array.isArray(allowlist)) {
-    throw new Error("scripts/check-npm-lock-policy.allowlist.json must contain a JSON array.");
-}
+/**
+ * Checks one lockfile: `--lockfile <path>` (default: this repository's `package-lock.json`).
+ * `--allow-local-opencop-tarballs` accepts our packages installed from release tarballs on
+ * disk; only the plugin consumer test passes it, so every other lockfile still refuses an
+ * opaque `@opencop/*` tarball. Exits 1 on any policy error.
+ */
+async function main(args) {
+    const lockfilePath = lockfilePathFrom(args);
+    const allowLocalOwnTarballs = args.includes("--allow-local-opencop-tarballs");
+    const lockfileRaw = readFileSync(lockfilePath, "utf8");
+    const lockfile = JSON.parse(lockfileRaw);
+    const packages = lockfile.packages || {};
+    const workspaces = packages[""]?.workspaces ?? [];
+    const allowlist = JSON.parse(readFileSync(allowlistPath, "utf8"));
 
-const errors = [];
-const warnings = [];
-const entriesToCheck = [];
-
-const activeAllowlist = allowlist.filter((entry) => {
-    const validation = validateAllowlistEntry(entry);
-
-    if (!validation.valid) {
-        warnings.push(`Ignoring invalid npm lockfile policy allowlist entry: ${validation.reason}`);
-        return false;
+    if (!Number.isFinite(minReleaseAgeDays) || minReleaseAgeDays < 0) {
+        throw new Error(`Invalid NPM_LOCK_POLICY_MIN_AGE_DAYS value: ${process.env.NPM_LOCK_POLICY_MIN_AGE_DAYS}`);
     }
 
-    const until = Date.parse(entry.until);
-    return until > Date.now();
-});
-
-for (const fragment of iocFragments) {
-    if (lockfileRaw.includes(fragment)) {
-        errors.push(`Known npm incident IOC found in package-lock.json: ${fragment}`);
-    }
-}
-
-for (const [path, entry] of Object.entries(packages)) {
-    if (path === "") {
-        continue;
+    if (!Array.isArray(allowlist)) {
+        throw new Error("scripts/check-npm-lock-policy.allowlist.json must contain a JSON array.");
     }
 
-    if (entry.link === true || entry.inBundle === true) {
-        continue;
+    const errors = [];
+    const warnings = [];
+    const entriesToCheck = [];
+
+    const activeAllowlist = allowlist.filter((entry) => {
+        const validation = validateAllowlistEntry(entry);
+
+        if (!validation.valid) {
+            warnings.push(`Ignoring invalid npm lockfile policy allowlist entry: ${validation.reason}`);
+            return false;
+        }
+
+        const until = Date.parse(entry.until);
+        return until > Date.now();
+    });
+
+    for (const fragment of iocFragments) {
+        if (lockfileRaw.includes(fragment)) {
+            errors.push(`Known npm incident IOC found in package-lock.json: ${fragment}`);
+        }
     }
 
-    const name = packageNameFor(path, entry);
-    const version = entry.version;
+    for (const [path, entry] of Object.entries(packages)) {
+        if (path === "") {
+            continue;
+        }
 
-    if (!name) {
-        errors.push(`${path}: could not determine package name.`);
-        continue;
-    }
+        // A plugin built outside this repository installs our packages from release tarballs on
+        // disk: not a download, and never resolved by name from a registry.
+        if (allowLocalOwnTarballs && isLocalOwnTarball(path, entry)) {
+            continue;
+        }
 
-    if (!version) {
-        errors.push(`${path}: missing package version.`);
-        continue;
-    }
-
-    if (iocPackages.has(name) || iocVersions.has(`${name}@${version}`)) {
-        errors.push(`${path}: known malicious package/version ${name}@${version} is not allowed.`);
-    }
-
-    if (!entry.resolved) {
-        errors.push(`${path}: missing resolved URL.`);
-        continue;
-    }
-
-    if (!registryPrefixes.some((prefix) => entry.resolved.startsWith(prefix))) {
-        errors.push(`${path}: resolved URL is not an allowed npm registry tarball: ${entry.resolved}`);
-        continue;
-    }
-
-    entriesToCheck.push({ path, name, version });
-}
-
-const versionsByName = new Map();
-for (const entry of entriesToCheck) {
-    if (!versionsByName.has(entry.name)) {
-        versionsByName.set(entry.name, new Set());
-    }
-    versionsByName.get(entry.name).add(entry.version);
-}
-
-const publishTimesById = await fetchPublishTimes(versionsByName);
-
-for (const entry of entriesToCheck) {
-    const id = packageId(entry.name, entry.version);
-    const publishedAt = publishTimesById.get(id);
-
-    if (!publishedAt) {
-        errors.push(`${entry.path}: registry metadata did not include publish time for ${id}.`);
-        continue;
-    }
-
-    if (publishedAt > cutoff) {
-        const allowlistEntry = activeAllowlist.find((candidate) => matchesAllowlist(candidate, entry, publishedAt));
-
-        if (allowlistEntry) {
-            warnings.push(
-                `${entry.path}: allowed temporary exception for ${id}, published ${publishedAt.toISOString()}, until ${allowlistEntry.until}`,
+        if (isOwnScopeDownload(path, entry, workspaces)) {
+            errors.push(
+                `${path}: @opencop/* is this repository's scope; it must be a link to a workspace folder, not a download.`,
             );
             continue;
         }
 
-        errors.push(
-            [
-                `${entry.path}: ${id} was published too recently.`,
-                `published=${publishedAt.toISOString()}`,
-                `age=${formatAge(Date.now() - publishedAt.getTime())}`,
-                `required>=${minReleaseAgeDays}d`,
-            ].join(" "),
-        );
+        // npm writes a link record only for a workspace (or a `file:` dependency, which we do not
+        // use), so a link to any other folder installs code no gate below has looked at.
+        if (entry.link === true) {
+            if (!isWorkspaceFolder(entry.resolved ?? "", workspaces)) {
+                errors.push(`${path}: a link must point at a workspace folder, not ${entry.resolved}.`);
+            }
+            continue;
+        }
+
+        if (entry.inBundle === true) {
+            continue;
+        }
+
+        if (isWorkspaceFolder(path, workspaces) && !entry.resolved && !entry.integrity) {
+            continue;
+        }
+
+        const name = packageNameFor(path, entry);
+        const version = entry.version;
+
+        if (!name) {
+            errors.push(`${path}: could not determine package name.`);
+            continue;
+        }
+
+        if (!version) {
+            errors.push(`${path}: missing package version.`);
+            continue;
+        }
+
+        if (iocPackages.has(name) || iocVersions.has(`${name}@${version}`)) {
+            errors.push(`${path}: known malicious package/version ${name}@${version} is not allowed.`);
+        }
+
+        if (!entry.resolved) {
+            errors.push(`${path}: missing resolved URL.`);
+            continue;
+        }
+
+        if (!registryPrefixes.some((prefix) => entry.resolved.startsWith(prefix))) {
+            errors.push(`${path}: resolved URL is not an allowed npm registry tarball: ${entry.resolved}`);
+            continue;
+        }
+
+        entriesToCheck.push({ path, name, version });
     }
-}
 
-printSummary(entriesToCheck, versionsByName);
-
-if (activeAllowlist.length > 0) {
-    console.log("Active npm lockfile policy exceptions:");
-    for (const entry of activeAllowlist) {
-        const scope = entry.lockfilePath ? `${entry.name}@${entry.version} at ${entry.lockfilePath}` : `${entry.name}@${entry.version}`;
-        console.log(`  - ${scope} until ${entry.until}: ${entry.reason || "no reason provided"}`);
+    const versionsByName = new Map();
+    for (const entry of entriesToCheck) {
+        if (!versionsByName.has(entry.name)) {
+            versionsByName.set(entry.name, new Set());
+        }
+        versionsByName.get(entry.name).add(entry.version);
     }
-} else {
-    console.log("Active npm lockfile policy exceptions: none");
-}
 
-for (const warning of warnings) {
-    console.warn(`WARN: ${warning}`);
-}
+    const publishTimesById = await fetchPublishTimes(versionsByName);
 
-if (errors.length > 0) {
-    console.error("\nNPM lockfile policy check failed:");
-    for (const error of errors) {
-        console.error(`  - ${error}`);
+    for (const entry of entriesToCheck) {
+        const id = packageId(entry.name, entry.version);
+        const publishedAt = publishTimesById.get(id);
+
+        if (!publishedAt) {
+            errors.push(`${entry.path}: registry metadata did not include publish time for ${id}.`);
+            continue;
+        }
+
+        if (publishedAt > cutoff) {
+            const allowlistEntry = activeAllowlist.find((candidate) => matchesAllowlist(candidate, entry, publishedAt));
+
+            if (allowlistEntry) {
+                warnings.push(
+                    `${entry.path}: allowed temporary exception for ${id}, published ${publishedAt.toISOString()}, until ${allowlistEntry.until}`,
+                );
+                continue;
+            }
+
+            errors.push(
+                [
+                    `${entry.path}: ${id} was published too recently.`,
+                    `published=${publishedAt.toISOString()}`,
+                    `age=${formatAge(Date.now() - publishedAt.getTime())}`,
+                    `required>=${minReleaseAgeDays}d`,
+                ].join(" "),
+            );
+        }
     }
-    process.exit(1);
+
+    printSummary(entriesToCheck, versionsByName);
+
+    if (activeAllowlist.length > 0) {
+        console.log("Active npm lockfile policy exceptions:");
+        for (const entry of activeAllowlist) {
+            const scope = entry.lockfilePath ? `${entry.name}@${entry.version} at ${entry.lockfilePath}` : `${entry.name}@${entry.version}`;
+            console.log(`  - ${scope} until ${entry.until}: ${entry.reason || "no reason provided"}`);
+        }
+    } else {
+        console.log("Active npm lockfile policy exceptions: none");
+    }
+
+    for (const warning of warnings) {
+        console.warn(`WARN: ${warning}`);
+    }
+
+    if (errors.length > 0) {
+        console.error("\nNPM lockfile policy check failed:");
+        for (const error of errors) {
+            console.error(`  - ${error}`);
+        }
+        process.exit(1);
+    }
+
+    console.log("NPM lockfile policy check passed.");
 }
 
-console.log("NPM lockfile policy check passed.");
+/** True when this file is the process's entry point rather than imported (by its tests). */
+function isMain() {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+}
+
+/** The lockfile to check: `--lockfile <path>` or `--lockfile=<path>`, else this repository's. */
+export function lockfilePathFrom(args) {
+    for (const [index, arg] of args.entries()) {
+        if (arg === "--lockfile") {
+            if (!args[index + 1]) throw new Error("--lockfile needs a path");
+            return resolve(args[index + 1]);
+        }
+        if (arg.startsWith("--lockfile=")) return resolve(arg.slice("--lockfile=".length));
+    }
+    return resolve(repoRoot, "package-lock.json");
+}
+
+/**
+ * True for a path where npm records a workspace folder itself (`packages/ui`): a path with no
+ * `node_modules/` segment that matches one of the root's `workspaces` globs. npm's record of our
+ * own source carries no `resolved` or `integrity`, so the gate skips such a record only when it has
+ * neither; one that names a download is gated like any other. A workspace's own installed
+ * dependency (`packages/ui/node_modules/<lib>`) is not a workspace folder, and stays gated.
+ */
+export function isWorkspaceFolder(path, workspaces) {
+    if (path.split("/").includes("node_modules")) return false;
+    return workspaces.some((glob) => globToRegExp(glob).test(path));
+}
+
+/** True for a path where npm installs an `@opencop/*` package: its last `node_modules/` segment names one. */
+export function isInstalledOwnScope(path) {
+    const marker = "node_modules/";
+    const index = path.lastIndexOf(marker);
+    return index !== -1 && path.slice(index + marker.length).startsWith("@opencop/");
+}
+
+/**
+ * True for an installed `@opencop/*` package (a path with a `node_modules/` segment) that is not
+ * a link to one of this repository's workspace folders. Every `@opencop/*` package is ours, so
+ * one that would be downloaded means the scope was taken on a registry: refuse it outright.
+ */
+export function isOwnScopeDownload(path, entry, workspaces) {
+    if (!isInstalledOwnScope(path)) return false;
+    return !(entry.link === true && isWorkspaceFolder(entry.resolved ?? "", workspaces));
+}
+
+/**
+ * True for one of our packages installed from a release tarball on disk (`resolved` is a
+ * `file:` path to a `.tgz`). The gate accepts one only with `--allow-local-opencop-tarballs`.
+ */
+export function isLocalOwnTarball(path, entry) {
+    if (!isInstalledOwnScope(path)) return false;
+    const resolved = entry.resolved ?? "";
+    return resolved.startsWith("file:") && resolved.endsWith(".tgz");
+}
+
+/** A `workspaces` glob as a whole-path pattern: `*` is one path segment, `**` any number. */
+function globToRegExp(glob) {
+    const pattern = glob
+        .replace(/\/+$/, "")
+        .split(/(\*\*|\*)/)
+        .map((part) =>
+            part === "**" ? ".*" : part === "*" ? "[^/]*" : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+        )
+        .join("");
+    return new RegExp(`^${pattern}$`);
+}
 
 function packageNameFor(path, entry) {
     if (entry.name) {

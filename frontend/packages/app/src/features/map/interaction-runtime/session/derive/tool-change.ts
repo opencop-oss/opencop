@@ -24,10 +24,8 @@ export interface ToolChangeEnv {
 
 /**
  * The session half of the activation gate. `canActivate` adds the one
- * per-descriptor precondition on top (the descriptor must have a draw
- * kit); the toolbar's disabled state is this and nothing else, so a
- * popover tool — which has no draw to activate — is still offered
- * whenever a tool change would be legal.
+ * per-descriptor precondition on top (the descriptor must be registered);
+ * the toolbar's disabled state is this and nothing else.
  */
 export function canChangeTool(session: Session, env: ToolChangeEnv): boolean {
     if (env.isHistorical) return false;

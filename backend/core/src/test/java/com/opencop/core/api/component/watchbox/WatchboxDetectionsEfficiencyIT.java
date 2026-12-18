@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.opencop.core.api.component.support.AbstractWebIT;
 import com.opencop.core.api.component.support.FullyQualifiedConfigurationContextInitializer;
 import com.opencop.core.api.component.support.JdbcStatementCounter;
+import com.opencop.core.api.component.support.fixture.ConnectionFixtures;
 import com.opencop.core.api.component.support.fixture.EventFixtures;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.component.ComponentWebIT;
@@ -111,6 +112,8 @@ class WatchboxDetectionsEfficiencyIT extends AbstractWebIT {
     // so leave the shared database as this suite found it.
     resetAll();
     events.reset();
+    // Other component suites share this database without resetting connection fixtures.
+    new ConnectionFixtures(jdbcTemplate, dataSourceRepository, objectMapper).reset();
   }
 
   @Test

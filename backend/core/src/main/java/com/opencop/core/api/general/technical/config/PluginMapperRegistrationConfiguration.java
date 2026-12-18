@@ -5,6 +5,7 @@ package com.opencop.core.api.general.technical.config;
 
 import com.opencop.core.api.general.business.usecase.profile.mapping.PluginMapperCatalogReconciliationUsecase;
 import com.opencop.core.api.general.ports.gateway.profile.MapperCatalogGateway;
+import com.opencop.core.api.general.ports.usecase.profile.mapping.PluginMapperCatalogReconciliation;
 import com.opencop.core.api.general.technical.startup.PluginMapperRegistrar;
 import com.opencop.core.sdk.business.model.integration.mapping.egress.EgressMapperContributions;
 import com.opencop.core.sdk.business.model.integration.mapping.ingress.IngressMapperContributions;
@@ -16,7 +17,7 @@ import org.springframework.context.annotation.Configuration;
 public class PluginMapperRegistrationConfiguration {
 
   @Bean
-  PluginMapperCatalogReconciliationUsecase pluginMapperCatalogReconciliationUsecase(
+  PluginMapperCatalogReconciliation pluginMapperCatalogReconciliationUsecase(
       IngressMapperContributions ingressContributions,
       EgressMapperContributions egressContributions,
       MapperProfileService mappers,
@@ -26,8 +27,7 @@ public class PluginMapperRegistrationConfiguration {
   }
 
   @Bean
-  PluginMapperRegistrar pluginMapperRegistrar(
-      PluginMapperCatalogReconciliationUsecase usecase, StartupLeader startupLeader) {
-    return new PluginMapperRegistrar(usecase, startupLeader);
+  PluginMapperRegistrar pluginMapperRegistrar(PluginMapperCatalogReconciliation usecase) {
+    return new PluginMapperRegistrar(usecase);
   }
 }

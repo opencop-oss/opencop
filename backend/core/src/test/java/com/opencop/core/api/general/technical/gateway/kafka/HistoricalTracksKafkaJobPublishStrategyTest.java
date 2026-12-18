@@ -112,18 +112,19 @@ class HistoricalTracksKafkaJobPublishStrategyTest {
     @SuppressWarnings("unchecked")
     var recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(recordCaptor.capture());
-    ProducerRecord<String, byte[]> record = recordCaptor.getValue();
-    assertEquals(submission.topic(), record.topic());
-    assertEquals(submission.key(), record.key());
-    assertTrue(Arrays.equals(payload, record.value()));
-    assertEquals(2, record.headers().toArray().length);
+    ProducerRecord<String, byte[]> producerRecord = recordCaptor.getValue();
+    assertEquals(submission.topic(), producerRecord.topic());
+    assertEquals(submission.key(), producerRecord.key());
+    assertTrue(Arrays.equals(payload, producerRecord.value()));
+    assertEquals(2, producerRecord.headers().toArray().length);
     assertEquals(
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-        new String(record.headers().lastHeader("traceparent").value()));
-    assertEquals("vendor=ok", new String(record.headers().lastHeader("tracestate").value()));
-    assertNull(record.headers().lastHeader("x-user-id"));
+        new String(producerRecord.headers().lastHeader("traceparent").value()));
+    assertEquals(
+        "vendor=ok", new String(producerRecord.headers().lastHeader("tracestate").value()));
+    assertNull(producerRecord.headers().lastHeader("x-user-id"));
     Set<String> headerKeys = new HashSet<>();
-    record.headers().forEach(header -> headerKeys.add(header.key()));
+    producerRecord.headers().forEach(header -> headerKeys.add(header.key()));
     assertEquals(Set.of("traceparent", "tracestate"), headerKeys);
   }
 
@@ -153,10 +154,10 @@ class HistoricalTracksKafkaJobPublishStrategyTest {
     @SuppressWarnings("unchecked")
     var recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(recordCaptor.capture());
-    ProducerRecord<String, byte[]> record = recordCaptor.getValue();
-    String traceparent = new String(record.headers().lastHeader("traceparent").value());
+    ProducerRecord<String, byte[]> producerRecord = recordCaptor.getValue();
+    String traceparent = new String(producerRecord.headers().lastHeader("traceparent").value());
     assertTrue(traceparent.startsWith("00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-"));
-    assertNull(record.headers().lastHeader("x-user-id"));
+    assertNull(producerRecord.headers().lastHeader("x-user-id"));
   }
 
   @Test
@@ -174,12 +175,12 @@ class HistoricalTracksKafkaJobPublishStrategyTest {
     @SuppressWarnings("unchecked")
     var recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(recordCaptor.capture());
-    ProducerRecord<String, byte[]> record = recordCaptor.getValue();
-    assertTrue(Arrays.equals(payload, record.value()));
-    assertNull(record.headers().lastHeader("traceparent"));
-    assertNull(record.headers().lastHeader("tracestate"));
-    assertNull(record.headers().lastHeader("x-user-id"));
-    assertEquals(0, record.headers().toArray().length);
+    ProducerRecord<String, byte[]> producerRecord = recordCaptor.getValue();
+    assertTrue(Arrays.equals(payload, producerRecord.value()));
+    assertNull(producerRecord.headers().lastHeader("traceparent"));
+    assertNull(producerRecord.headers().lastHeader("tracestate"));
+    assertNull(producerRecord.headers().lastHeader("x-user-id"));
+    assertEquals(0, producerRecord.headers().toArray().length);
   }
 
   @Test

@@ -10,6 +10,7 @@ import com.opencop.core.api.general.ports.usecase.connection.ConnectionManagemen
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.model.datasource.DataSource;
+import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -62,14 +63,25 @@ public class ExtensionConnections {
   }
 
   /**
-   * The integration the connection binds to, once this runtime registers it, or empty for a
-   * connection bound to none, which carries no extension.
+   * The integration whose extensions the connection carries, once this runtime registers it, or
+   * empty for a connection carrying none.
    */
   Optional<IntegrationConnectionSchemaReference> availableIntegration(DataSource connection) {
-    var integration = Optional.ofNullable(connection.integration());
+    var integration = extensionsIntegration(connection);
     integration.ifPresent(
         reference ->
             ConnectionIntegrationReferencePolicy.assertAvailable(reference, runsHere(reference)));
     return integration;
+  }
+
+  /**
+   * The integration whose extensions the connection carries: none for a connection bound to no
+   * integration, nor for one the host provisions itself, which has no setup to lend them.
+   */
+  Optional<IntegrationConnectionSchemaReference> extensionsIntegration(DataSource connection) {
+    if (!(connection instanceof SocketDataSource)) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(connection.integration());
   }
 }

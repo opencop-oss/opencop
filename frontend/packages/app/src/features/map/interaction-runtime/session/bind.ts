@@ -15,7 +15,7 @@
  */
 import Logger from "js-logger";
 import { Element } from "@opencop/elements";
-import type { DraftRefs, ToolDescriptor } from "@opencop/tools";
+import type { DraftRefs } from "@opencop/tools";
 import type { InputSubscription, InteractionHost } from "../contract";
 import { containedDrawInput, drawInputOf } from "./draw-input";
 import {
@@ -33,8 +33,9 @@ import {
     restart,
     setLocked,
 } from "./commands";
-import { descriptorOf, editModelOf, resolveGrammarContained } from "./grammar-resolution";
+import { descriptorOf, editModelOf, sessionGrammar } from "./grammar-resolution";
 import { bindEditSession } from "./edit-session";
+import type { RuntimeState } from "../state";
 
 const logger = Logger.get("interaction");
 
@@ -42,44 +43,35 @@ const logger = Logger.get("interaction");
 // Store-backed DraftRefs — a grammar's refs ARE the session store
 // ---------------------------------------------------------------------------
 
-function storeBackedRefs(
-    epoch: number,
-    descriptor: ToolDescriptor | undefined,
-    host: InteractionHost,
-): DraftRefs {
+function storeBackedRefs(rt: RuntimeState, epoch: number, host: InteractionHost): DraftRefs {
     const draftOf = () => {
-        const { session } = getInteractionState();
+        const { session } = getInteractionState(rt);
         return session.kind === "draw" && session.epoch === epoch ? session : null;
     };
     return {
         getDraft: () => draftOf()?.draft?.object,
         setDraft: (draft) => {
-            draftCreated(draft, epoch);
+            draftCreated(rt, draft, epoch);
         },
         getLocked: () => draftOf()?.locked ?? 0,
-        setLocked: (locked) => setLocked(locked, epoch),
-        isPlaced: () => isDraftPlaced(),
+        setLocked: (locked) => setLocked(rt, locked, epoch),
+        isPlaced: () => isDraftPlaced(rt),
         onPlace: (draft) => {
-            const { session } = getInteractionState();
-            if (session.kind === "draw") beginDraft(draft, session.epoch);
+            const { session } = getInteractionState(rt);
+            if (session.kind === "draw") beginDraft(rt, draft, session.epoch);
         },
-        onComplete: () => {
-            complete();
+        finish: () => {
+            complete(rt);
         },
         onAbort: () => {
-            restart();
+            restart(rt);
         },
         onUpdate: () => {
-            // Style inputs write element style; a tool may declare them only
-            // when its product is an element (`styleError`).
+            // Style inputs write element style: the drafted element's type declares them.
             const el = draftOf()?.draft?.object;
-            if (!(el instanceof Element) || !descriptor?.style) return;
-            for (const s of descriptor.style) {
-                const value = host.environment.styleValue(
-                    descriptor.id,
-                    s.label,
-                    s.input.defaultValue,
-                );
+            if (!(el instanceof Element)) return;
+            for (const s of host.environment.elementType(el.type)?.style ?? []) {
+                const value = host.environment.styleValue(el.type, s.label, s.input.defaultValue);
                 s.input.onChange(el, value as never);
             }
         },
@@ -95,14 +87,18 @@ function storeBackedRefs(
  * binds nothing of the session's — what the pointer means then is ambient's,
  * another owner in the pointer order.
  */
-export function bindSession(session: Session, host: InteractionHost): InputSubscription[] {
+export function bindSession(
+    rt: RuntimeState,
+    session: Session,
+    host: InteractionHost,
+): InputSubscription[] {
     switch (session.kind) {
         case "idle":
             return [];
         case "draw":
-            return bindDraw(session, host);
+            return bindDraw(rt, session, host);
         case "edit":
-            return bindEdit(session, host);
+            return bindEdit(rt, session, host);
     }
 }
 
@@ -116,25 +112,29 @@ export function bindSession(session: Session, host: InteractionHost): InputSubsc
  * session armed with no draw bindings; a listener that throws is reported and
  * ends the session. Either way the draw is lost, never the map.
  */
-export function bindDraw(session: DrawSession, host: InteractionHost): InputSubscription[] {
-    const descriptor = descriptorOf(session.descriptorId);
+export function bindDraw(
+    rt: RuntimeState,
+    session: DrawSession,
+    host: InteractionHost,
+): InputSubscription[] {
+    const descriptor = descriptorOf(rt, session.descriptorId);
     if (!descriptor) return [];
 
     // A refusal (e.g. measure armed with no shape) or a defect leaves the
     // session armed with no draw subscriptions.
-    const resolved = resolveGrammarContained(descriptor, session.params);
+    const resolved = sessionGrammar(rt, descriptor, session.params);
     if (resolved.kind === "refused") {
         logger.debug(`${resolved.message}; session stays armed without draw bindings.`);
         return [];
     }
-    if (resolved.kind === "defect" || !resolved.grammar) return [];
+    if (resolved.kind === "defect") return [];
     const { grammar } = resolved;
-    const contained = containedDrawInput(drawInputOf(host), (error) => {
+    const contained = containedDrawInput(drawInputOf(rt, host), (error) => {
         host.environment.reportToolDefect(descriptor.id, error);
-        exit();
+        exit(rt);
     });
     try {
-        return grammar.bind(contained.input, storeBackedRefs(session.epoch, descriptor, host));
+        return grammar.bind(contained.input, storeBackedRefs(rt, session.epoch, host));
     } catch (error) {
         for (const subscription of contained.bound) subscription.unsub();
         host.environment.reportToolDefect(descriptor.id, error);
@@ -143,13 +143,17 @@ export function bindDraw(session: DrawSession, host: InteractionHost): InputSubs
 }
 
 /** Bind an EDIT session: the interpreter for the descriptor's edit model (the generic drag model by default). */
-export function bindEdit(session: EditSession, host: InteractionHost): InputSubscription[] {
-    const model = editModelOf(descriptorOf(session.descriptorId));
-    return bindEditSession(model, {
+export function bindEdit(
+    rt: RuntimeState,
+    session: EditSession,
+    host: InteractionHost,
+): InputSubscription[] {
+    const model = editModelOf(descriptorOf(rt, session.descriptorId));
+    return bindEditSession(rt, model, {
         sources: host.sources,
         project: (lngLat) => host.actions.projectToScreen(lngLat),
         getDraft: () => {
-            const { session: current } = getInteractionState();
+            const { session: current } = getInteractionState(rt);
             return current.kind === "edit" ? current.product : null;
         },
     });

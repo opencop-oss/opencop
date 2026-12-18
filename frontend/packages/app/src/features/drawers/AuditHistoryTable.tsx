@@ -97,7 +97,7 @@ export function AuditHistoryTable<TItem extends { id: number }>({
         if (needsEveryRow && canAutoLoad) autoLoadNextPage();
     }, [needsEveryRow, canAutoLoad, autoLoadNextPage]);
 
-    if (isPending) return <Text fontSize="sm">{t("common.loading")}</Text>;
+    if (isPending) return <Text fontSize="sm">{t("common:loading")}</Text>;
     // Without this branch a failed request renders as "no history", telling the admin this
     // resource has never been administered when the truth is that we do not know.
     if (isUnavailable) {
@@ -128,10 +128,10 @@ export function AuditHistoryTable<TItem extends { id: number }>({
                         size="xs"
                         variant="outline"
                         loading={isRefetching}
-                        loadingText={t("common.retry")}
+                        loadingText={t("common:retry")}
                         onClick={refetch}
                     >
-                        {t("common.retry")}
+                        {t("common:retry")}
                     </Button>
                 </HStack>
             )}
@@ -185,12 +185,12 @@ export function AuditHistoryTable<TItem extends { id: number }>({
                         loading={pagingRecoveryState === "pending" || isRefetching}
                         loadingText={
                             pagingRecoveryState === "failed"
-                                ? t("common.retry")
-                                : t("common.refresh")
+                                ? t("common:retry")
+                                : t("common:refresh")
                         }
                         onClick={restartFromFirstPage}
                     >
-                        {pagingRecoveryState === "failed" ? t("common.retry") : t("common.refresh")}
+                        {pagingRecoveryState === "failed" ? t("common:retry") : t("common:refresh")}
                     </Button>
                 </HStack>
             )}
@@ -223,11 +223,11 @@ export function AuditHistoryTable<TItem extends { id: number }>({
                             size="xs"
                             variant="outline"
                             loading={isFetchingNextPage}
-                            loadingText={isFetchNextPageError ? t("common.retry") : labels.loadMore}
+                            loadingText={isFetchNextPageError ? t("common:retry") : labels.loadMore}
                             disabled={isRefetching}
                             onClick={loadNextPage}
                         >
-                            {isFetchNextPageError ? t("common.retry") : labels.loadMore}
+                            {isFetchNextPageError ? t("common:retry") : labels.loadMore}
                         </Button>
                     </HStack>
                 )}

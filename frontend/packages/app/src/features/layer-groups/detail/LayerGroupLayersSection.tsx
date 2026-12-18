@@ -128,7 +128,7 @@ export function LayerGroupLayersSection({
         ],
         [t],
     );
-    const unassignedColumns = useMemo(() => [nameColumn<LayerPoolItem>(t("common.name"))], [t]);
+    const unassignedColumns = useMemo(() => [nameColumn<LayerPoolItem>(t("common:name"))], [t]);
 
     const props = useRelationSection<LayerGroupLayer, LayerPoolItem, LayerRole>({
         assignedQuery: layerGroupQueries.layers(groupId),

@@ -12,19 +12,13 @@ import { useMapbar, useMapbarSync } from "./mapbar.hook";
 import { useEventsNavigationStore } from "~/features/events/events-navigation.store";
 import { getElementKey } from "@opencop/elements";
 
-const { mockClearSelection, mockWatchboxEnabled } = vi.hoisted(() => ({
+const { mockClearSelection } = vi.hoisted(() => ({
     mockClearSelection: vi.fn(),
-    mockWatchboxEnabled: { value: false },
 }));
 
 vi.mock("~/features/map/MapManagerContext", () => ({
     useMapManager: () => ({ clearSelection: mockClearSelection }),
     useHasAuxiliarySource: () => false,
-}));
-
-vi.mock("~/features/admin/runtime-features/use-feature-flag.hook", () => ({
-    useFeatureFlagEnabled: () => false,
-    useBackendFeatureEnabled: () => mockWatchboxEnabled.value,
 }));
 
 vi.mock("@opencop/ingest", () => ({
@@ -72,7 +66,6 @@ function resetAll() {
         listPickPending: false,
     });
     mockClearSelection.mockReset();
-    mockWatchboxEnabled.value = false;
 }
 
 beforeEach(() => {
@@ -136,8 +129,8 @@ describe("useMapbar — lasso vs point-pick priority", () => {
 // ---------------------------------------------------------------------------
 
 describe("useMapbarSync — dismissing a picked element leaves a non-events panel alone", () => {
-    it("closes an open watchbox panel when the backend feature is disabled", () => {
-        act(() => useMapbarStore.getState().openPanel("watchbox"));
+    it("closes an open panel that is not among the visible panels", () => {
+        act(() => useMapbarStore.getState().openPanel("acme"));
 
         renderHook(() => useMapbarSync());
 
@@ -151,10 +144,10 @@ describe("useMapbarSync — dismissing a picked element leaves a non-events pane
         });
 
         act(() => useMapStore.getState().bumpDismiss());
-        act(() => result.current.toggleOpen("imagery"));
+        act(() => result.current.toggleOpen("overlays"));
 
-        expect(useMapbarStore.getState().sidebarPanel).toBe("imagery");
-        expect(result.current.open).toBe("imagery");
+        expect(useMapbarStore.getState().sidebarPanel).toBe("overlays");
+        expect(result.current.open).toBe("overlays");
     });
 
     it("keeps another panel open when leaving the search list without a selection", () => {
@@ -165,10 +158,10 @@ describe("useMapbarSync — dismissing a picked element leaves a non-events pane
             return useMapbar();
         });
 
-        act(() => result.current.toggleOpen("imagery"));
+        act(() => result.current.toggleOpen("overlays"));
 
-        expect(useMapbarStore.getState().sidebarPanel).toBe("imagery");
-        expect(result.current.open).toBe("imagery");
+        expect(useMapbarStore.getState().sidebarPanel).toBe("overlays");
+        expect(result.current.open).toBe("overlays");
     });
 
     it("keeps another panel open while the selected event is unchanged", () => {
@@ -179,9 +172,9 @@ describe("useMapbarSync — dismissing a picked element leaves a non-events pane
             return useMapbar();
         });
 
-        act(() => result.current.toggleOpen("imagery"));
+        act(() => result.current.toggleOpen("overlays"));
 
-        expect(useMapbarStore.getState().sidebarPanel).toBe("imagery");
-        expect(result.current.open).toBe("imagery");
+        expect(useMapbarStore.getState().sidebarPanel).toBe("overlays");
+        expect(result.current.open).toBe("overlays");
     });
 });

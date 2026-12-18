@@ -6,14 +6,14 @@ import { MILS_PER_DEGREE, type AngleUnit } from "@opencop/utils";
 
 /** An angle in degrees as display text in `unit`; translated text comes from `t`. */
 export function formatAngleValue(degrees: number, unit: AngleUnit, t: TFunction): string {
-    const formattedDegrees = t("mapSettings.angleFormats.degrees", {
+    const formattedDegrees = t("shapes:mapSettings.angleFormats.degrees", {
         value: degrees.toFixed(2),
-        unit: t("mapSettings.angleUnitsShort.degrees", { defaultValue: "deg" }),
+        unit: t("shapes:mapSettings.angleUnitsShort.degrees", { defaultValue: "deg" }),
         defaultValue: "{{value}} {{unit}}",
     });
-    const formattedMils = t("mapSettings.angleFormats.mils", {
+    const formattedMils = t("shapes:mapSettings.angleFormats.mils", {
         value: (degrees * MILS_PER_DEGREE).toFixed(1),
-        unit: t("mapSettings.angleUnitsShort.mils", { defaultValue: "mils" }),
+        unit: t("shapes:mapSettings.angleUnitsShort.mils", { defaultValue: "mils" }),
         defaultValue: "{{value}} {{unit}}",
     });
 
@@ -23,7 +23,7 @@ export function formatAngleValue(degrees: number, unit: AngleUnit, t: TFunction)
         case "mils":
             return formattedMils;
         case "both":
-            return t("mapSettings.angleFormats.both", {
+            return t("shapes:mapSettings.angleFormats.both", {
                 degrees: formattedDegrees,
                 mils: formattedMils,
                 defaultValue: "{{degrees}} | {{mils}}",

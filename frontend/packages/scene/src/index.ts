@@ -16,6 +16,18 @@ export { SceneProvider, useScene } from "./react/SceneContext";
 
 export { primitiveId } from "./picking/picking.util";
 
+// Binding a store to the scene
+export {
+    RenderPipeline,
+    type RenderPipelineProps,
+    type RenderSource,
+    type RenderSourceEvent,
+    type SceneWriter,
+    type ObjectOf,
+} from "./binding/RenderPipeline";
+export { heldSource, type HeldSource } from "./binding/held-source";
+export { codec, type ObjectRef, type PrimitiveRef, type RefCodec } from "./binding/ref-codec";
+
 // Batches
 export type { Batch } from "./batches/Batch";
 export { PolygonBatch, PolygonPrimitive } from "./batches/polygon/PolygonBatch";

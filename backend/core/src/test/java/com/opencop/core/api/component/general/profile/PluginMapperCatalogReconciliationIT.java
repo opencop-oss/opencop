@@ -21,9 +21,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
-import com.opencop.core.api.general.business.usecase.profile.mapping.PluginMapperCatalogReconciliationUsecase;
 import com.opencop.core.api.general.ports.gateway.profile.MapperCatalogGateway;
-import com.opencop.core.api.general.technical.config.StartupLeader;
+import com.opencop.core.api.general.ports.usecase.profile.mapping.PluginMapperCatalogReconciliation;
 import com.opencop.core.sdk.business.model.integration.mapping.ingress.IngressMapperContributions;
 import com.opencop.core.sdk.business.model.integration.mapping.ingress.IntegrationIngressMappers;
 import com.opencop.core.sdk.business.model.profile.MapperQualifier;
@@ -60,10 +59,9 @@ class PluginMapperCatalogReconciliationIT extends AbstractDatabaseIT {
   private static final UUID DATA_AUTHORED_MAPPER_ID =
       UUID.fromString("d21bc2ee-0f76-4b8f-a1ad-a13f70e30b81");
 
-  @Autowired private PluginMapperCatalogReconciliationUsecase usecase;
+  @Autowired private PluginMapperCatalogReconciliation usecase;
   @Autowired private MapperProfileService mapperProfileService;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private StartupLeader startupLeader;
   @MockitoSpyBean private IngressMapperContributions contributions;
   @MockitoSpyBean private MapperCatalogGateway catalog;
 
@@ -82,18 +80,6 @@ class PluginMapperCatalogReconciliationIT extends AbstractDatabaseIT {
     assertThat(jdbc.queryForList("SELECT * FROM profiles.data_mapper WHERE id = ?", MAPPER_ID))
         .hasSize(1);
     assertThat(owningIntegration(MAPPER_ID)).isEqualTo(TEST_INTEGRATION.id());
-  }
-
-  @Test
-  void nonLeaderStartupPerformsNoMapperWrites() throws Exception {
-    jdbc.update("DELETE FROM profiles.data_mapper");
-    jdbc.update("DELETE FROM profiles.mapper");
-    when(startupLeader.isLeader()).thenReturn(false);
-
-    pluginMapperRegistrar.run(null);
-
-    assertThat(jdbc.queryForList("SELECT * FROM profiles.data_mapper WHERE id = ?", MAPPER_ID))
-        .isEmpty();
   }
 
   @Test
@@ -481,16 +467,6 @@ class PluginMapperCatalogReconciliationIT extends AbstractDatabaseIT {
 
     assertThat(mapperArchivedStates(MISSING_MAPPER_ID)).containsExactly(false, false);
     assertThat(mapperHistoryWithoutAvailability(MISSING_MAPPER_ID)).isEqualTo(historyBefore);
-  }
-
-  @Test
-  void nonLeaderStartupPerformsNoLifecycleWrites() throws Exception {
-    insertPluginMapper(MISSING_MAPPER_ID, "Missing mapper", false);
-    when(startupLeader.isLeader()).thenReturn(false);
-
-    pluginMapperRegistrar.run(null);
-
-    assertThat(mapperArchivedStates(MISSING_MAPPER_ID)).containsExactly(false);
   }
 
   @Test

@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { QueryClient } from "@tanstack/react-query";
 import {
     createElement,
     isValidElement,
@@ -21,10 +22,10 @@ import {
 } from "@testing-library/react";
 import i18next, { type i18n as I18n } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { noop, sortBy } from "lodash";
+import { noop } from "lodash";
 import { onTestFinished } from "vitest";
 import { getCurrentTest } from "vitest/suite";
-import { ToolSessionScope, type ToolDescriptor, type ToolSession } from "@opencop/tools";
+import { ToolSessionScope, type ToolSession } from "@opencop/tools";
 import {
     addHostFormatters,
     DisplayPreferencesProvider,
@@ -33,35 +34,38 @@ import {
     type DisplayPreferences,
     type FilterFields,
 } from "@opencop/ui";
-import type {
-    ContributionContext,
-    HostCapabilities,
-    TranslationContribution,
+import {
+    HostServicesProvider,
+    type ContributionContext,
+    type HostCapabilities,
+    type ToolbarItemContribution,
+    type TranslationContribution,
 } from "@opencop/contributions";
 import {
-    createContainment,
     describeOrigin,
     nativeOwner,
     pluginOwner,
-    toolOrigin,
+    toolbarItemOrigin,
     type Containment,
-    type ContainmentLog,
     type ContributionOwner,
     type OwnerKind,
-    type ToolPhase,
 } from "@opencop/contributions/containment";
 import {
-    contributionContextOn,
-    createContextMenuRegistry,
-    createDetailsRegistry,
-    createElementMapperRegistry,
-    createFilterFieldRegistry,
-    createNativeInstaller,
-    createPickResponseRegistry,
-    createToolRegistry,
+    createHost,
+    createInMemoryHostServices,
+    createFeatureAvailability,
+    createSelectionActs,
+    createPanelSwitch,
+    hostFilterFields,
+    ownerServices,
+    OWNER_COMPOSITION,
+    type Host,
     type HostRegistries,
+    type InMemoryHostServices,
+    type InMemoryFeatureAvailability,
+    type InMemorySelectionActs,
 } from "@opencop/contributions/host";
-import { toI18nResources, type Problem } from "@opencop/contributions/validation";
+import { scopedId, type Problem } from "@opencop/contributions/validation";
 
 /**
  * A test value for every {@link HostCapabilities} member. Keyed by the declaration, so
@@ -77,17 +81,26 @@ const TEST_CAPABILITIES: { readonly [K in keyof HostCapabilities]: () => HostCap
         setAngleUnit: noop,
         angleOrientation: "ccw",
     }),
-    // Replaced, at render, by the fields the plugin registered.
-    filterFields: (): FilterFields => ({ fields: [] }),
+    // The host's own fields, before anything registers.
+    filterFields: (): FilterFields =>
+        hostFilterFields({
+            registered: [],
+            precedence: () => [],
+            attributeNames: [],
+            addAttribute: noop,
+            removeAttribute: noop,
+        }),
     // The session an editor sees while its tool is not the one running.
     toolSession: (): ToolSession => ({
         draft: null,
         params: {},
         phase: "idle",
+        activationBlocked: null,
         setParams: noop,
         invalidate: noop,
         activate: noop,
         cancel: noop,
+        save: noop,
     }),
 };
 
@@ -106,24 +119,26 @@ export interface TestHostOptions {
     readonly ownerKind?: OwnerKind;
     /** The plugin's install, exactly as the host calls it. A native subject passes its own. */
     install(ctx: ContributionContext): void | (() => void);
-    /** Bundles the test host's i18n instance starts with — the strings the plugin reads. */
+    /**
+     * The host's own bundles the code under test reads, registered as the host's — as the
+     * app registers its `translation`. A namespace the host already holds (`@opencop/ui`'s,
+     * `@opencop/contributions`') is refused.
+     */
     readonly translations?: readonly TranslationContribution[];
+    /**
+     * The runtime features this host declares, as the app's build does. Given, a gate on a
+     * feature outside the list is refused, as the app refuses it; omitted, any id is taken.
+     */
+    readonly declaredFeatures?: readonly string[];
     /** Capability values for every render, over the test values. */
     readonly capabilities?: CapabilityOverrides;
-    /**
-     * The innermost wrapper around everything the test host renders, inside the
-     * capabilities: where a context every rendered contribution reads is provided.
-     */
-    readonly wrap?: (children: ReactNode) => ReactElement;
 }
 
 /** What a test host hands the code that installs into it. */
 export interface TestHostEnvironment {
-    /** The registrations an owner makes, into the test host's own registries. */
-    contextFor(owner: ContributionOwner): ContributionContext;
+    /** The test host's own host: its registries, native installer and plugin registrar. */
+    readonly host: Host;
     readonly i18n: I18n;
-    /** The log the host's installers write to: a warning fails the test, as a leak. */
-    readonly log: ContainmentLog;
     /** Record a failure the test must take, as a contained throw is. */
     fail(origin: string, error: unknown): void;
 }
@@ -153,10 +168,23 @@ export type ReadSide<R> = Omit<R, "clear" | `register${string}`>;
 /**
  * What the plugin registered, contained as the host contains it: each of the test host's
  * own registries, read through the same members the host's consumers read. Keyed by
- * {@link HostRegistries}, so a registry added there appears here.
+ * {@link HostRegistries}, so a registry added there appears here — but the translation
+ * registry, which has no read side (a plugin's strings are read through the test host's i18n
+ * instance), and the panel switch, feature availability, selection acts and query client, which are the host's own state
+ * rather than registries.
  */
 export type TestHostContributions = {
-    readonly [K in Exclude<keyof HostRegistries, "containment">]: ReadSide<HostRegistries[K]>;
+    readonly [K in Exclude<
+        keyof HostRegistries,
+        | "containment"
+        | "translations"
+        | "panelSwitch"
+        | "features"
+        | "selectionActs"
+        | "queryClient"
+        | "services"
+        | "ownerPrecedence"
+    >]: ReadSide<HostRegistries[K]>;
 };
 
 function readSide<R extends object>(registry: R): ReadSide<R> {
@@ -177,18 +205,25 @@ const HELD: {
     ) => readonly string[];
 } = {
     tools: (tools) => tools.getAll().map((tool) => tool.id),
+    toolbarItems: (items) => items.getEntries().map(({ item }) => `toolbar item ${item.id}`),
+    elementTypes: (types) => types.getEntries().map(({ registration }) => registration.type),
     elementMappers: (mappers) => mappers.getEntries().map(({ mapper }) => mapper.type),
+    pipelines: (pipelines) => pipelines.getEntries().map(({ pipeline }) => pipeline.id),
+    panels: (panels) => panels.getEntries().map(({ panel }) => `panel ${panel.id}`),
+    backgroundServices: (services) =>
+        services.getEntries().map(({ service }) => `background service ${service.id}`),
     pickResponses: (responses) => responses.entries().map(([id]) => id),
     details: (details) => {
-        const { headers, positions, editForms, infoSections } = details.getSnapshot();
+        const { headers, coordinateRows, editForms, infoSections } = details.getSnapshot();
         return [
             ...headers.map(({ contribution }) => `header ${contribution.type}`),
-            ...positions.map(({ contribution }) => `position ${contribution.type}`),
+            ...coordinateRows.map(({ contribution: c }) => `coordinate row ${c.type}/${c.id}`),
             ...editForms.map(({ contribution: c }) => `edit form ${c.type}/${c.id}`),
             ...infoSections.map(({ contribution: c }) => `info section ${c.type}/${c.id}`),
         ];
     },
     filterFields: (fields) => fields.getEntries().map(({ field }) => field.id),
+    dataSourceSections: (sections) => sections.getEntries().map(({ section }) => section.id),
     contextMenu: (menu) => menu.getEntries().map(({ item }) => item.id),
 };
 
@@ -224,6 +259,19 @@ export interface TestHost {
     /** The capability values a render gets: the test values, with the options' overrides. */
     readonly capabilities: HostCapabilities;
     /**
+     * The in-memory host services an owner's `ctx.host` and `useHost()` are built over:
+     * set a value, read the toasts shown, publish a realtime frame.
+     */
+    readonly services: InMemoryHostServices;
+    /**
+     * The runtime features an owner's `ctx.whileAvailable` gates on: every feature is off
+     * until a test calls `features.set(feature, true)`, which installs the gated
+     * contributions; `set(feature, false)` removes them, newest first.
+     */
+    readonly features: InMemoryFeatureAvailability;
+    /** The map's selection acts: `selectionActs.emit(act)` reaches every `ctx.onSelectionAct` listener. */
+    readonly selectionActs: InMemorySelectionActs;
+    /**
      * Every throw contained so far. A test that expects one reads it with
      * {@link takeFailures}; any left when the test finishes fail it.
      */
@@ -249,10 +297,11 @@ export interface TestHost {
     ): RenderHookResult<Result, Props>;
     /**
      * Run the plugin's own disposer, remove everything it registered, and assert every
-     * registry is empty. Any registration after this is a failure: something the plugin
-     * started outlived its uninstall. A test that never calls it is torn down when it
-     * finishes — a disposer that throws then still fails the test — without the check
-     * that every registry is empty.
+     * registry is empty and the translation registry holds only the namespaces it held
+     * before the install — the shared packages' and the test's own `translations`. Any
+     * registration after this is a failure: something the plugin started outlived its
+     * uninstall. A test that never calls it is torn down when it finishes — a disposer
+     * that throws then still fails the test — without either check.
      */
     uninstall(): void;
 }
@@ -275,23 +324,16 @@ export function unclaimedFailures(
 }
 
 /**
- * A tool with its components contained under the origins the host's render sites use —
- * the toolbar's icon, the popover's content, the editor outlet — for a test that renders
- * them directly rather than through the host's toolbar.
+ * A toolbar item with its icon contained under the origin the host's toolbar uses, for a test
+ * that renders it directly.
  */
-function containToolComponents(
+function containToolbarItemIcon(
     containment: Containment,
     owner: ContributionOwner,
-    tool: ToolDescriptor,
-): ToolDescriptor {
-    const contain = <P extends object>(phase: ToolPhase, Component: ComponentType<P>) =>
-        containment.containComponent(toolOrigin(owner, tool.id, phase), Component);
-    return {
-        ...tool,
-        icon: contain("icon", tool.icon),
-        ...(tool.content ? { content: contain("content", tool.content) } : null),
-        ...(tool.editor ? { editor: contain("editor", tool.editor) } : null),
-    };
+    item: ToolbarItemContribution,
+): ToolbarItemContribution {
+    const origin = toolbarItemOrigin(owner, scopedId(owner.ownerId, item.id));
+    return { ...item, icon: containment.containComponent(origin, item.icon) };
 }
 
 function overlay<T extends object>(value: T, override: Partial<T> | undefined): T {
@@ -309,9 +351,9 @@ export function createNativeTestHost(options: TestHostOptions): TestHost {
     const owner = ownerKind === "plugin" ? pluginOwner(id) : nativeOwner(id);
     return createTestHostCore({
         ...options,
-        attach: ({ contextFor, log, fail }) => {
-            const installer = createNativeInstaller({ log });
-            const dispose = installer.install([{ id, install }], () => contextFor(owner));
+        attach: ({ host, fail }) => {
+            const installer = host.natives;
+            const dispose = installer.install([{ id, install }], () => host.contextFor(owner));
             for (const record of installer.getRecords())
                 if (record.status === "failed" && !record.problems)
                     fail(`${id}:install`, new Error(record.error));
@@ -335,116 +377,86 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
         throw new Error(
             "createTestHost: call it inside a test or a beforeEach hook — a test host belongs to one test",
         );
-    const { id, attach, translations = [], capabilities: defaults, wrap } = options;
+    const { id, attach, translations = [], capabilities: defaults, declaredFeatures } = options;
     let failures: ContainedFailure[] = [];
-    const containment = createContainment({
-        // Recorded, not logged: a contained throw is the test's business.
-        log: { error: noop, warn: noop },
-        onFailure: (origin, error) => failures.push({ origin: describeOrigin(origin), error }),
-    });
 
     const i18n = i18next.createInstance();
     void i18n.init({
         lng: "en",
         fallbackLng: "en",
-        resources: toI18nResources(translations),
+        resources: {},
         initAsync: false,
         interpolation: { escapeValue: false },
     });
     addHostFormatters(i18n);
-    const environment = { translationExists: (key: string) => i18n.exists(key) };
-    const registries: HostRegistries = {
-        containment,
-        tools: createToolRegistry({ containment }),
-        elementMappers: createElementMapperRegistry({ containment }),
-        pickResponses: createPickResponseRegistry(),
-        details: createDetailsRegistry({ containment }),
-        filterFields: createFilterFieldRegistry({ containment, environment }),
-        contextMenu: createContextMenuRegistry({ containment }),
-    };
+
+    let uninstalled = false;
+    const services = createInMemoryHostServices();
+    const features = createFeatureAvailability({ declared: declaredFeatures });
+    const selectionActs = createSelectionActs();
+    const hostCore: Host = createHost({
+        containment: {
+            // A contained throw is recorded, not logged: it is the test's business. A
+            // refusal reaches `problems` and a failed undo `uninstall()`; a warning is a leak.
+            log: {
+                error: noop,
+                warn: (message) => failures.push({ origin: message, error: new Error(message) }),
+            },
+            onFailure: (origin, error) => failures.push({ origin: describeOrigin(origin), error }),
+        },
+        i18n,
+        translations,
+        panelSwitch: createPanelSwitch(),
+        features,
+        selectionActs,
+        queryClient: new QueryClient(),
+        services,
+        ...OWNER_COMPOSITION,
+        // A toolbar item's icon is contained here, under the origin the host's toolbar uses,
+        // since a test renders it directly rather than through the host's toolbar.
+        // A registration after uninstall is the native installer's to catch, not this hook's.
+        decorateContext: (registrant, context) => ({
+            ...context,
+            registerToolbarItem: (item) =>
+                context.registerToolbarItem(
+                    containToolbarItemIcon(registries.containment, registrant, item),
+                ),
+        }),
+    });
+    const { registries } = hostCore;
+    // The shared packages' namespaces and the test's own stay; any other left after uninstall leaked.
+    const hostNamespaces = new Set(registries.translations.held());
     const { filterFields } = registries;
     const contributions: TestHostContributions = {
         tools: readSide(registries.tools),
+        toolbarItems: readSide(registries.toolbarItems),
+        elementTypes: readSide(registries.elementTypes),
         elementMappers: readSide(registries.elementMappers),
+        pipelines: readSide(registries.pipelines),
+        backgroundServices: readSide(registries.backgroundServices),
+        panels: readSide(registries.panels),
         pickResponses: readSide(registries.pickResponses),
         details: readSide(registries.details),
         filterFields: readSide(registries.filterFields),
+        dataSourceSections: readSide(registries.dataSourceSections),
         contextMenu: readSide(registries.contextMenu),
     };
 
-    let uninstalled = false;
-
-    /**
-     * The context `registrant` registers through: the host's own, on the test host's
-     * registries — refusing, as a leak, anything registered once uninstalled. A tool's
-     * components are contained here, under the origins the host's render sites use,
-     * since a test renders them directly rather than through the host's toolbar.
-     */
-    const contextFor = (registrant: ContributionOwner): ContributionContext => {
-        const host = contributionContextOn(registries, registrant);
-        const leak = (what: string) => {
-            failures.push({
-                origin: `${id}:${what}:registered after uninstall`,
-                error: new Error(
-                    `${id} registered ${what} after uninstall: something it started outlived its disposer`,
-                ),
-            });
-            return noop;
-        };
-        return {
-            registerTool: (tool) =>
-                uninstalled
-                    ? leak(`tools/${tool.id}`)
-                    : host.registerTool(containToolComponents(containment, registrant, tool)),
-            registerElementMapper: (mapper) =>
-                uninstalled
-                    ? leak(`elementMappers/${mapper.type}`)
-                    : host.registerElementMapper(mapper),
-            registerPickResponse: (key, response) =>
-                uninstalled
-                    ? leak(`pickResponses/${key}`)
-                    : host.registerPickResponse(key, response),
-            registerDetailsHeader: (header) =>
-                uninstalled
-                    ? leak(`detailsHeaders/${header.type}`)
-                    : host.registerDetailsHeader(header),
-            registerDetailsPosition: (position) =>
-                uninstalled
-                    ? leak(`detailsPositions/${position.type}`)
-                    : host.registerDetailsPosition(position),
-            registerDetailsEditForm: (form) =>
-                uninstalled
-                    ? leak(`detailsEditForms/${form.type}/${form.id}`)
-                    : host.registerDetailsEditForm(form),
-            registerDetailsInfoSection: (section) =>
-                uninstalled
-                    ? leak(`detailsInfoSections/${section.type}/${section.id}`)
-                    : host.registerDetailsInfoSection(section),
-            registerFilterField: (field) =>
-                uninstalled ? leak(`filterFields/${field.id}`) : host.registerFilterField(field),
-            registerContextMenuItem: (item) =>
-                uninstalled
-                    ? leak(`contextMenuItems/${item.id}`)
-                    : host.registerContextMenuItem(item),
-        };
-    };
-
     const attachment = attach({
-        contextFor,
+        host: hostCore,
         i18n,
-        // A refusal reaches `problems` and a failed undo `uninstall()`; a warning is a leak.
-        log: {
-            error: noop,
-            warn: (message) => failures.push({ origin: message, error: new Error(message) }),
-        },
         fail: (origin, error) => failures.push({ origin, error }),
     });
 
     /** Remove what was attached; returns what threw. */
     function teardown(): unknown[] {
         uninstalled = true;
-        return [...attachment.dispose()];
+        const errors = [...attachment.dispose()];
+        registries.services.releaseOwner(nativeOwner(id));
+        return errors;
     }
+
+    const resolveServices = ownerServices(registries.services);
 
     /** Overrides from {@link TestHost.update}, over every render's own; and the session's revision. */
     let live: CapabilityOverrides = {};
@@ -456,16 +468,32 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
     };
     const getRevision = () => revision;
     const getUpdates = () => live;
+    const notify = () => act(() => listeners.forEach((listener) => listener()));
+
+    /** The operator's custom attributes, in memory: the host keeps them in this browser. */
+    let attributeNames: readonly string[] = [];
+    const setAttributes = (next: readonly string[]) => {
+        attributeNames = next;
+        live = { ...live };
+        notify();
+    };
 
     function capabilitiesWith(
         overrides?: CapabilityOverrides,
         entries = filterFields.getEntries(),
         updates = live,
     ): HostCapabilities {
-        const fields = sortBy(
-            entries.map(({ field }) => field),
-            "order",
-        );
+        // Composed as the host composes them: its own fields, then what owners
+        // registered, then the operator's attributes, which here live in memory.
+        const fields = hostFilterFields({
+            registered: entries,
+            precedence: registries.ownerPrecedence,
+            attributeNames,
+            addAttribute: (name) =>
+                attributeNames.includes(name) || setAttributes([...attributeNames, name]),
+            removeAttribute: (name) =>
+                setAttributes(attributeNames.filter((existing) => existing !== name)),
+        });
         const layer = <K extends keyof HostCapabilities>(key: K, base: HostCapabilities[K]) =>
             overlay(overlay(overlay(base, defaults?.[key]), overrides?.[key]), updates[key]);
         // The setters behave as the host's: what they set reaches everything rendered.
@@ -476,7 +504,7 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
         };
         return {
             displayPreferences: layer("displayPreferences", preferences),
-            filterFields: layer("filterFields", { ...TEST_CAPABILITIES.filterFields(), fields }),
+            filterFields: layer("filterFields", fields),
             toolSession: layer("toolSession", TEST_CAPABILITIES.toolSession()),
         };
     }
@@ -499,7 +527,9 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
                         <DisplayPreferencesProvider value={value.displayPreferences}>
                             <FilterFieldsProvider value={value.filterFields}>
                                 <ToolSessionScope session={value.toolSession} revision={current}>
-                                    {wrap ? wrap(children) : children}
+                                    <HostServicesProvider resolve={resolveServices}>
+                                        {children}
+                                    </HostServicesProvider>
                                 </ToolSessionScope>
                             </FilterFieldsProvider>
                         </DisplayPreferencesProvider>
@@ -514,6 +544,9 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
             return attachment.problems();
         },
         contributions,
+        services,
+        features,
+        selectionActs,
         get capabilities() {
             return capabilitiesWith();
         },
@@ -548,6 +581,10 @@ export function createTestHostCore(options: TestHostCoreOptions): TestHost {
             if (uninstalled) return;
             const errors = teardown();
             const left = heldIn(contributions);
+            const namespaces = registries.translations
+                .held()
+                .filter((namespace) => !hostNamespaces.has(namespace));
+            if (namespaces.length > 0) left.push(`translations: ${namespaces.join(", ")}`);
             if (left.length > 0)
                 errors.push(new Error(`left registered after uninstall — ${left.join("; ")}`));
             if (errors.length > 0)

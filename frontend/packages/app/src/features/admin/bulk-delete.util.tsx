@@ -12,7 +12,7 @@ export function buildBulkDeleteAction(
 ): ToolbarAction[] {
     return [
         {
-            label: t("common.delete"),
+            label: t("common:delete"),
             icon: <FaTrash />,
             disabled: count === 0,
             onClick: onDelete,

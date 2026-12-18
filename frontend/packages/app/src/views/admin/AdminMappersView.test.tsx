@@ -103,13 +103,29 @@ beforeEach(async () => {
 });
 
 describe("AdminMappersView", () => {
-    it("lists active mappers, with no Type column", async () => {
+    it("lists active mappers", async () => {
         renderView();
 
         expect(await screen.findByRole("table", { name: "Mappers" })).toBeInTheDocument();
         expect(await screen.findByText("Track mapper")).toBeVisible();
-        expect(screen.queryByRole("columnheader", { name: /^Type/ })).not.toBeInTheDocument();
         expect(screen.queryByText("Retired mapper")).not.toBeInTheDocument();
+    });
+
+    it("types each mapper as an integration or dynamic mapper", async () => {
+        server.use(
+            http.get(`${API_BASE}/admin/profile/mapping`, () =>
+                HttpResponse.json([
+                    ACTIVE_MAPPER,
+                    { ...ACTIVE_MAPPER, id: "m3", name: "CoT", pluginManaged: true },
+                ]),
+            ),
+        );
+        renderView();
+        await screen.findByText("Track mapper");
+
+        expect(screen.getByRole("columnheader", { name: /^Type/ })).toBeInTheDocument();
+        expect(within(rowFor("CoT")).getByText("Integration")).toBeVisible();
+        expect(within(rowFor("Track mapper")).getByText("Dynamic")).toBeVisible();
     });
 
     it("links each row to the data sources that use it", async () => {

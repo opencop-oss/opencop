@@ -3,10 +3,10 @@
 
 import type { Layer } from "@deck.gl/core";
 import { ScatterplotLayer } from "@deck.gl/layers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { Polygon, type DraftObject } from "@opencop/elements";
 import { TerrainOutlineExtension } from "@opencop/layers";
-import { vertexControlPoints } from "@opencop/tools";
+import { vertexControlPoints, type ControlPoint } from "@opencop/tools";
 import { act, render } from "~/test";
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import { useRegisterLayers } from "./DeckLayerContext";
@@ -16,6 +16,14 @@ import { useMapStore } from "./core/map.store";
 import type { TerrainConfig } from "./core/slices/terrain/terrain.slice";
 import { draftChanged } from "./interaction-runtime/session/commands";
 import { getInteractionState, type Session } from "./interaction-runtime/session/interaction.store";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 vi.mock("./DeckLayerContext", () => ({
     useRegisterLayers: vi.fn(),
@@ -136,12 +144,26 @@ describe("EditHandlesLayer", () => {
         const before = handles();
 
         product.geometry.setPos([2, 2], 0);
-        act(() => draftChanged());
+        act(() => draftChanged(rt));
 
         expect(handles()).not.toBe(before);
         expect(handles().props.data).toEqual(vertexControlPoints(product));
         expect(handles().props.updateTriggers).toEqual({
-            getPosition: getInteractionState().rev,
+            getPosition: getInteractionState(rt).rev,
+            getPixelOffset: getInteractionState(rt).rev,
         });
+    });
+
+    it("draws each handle at its own pixel offset, and a handle without one on its point", () => {
+        setSessionForTest(editing(shape()));
+        render(<EditHandlesLayer />);
+        const getPixelOffset = handles().props.getPixelOffset as (
+            d: ControlPoint,
+        ) => readonly [number, number];
+
+        expect(getPixelOffset({ kind: "rotate", position: [0, 0], pixelOffset: [3, 4] })).toEqual([
+            3, 4,
+        ]);
+        expect(getPixelOffset({ kind: "vertex", position: [0, 0] })).toEqual([0, 0]);
     });
 });

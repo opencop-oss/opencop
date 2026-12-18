@@ -2,6 +2,13 @@
  * Derived from deck.gl v9.3.1:
  * https://github.com/visgl/deck.gl/blob/v9.3.1/modules/extensions/src/terrain/shader-module.ts
  *
+ * Still 9.3.1 while the dependency is 9.3.11, deliberately: upstream reworked
+ * `getUniforms` after 9.3.1 — an early return without a height map, a different
+ * picking-mode branch, and a default return that carries `terrain_map` — and
+ * this copy has not been re-derived against it. The version names the source
+ * this was taken from, so a deck bump has something true to diff against; do
+ * not raise it without re-deriving.
+ *
  * MIT License
  * Copyright Vis.gl contributors.
  *

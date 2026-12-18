@@ -24,7 +24,10 @@ vi.mock("@tanstack/react-query", async () => {
 // Real ApiError / getErrorMessage from @opencop/api (they are pure utilities, no
 // HTTP) — no vi.mock of the API client (banned; network goes through MSW).
 
-vi.mock("@opencop/elements", () => ({
+vi.mock("@opencop/elements", async (importActual) => ({
+    ELEMENT_STORE_ID: "elements",
+    // The app host checks its legacy type owners against these at import.
+    LEGACY_TYPE_NAMES: (await importActual<typeof import("@opencop/elements")>()).LEGACY_TYPE_NAMES,
     localEventSource: "local",
     getElementKey: ({ source, objectId }: { source: string; objectId: string }) =>
         `${source}\0${objectId}`,

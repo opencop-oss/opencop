@@ -144,8 +144,8 @@ class PostGisActivityWriter {
       Connection connection, String batchKey, List<PostGisFeatureRecord> records)
       throws SQLException {
     var newestByMapper = new HashMap<UUID, Instant>();
-    for (var record : records) {
-      var provenance = record.provenance();
+    for (var featureRecord : records) {
+      var provenance = featureRecord.provenance();
       if (provenance.mapperId() == null || provenance.mappingCompletedAt() == null) {
         continue;
       }
@@ -182,12 +182,12 @@ class PostGisActivityWriter {
       Connection connection, String batchKey, List<PostGisFeatureRecord> records)
       throws SQLException {
     var newestBySource = new HashMap<UUID, Instant>();
-    for (var record : records) {
-      var receivedAt = record.provenance().sourceReceivedAt();
-      if (record.source() == null || receivedAt == null) {
+    for (var featureRecord : records) {
+      var receivedAt = featureRecord.provenance().sourceReceivedAt();
+      if (featureRecord.source() == null || receivedAt == null) {
         continue;
       }
-      newestBySource.merge(record.source(), receivedAt, PostGisActivityWriter::newest);
+      newestBySource.merge(featureRecord.source(), receivedAt, PostGisActivityWriter::newest);
     }
     if (newestBySource.isEmpty()) {
       return List.of();

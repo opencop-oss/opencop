@@ -10,7 +10,6 @@ import { MdClose } from "react-icons/md";
 import { useTranslation } from "react-i18next";
 import { ElementRow } from "./StackedElementRow";
 import { VirtualList } from "@opencop/ui";
-import { useWatchboxPanelStore } from "../watchbox/watchbox-panel.store";
 
 const MENU_WIDTH = 300;
 const MENU_MAX_HEIGHT = 300;
@@ -117,7 +116,6 @@ export function StackedElements(): ReactNode {
     const handleSelect = (element: Element) => {
         dismissPicker();
         mapManager.selectElement(element);
-        useWatchboxPanelStore.getState().select(null);
     };
 
     const atHardLimit = hitDepthLimit && currentDepth >= DEPTH_MAX;

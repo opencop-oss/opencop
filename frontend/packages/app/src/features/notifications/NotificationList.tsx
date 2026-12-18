@@ -14,13 +14,23 @@ import {
     useDropNotifications,
     type MapPing,
 } from "~/features/notifications/DropNotificationsContext";
-import { IconButton, scrollbarStyles, AccentHeading, TacticalText, Tooltip } from "@opencop/ui";
+import {
+    OcIconButton,
+    scrollbarStyles,
+    PanelHeader,
+    PanelCard,
+    TacticalText,
+    OcTooltip,
+    NoResults,
+} from "@opencop/ui";
 import { useNotificationPreferencesStore } from "./notification-preferences.store";
 import { Link } from "react-router";
 import { NotificationType } from "@opencop/api";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useViewActions } from "../map/core/slices/view/view.hook";
 import { useMap } from "react-map-gl/maplibre";
+import { matchesSearch } from "@opencop/utils";
 
 export function NotificationList() {
     const { t } = useTranslation();
@@ -41,6 +51,10 @@ export function NotificationList() {
         useDropNotifications();
     const showImmediately = useNotificationPreferencesStore((s) => s.showImmediately);
     const { toggleShowImmediately } = useNotificationPreferencesStore((s) => s.actions);
+    const [search, setSearch] = useState("");
+    const visibleNotifications = dropNotifications.filter(
+        ({ title, message }) => matchesSearch(title, search) || matchesSearch(message, search),
+    );
 
     const getTypeColor = (type: string) => {
         return `type.${type}` as const;
@@ -61,39 +75,47 @@ export function NotificationList() {
 
     return (
         <>
-            <VStack gap="4" width="100%" align="stretch">
-                <Flex gap="2" align="center" justify="space-between">
-                    <AccentHeading>{t("notifications.title")}</AccentHeading>
-                    <Flex gap="3" align="center">
-                        <Tooltip content={t("notifications.showImmediately")}>
-                            <IconButton
-                                onClick={toggleShowImmediately}
-                                aria-label={t("notifications.showImmediately")}
-                                color={showImmediately ? "active" : undefined}
-                                filter={
-                                    showImmediately
-                                        ? "drop-shadow(1px 1px 4px currentColor)"
-                                        : undefined
-                                }
-                            >
-                                <FaBell size={14} />
-                            </IconButton>
-                        </Tooltip>
-                        {dropNotifications.length > 0 && (
-                            <Tooltip content={t("notifications.markAllAsRead")}>
-                                <IconButton
-                                    onClick={markAllAsRead}
-                                    aria-label={t("notifications.markAllAsRead")}
+            <VStack gap="2" width="100%" align="stretch">
+                <PanelHeader
+                    title={t("notifications.title")}
+                    search={{
+                        value: search,
+                        onChange: setSearch,
+                        placeholder: t("notifications.searchPlaceholder"),
+                    }}
+                    actions={
+                        <>
+                            <OcTooltip content={t("notifications.showImmediately")}>
+                                <OcIconButton
+                                    onClick={toggleShowImmediately}
+                                    aria-label={t("notifications.showImmediately")}
+                                    color={showImmediately ? "active" : undefined}
+                                    filter={
+                                        showImmediately
+                                            ? "drop-shadow(1px 1px 4px currentColor)"
+                                            : undefined
+                                    }
                                 >
-                                    <FaCheckDouble size={16} />
-                                </IconButton>
-                            </Tooltip>
-                        )}
-                    </Flex>
-                </Flex>
+                                    <FaBell size={14} />
+                                </OcIconButton>
+                            </OcTooltip>
+                            {dropNotifications.length > 0 && (
+                                <OcTooltip content={t("notifications.markAllAsRead")}>
+                                    <OcIconButton
+                                        onClick={markAllAsRead}
+                                        aria-label={t("notifications.markAllAsRead")}
+                                    >
+                                        <FaCheckDouble size={16} />
+                                    </OcIconButton>
+                                </OcTooltip>
+                            )}
+                        </>
+                    }
+                />
 
                 <Flex
                     direction="column"
+                    gap="1"
                     overflowY="auto"
                     flex="1"
                     minHeight="0"
@@ -113,175 +135,125 @@ export function NotificationList() {
                             <Text fontSize="sm">{t("notifications.allCaughtUp")}</Text>
                         </Flex>
                     ) : (
-                        dropNotifications.map((dropNotification, index) => {
-                            // Unread notifications get a much more prominent background color
-                            /* eslint-disable i18next/no-literal-string */
-                            const bgColor = !dropNotification.read
-                                ? "accent.900"
-                                : index % 2 === 0
-                                  ? "bg.elevated"
-                                  : "bg.elevatedLight";
-                            /* eslint-enable i18next/no-literal-string */
-
-                            return (
-                                <Flex
+                        <>
+                            <NoResults show={visibleNotifications.length === 0} />
+                            {visibleNotifications.map((dropNotification) => (
+                                <PanelCard
                                     key={dropNotification.id}
-                                    ref={(el) => {
+                                    ref={(el: HTMLDivElement | null) => {
                                         if (el) {
                                             notificationRefs.current.set(dropNotification.id, el);
                                         } else {
                                             notificationRefs.current.delete(dropNotification.id);
                                         }
                                     }}
-                                    cursor="pointer"
-                                    direction="column"
-                                    position="relative"
-                                    py="1.5"
-                                    px="3"
-                                    width="100%"
-                                    bg={bgColor}
-                                    opacity={dropNotification.read ? 0.75 : 1}
-                                    _hover={{
-                                        bg: "whiteAlpha.200",
-                                    }}
-                                    transition="background-color 0.2s, opacity 0.2s"
-                                    onClick={() => markAsRead(dropNotification.id)}
-                                    borderBottom="1px solid"
-                                    borderColor="border"
                                     role="article"
                                     aria-label={
                                         !dropNotification.read
                                             ? t("notifications.unreadNotification")
                                             : t("notifications.readNotification")
                                     }
-                                >
-                                    {/* Hidden status text for screen readers */}
-                                    <VisuallyHidden>
-                                        {!dropNotification.read
-                                            ? t("notifications.unread")
-                                            : t("notifications.read")}
-                                    </VisuallyHidden>
-
-                                    {/* Type indicator dot (left side) */}
-                                    <Box
-                                        position="absolute"
-                                        top="10px"
-                                        left="3"
-                                        width="6px"
-                                        height="6px"
-                                        bg={getTypeColor(dropNotification.type)}
-                                        color={getTypeColor(dropNotification.type)}
-                                        filter="drop-shadow(0px 0px 4px currentColor)"
-                                    >
-                                        <FaSquare size={6} />
-                                    </Box>
-
-                                    {/* Read/Unread indicator icon (right side) */}
-                                    <Box
-                                        position="absolute"
-                                        top="8px"
-                                        right="3"
-                                        color={dropNotification.read ? "fg.muted" : "active"}
-                                        filter={
-                                            dropNotification.read
-                                                ? undefined
-                                                : "drop-shadow(0px 0px 4px currentColor)"
-                                        }
-                                        aria-hidden="true"
-                                    >
-                                        {dropNotification.read ? (
-                                            <FaEnvelopeOpen size={12} />
-                                        ) : (
-                                            <FaEnvelope size={12} />
-                                        )}
-                                    </Box>
-
-                                    <Flex
-                                        direction="row"
-                                        justifyContent="space-between"
-                                        align="center"
-                                        mb="1"
-                                    >
+                                    title={dropNotification.title}
+                                    titleContent={
                                         <Text
-                                            textStyle="sm"
+                                            as="span"
                                             fontWeight={!dropNotification.read ? "bold" : "normal"}
-                                            ml="4"
-                                            color="bg.contrast"
                                         >
+                                            <VisuallyHidden>
+                                                {!dropNotification.read
+                                                    ? t("notifications.unread")
+                                                    : t("notifications.read")}
+                                            </VisuallyHidden>
                                             {dropNotification.title}
                                         </Text>
-                                    </Flex>
-
-                                    <Text
-                                        fontSize="xs"
-                                        fontWeight="normal"
-                                        ml="4"
-                                        mb="1"
-                                        color="bg.contrast"
-                                        lineHeight="1.5"
-                                    >
-                                        {dropNotification.message}
-                                    </Text>
-
-                                    <Flex
-                                        direction="row"
-                                        justifyContent="space-between"
-                                        alignItems="center"
-                                        ml="4"
-                                        mt="1"
-                                    >
-                                        <TacticalText
-                                            fontWeight="normal"
-                                            opacity={0.7}
-                                            color="fg.muted"
+                                    }
+                                    highlighted={!dropNotification.read}
+                                    opacity={dropNotification.read ? 0.75 : 1}
+                                    onActivate={() => markAsRead(dropNotification.id)}
+                                    icon={
+                                        <Box
+                                            color={getTypeColor(dropNotification.type)}
+                                            filter="drop-shadow(0px 0px 4px currentColor)"
                                         >
-                                            {formatTime(dropNotification.timestamp)}
-                                        </TacticalText>
-
-                                        {(dropNotification.notificationType ===
-                                            NotificationType.LAYER_ACCESS ||
-                                            dropNotification.notificationType ===
-                                                NotificationType.LAYER_SOURCE) && (
-                                            <Link to="/layers" style={{ textDecoration: "none" }}>
+                                            <FaSquare size={6} />
+                                        </Box>
+                                    }
+                                    actions={
+                                        <Box
+                                            color={dropNotification.read ? "fg.muted" : "active"}
+                                            filter={
+                                                dropNotification.read
+                                                    ? undefined
+                                                    : "drop-shadow(0px 0px 4px currentColor)"
+                                            }
+                                            aria-hidden="true"
+                                        >
+                                            {dropNotification.read ? (
+                                                <FaEnvelopeOpen size={12} />
+                                            ) : (
+                                                <FaEnvelope size={12} />
+                                            )}
+                                        </Box>
+                                    }
+                                    description={
+                                        <VStack align="stretch" gap="0.5">
+                                            <Text
+                                                fontSize="xs"
+                                                fontFamily="body"
+                                                color="bg.contrast"
+                                            >
+                                                {dropNotification.message}
+                                            </Text>
+                                            <Flex justify="space-between" align="center" gap="2">
+                                                <TacticalText fontWeight="normal" color="fg.muted">
+                                                    {formatTime(dropNotification.timestamp)}
+                                                </TacticalText>
+                                                {(dropNotification.notificationType ===
+                                                    NotificationType.LAYER_ACCESS ||
+                                                    dropNotification.notificationType ===
+                                                        NotificationType.LAYER_SOURCE) && (
+                                                    <Link
+                                                        to="/layers"
+                                                        style={{ textDecoration: "none" }}
+                                                    >
+                                                        <TacticalText
+                                                            fontWeight="bold"
+                                                            color="active"
+                                                            _hover={{ textDecoration: "underline" }}
+                                                            display="flex"
+                                                            alignItems="center"
+                                                            gap="1"
+                                                        >
+                                                            <FaLayerGroup size={10} />
+                                                            {t("notifications.viewLayers")}
+                                                        </TacticalText>
+                                                    </Link>
+                                                )}
+                                            </Flex>
+                                            {dropNotification.mapPing && (
                                                 <TacticalText
+                                                    as="button"
                                                     fontWeight="bold"
                                                     color="active"
+                                                    textAlign="start"
                                                     cursor="pointer"
                                                     _hover={{ textDecoration: "underline" }}
-                                                    display="flex"
-                                                    alignItems="center"
-                                                    gap="1"
+                                                    onClick={() =>
+                                                        handlePingClick(dropNotification.mapPing)
+                                                    }
                                                 >
-                                                    <FaLayerGroup size={10} />
-                                                    {t("notifications.viewLayers")}
+                                                    {t("notifications.viewPing", {
+                                                        lat: dropNotification.mapPing.center[0],
+                                                        lon: dropNotification.mapPing.center[1],
+                                                    })}{" "}
+                                                    →
                                                 </TacticalText>
-                                            </Link>
-                                        )}
-                                    </Flex>
-
-                                    {dropNotification.mapPing && (
-                                        <TacticalText
-                                            fontWeight="bold"
-                                            ml="4"
-                                            mt="1"
-                                            color="active"
-                                            cursor="pointer"
-                                            _hover={{ textDecoration: "underline" }}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                handlePingClick(dropNotification.mapPing);
-                                            }}
-                                        >
-                                            {t("notifications.viewPing", {
-                                                lat: dropNotification.mapPing.center[0],
-                                                lon: dropNotification.mapPing.center[1],
-                                            })}{" "}
-                                            →
-                                        </TacticalText>
-                                    )}
-                                </Flex>
-                            );
-                        })
+                                            )}
+                                        </VStack>
+                                    }
+                                />
+                            ))}
+                        </>
                     )}
                 </Flex>
             </VStack>

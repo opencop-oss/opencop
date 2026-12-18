@@ -12,15 +12,13 @@ const field = (id: string, labelKey: string): FilterField => ({
     id,
     labelKey,
     path: `properties.opencop.${id}`,
-    order: 0,
 });
-const DISPLAY_NAME = field("displayName", "filter.fields.displayName");
-const KIND = field("kind", "filter.fields.kind");
+const DISPLAY_NAME = field("displayName", "contributions:element.displayName");
+const KIND = field("kind", "contributions:element.kind");
 const CODE: FilterField = {
     id: "sidc",
     labelText: "SIDC",
     path: "properties.opencop.code",
-    order: 0,
 };
 const byId: Record<string, FilterField> = { displayName: DISPLAY_NAME, kind: KIND, sidc: CODE };
 
@@ -39,7 +37,7 @@ describe("summarizePredicate", () => {
         );
 
         expect(summary).toEqual({
-            key: "filter.summary.equalsNegated",
+            key: "ui:filter.summary.equalsNegated",
             values: { field: "Display Name", value: "Test Name" },
         });
     });
@@ -52,7 +50,7 @@ describe("summarizePredicate", () => {
         );
 
         expect(summary).toEqual({
-            key: "filter.summary.equals",
+            key: "ui:filter.summary.equals",
             values: { field: "Display Name", value: "Test Name" },
         });
     });
@@ -64,7 +62,7 @@ describe("summarizePredicate", () => {
                 byId["sidc"],
                 t,
             ),
-        ).toEqual({ key: "filter.summary.exists", values: { field: "SIDC" } });
+        ).toEqual({ key: "ui:filter.summary.exists", values: { field: "SIDC" } });
 
         expect(
             summarizePredicate(
@@ -72,7 +70,7 @@ describe("summarizePredicate", () => {
                 byId["sidc"],
                 t,
             ),
-        ).toEqual({ key: "filter.summary.existsNegated", values: { field: "SIDC" } });
+        ).toEqual({ key: "ui:filter.summary.existsNegated", values: { field: "SIDC" } });
     });
 
     it("joins values for IN", () => {
@@ -83,7 +81,7 @@ describe("summarizePredicate", () => {
         );
 
         expect(summary).toEqual({
-            key: "filter.summary.in",
+            key: "ui:filter.summary.in",
             values: { field: "Kind", values: "Aircraft, Ship" },
         });
     });
@@ -101,7 +99,7 @@ describe("summarizePredicate", () => {
         );
 
         expect(summary).toEqual({
-            key: "filter.summary.substringIn",
+            key: "ui:filter.summary.substringIn",
             values: { field: "SIDC", values: "AIR, SEA", start: "3", end: "7" },
         });
     });
@@ -123,7 +121,7 @@ describe("summarizePredicate", () => {
                 t,
             ),
         ).toEqual({
-            key: "filter.summary.substringIn",
+            key: "ui:filter.summary.substringIn",
             values: {
                 field: "properties.opencop.element.symbol",
                 values: "6",
@@ -148,7 +146,7 @@ describe("summarizePredicate", () => {
                 named,
                 t,
             ),
-        ).toEqual({ key: "filter.summary.equals", values: { field: "SIDC", value: "Hostile" } });
+        ).toEqual({ key: "ui:filter.summary.equals", values: { field: "SIDC", value: "Hostile" } });
     });
 
     it("returns undefined for an incomplete predicate so callers keep it expanded", () => {
@@ -175,5 +173,44 @@ describe("summarizePredicate", () => {
                 t,
             ),
         ).toBeUndefined();
+    });
+
+    describe("a field that names its value", () => {
+        /** Names any value `named`, as a picker field's `formatValue` does. */
+        const NAMED: FilterField = {
+            ...CODE,
+            id: "named",
+            formatValue: () => "Named value",
+        };
+
+        it("reads a negated equality as not equal, under the field's name for it", () => {
+            expect(
+                summarizePredicate(
+                    { id: "1", field: "named", operator: "EQUALS", value: "x", negate: true },
+                    NAMED,
+                    t,
+                ),
+            ).toEqual({
+                key: "ui:filter.summary.equalsNegated",
+                values: { field: "SIDC", value: "Named value" },
+            });
+        });
+
+        it("reads a pattern as a match, since it also reaches values the name doesn't spell", () => {
+            const mask = {
+                id: "1",
+                field: "named",
+                operator: "MATCHES_MASK",
+                value: ["???6"],
+            } as const;
+
+            expect(summarizePredicate({ ...mask, value: [...mask.value] }, NAMED, t)).toEqual({
+                key: "ui:filter.summary.matchesNamed",
+                values: { field: "SIDC", value: "Named value" },
+            });
+            expect(
+                summarizePredicate({ ...mask, value: [...mask.value], negate: true }, NAMED, t),
+            ).toMatchObject({ key: "ui:filter.summary.matchesNamedNegated" });
+        });
     });
 });

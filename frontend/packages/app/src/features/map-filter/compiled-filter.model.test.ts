@@ -7,6 +7,7 @@ import {
     EqualsExpression,
     ExistsExpression,
     InExpression,
+    MatchesMaskExpression,
     SubstringInExpression,
 } from "./compiled-filter.model";
 import type { MapFilter } from "./map-filter.store";
@@ -118,6 +119,82 @@ describe("compiled-filters", () => {
         // The absent field is not a hard `false` — negation flips it, as it does for the
         // other operations. Restoring that `return false` fails this assertion alone.
         expect(compile(substringIn(true)).execute({ element })).toBe(true);
+    });
+    it("compiles matches mask to compare only the fixed positions, trailing wildcards optional", () => {
+        const withCode = (sidc: string) => {
+            const symbol = new Element({
+                type: "symbol",
+                displayName: sidc,
+                geometry: new PointGeometry([0, 0]),
+                style: new IconStyle({ size: 1, angle: 0 }),
+            });
+            symbol.setCode(sidc);
+            return symbol;
+        };
+        const matchesMask = (negate: boolean): MapFilter => ({
+            ...baseFilter,
+            predicates: [
+                {
+                    operation: "MATCHES_MASK",
+                    path: "properties.opencop.element.symbol",
+                    values: ["???610????1211??????", "S?G?UCI????????"],
+                    negate,
+                },
+            ],
+        });
+
+        const compiled = compile(matchesMask(false));
+        expect(compiled.predicates[0]).toBeInstanceOf(MatchesMaskExpression);
+        expect(compiled.execute({ element: withCode("10061000001211040000") })).toBe(true);
+        expect(compiled.execute({ element: withCode("10031000001211040000") })).toBe(false);
+        expect(compiled.execute({ element: withCode("SFGPUCI--------") })).toBe(true);
+        expect(compiled.execute({ element: withCode("SFGPUCR--------") })).toBe(false);
+        // A 30-digit code carries the 20-digit code first.
+        expect(compiled.execute({ element: withCode("100610000012110400000000000840") })).toBe(
+            true,
+        );
+        // A code cut short still matches once it reaches the last fixed character...
+        expect(compiled.execute({ element: withCode("SFGPUCI----") })).toBe(true);
+        // ...and not before it.
+        expect(compiled.execute({ element: withCode("1006100000121") })).toBe(false);
+        expect(compiled.execute({ element })).toBe(false);
+        expect(compile(matchesMask(true)).execute({ element })).toBe(true);
+        // TAK writes 2525C codes lowercase; a case-insensitive predicate still matches them.
+        const caseInsensitive = compile({
+            ...matchesMask(false),
+            predicates: [{ ...matchesMask(false).predicates[0], caseInsensitive: true }],
+        });
+        expect(caseInsensitive.execute({ element: withCode("sfgpuci--------") })).toBe(true);
+        // The ASCII parity case the watchbox evaluator pins too: mask `?X` against `ix`.
+        const asciiMask = (caseInsensitive: boolean) =>
+            compile({
+                ...baseFilter,
+                predicates: [
+                    {
+                        operation: "MATCHES_MASK",
+                        path: "properties.opencop.element.symbol",
+                        values: ["?X"],
+                        caseInsensitive,
+                    },
+                ],
+            });
+        expect(asciiMask(true).execute({ element: withCode("ix") })).toBe(true);
+        expect(asciiMask(false).execute({ element: withCode("ix") })).toBe(false);
+        // A digit-only pattern never matches a letter code, so negating it keeps 2525C symbols,
+        // as the watchbox evaluator does.
+        const dOnly = compile({
+            ...baseFilter,
+            predicates: [
+                {
+                    operation: "MATCHES_MASK",
+                    path: "properties.opencop.element.symbol",
+                    values: ["???610??????????????"],
+                    negate: true,
+                },
+            ],
+        });
+        expect(dOnly.execute({ element: withCode("SHGPUCI--------") })).toBe(true);
+        expect(dOnly.execute({ element: withCode("10061000001211000000") })).toBe(false);
     });
     it("compiles negated predicate correctly", () => {
         const filter: MapFilter = {

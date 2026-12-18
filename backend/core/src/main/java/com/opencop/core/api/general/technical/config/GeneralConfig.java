@@ -7,12 +7,8 @@ import com.opencop.core.api.general.business.usecase.layer.LayerAuditProjection;
 import com.opencop.core.api.general.business.usecase.layer.LayerDataImporterUsecase;
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.cache.EventGeoCacheEvictionGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
-import com.opencop.core.api.general.ports.gateway.media.LayerMediaRepository;
-import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.api.general.ports.usecase.layer.LayerDataImporter;
 import com.opencop.core.api.general.technical.gateway.cache.RedisEventGeoCacheEvictionGateway;
-import com.opencop.core.api.general.technical.gateway.db.connection.PostgresSocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.technical.service.LayerAuthorizationService;
 import com.opencop.core.api.iam.ports.usecase.access.layer.LayerManager;
 import com.opencop.core.api.iam.technical.gateway.db.layers.layer.PostgresLayerLastEventWriter;
@@ -27,9 +23,9 @@ import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationMaintenanc
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.iam.AccessRepository;
 import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
-import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import com.opencop.core.sdk.technical.gateway.api.ConnectServiceRedisAdapter;
 import com.opencop.core.sdk.technical.gateway.api.PostgresConnectWorkerHealthRepository;
 import com.opencop.core.sdk.technical.gateway.api.PostgresSourceRestartEpochRepository;
@@ -37,12 +33,13 @@ import com.opencop.core.sdk.technical.gateway.api.PostgresSourceRuntimeObservati
 import com.opencop.core.sdk.technical.gateway.audit.LastEventAtCoalescer;
 import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeyLayout;
 import com.opencop.core.sdk.technical.gateway.cache.redis.RedisEventGeoSourceDirectory;
+import com.opencop.core.sdk.technical.gateway.db.connection.PostgresNudgePublisher;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
-import jakarta.persistence.EntityManager;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
@@ -98,9 +95,8 @@ public class GeneralConfig {
   }
 
   @Bean
-  SocketReconciliationNudgePublisher socketReconciliationNudgePublisher(
-      EntityManager entityManager, ObjectMapper objectMapper) {
-    return new PostgresSocketReconciliationNudgePublisher(entityManager, objectMapper);
+  NudgePublisher nudgePublisher(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    return new PostgresNudgePublisher(jdbcTemplate, objectMapper);
   }
 
   @Bean
@@ -119,10 +115,7 @@ public class GeneralConfig {
       MapperProfileService mapperProfileService,
       AccessRepository<LayerRole> layerAccess,
       MessageBrokerProducer<byte[]> messageBrokerProducer,
-      MediaStore mediaStore,
       BlobClient blobClient,
-      MediaRepository mediaRepository,
-      LayerMediaRepository layerMediaRepository,
       ObjectMapper objectMapper,
       LayerImportProperties layerImportProperties,
       LayerManager<Layer, LayerMember> layerManager,
@@ -133,10 +126,7 @@ public class GeneralConfig {
         mapperProfileService,
         layerAccess,
         messageBrokerProducer,
-        mediaStore,
         blobClient,
-        mediaRepository,
-        layerMediaRepository,
         objectMapper,
         layerImportProperties,
         layerManager,

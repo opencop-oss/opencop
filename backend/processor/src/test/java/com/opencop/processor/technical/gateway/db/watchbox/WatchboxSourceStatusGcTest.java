@@ -6,11 +6,10 @@ package com.opencop.processor.technical.gateway.db.watchbox;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.SOURCE_ID;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.WATCHBOX_ID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
+import com.opencop.core.sdk.technical.leadership.ScriptedLeadership;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
-import com.opencop.processor.technical.spring.config.ProcessorStartupLeader;
 import com.opencop.processor.technical.spring.config.watchbox.WatchboxSourceStatusProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
@@ -23,6 +22,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +38,8 @@ class WatchboxSourceStatusGcTest {
   private static DataSource dataSource;
   private static JdbcTemplate jdbc;
   private static PostgresWatchboxSourceStatusRepository repository;
+  private final ScriptedLeadership leading = new ScriptedLeadership("processor");
+  private final ScriptedLeadership notLeading = new ScriptedLeadership("processor");
   private Clock clock;
 
   @BeforeAll
@@ -69,6 +71,13 @@ class WatchboxSourceStatusGcTest {
     WatchboxPostgresTestSupport.resetSeededWatchboxConfigEpoch(jdbc);
     forceConfigEpoch(SECOND_WATCHBOX_ID, 1);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    leading.grantNextTerm();
+  }
+
+  @AfterEach
+  void releaseLeadership() {
+    leading.destroy();
+    notLeading.destroy();
   }
 
   @Test
@@ -83,7 +92,7 @@ class WatchboxSourceStatusGcTest {
     insertStatusRow(SECOND_WATCHBOX_ID, 1, Instant.parse("2026-07-16T09:30:00Z")); // stranded+aged
     insertStatusRow(SECOND_WATCHBOX_ID, 2, Instant.parse("2026-07-16T04:00:00Z")); // current
     var registry = new SimpleMeterRegistry();
-    var scheduler = scheduler(properties(true, 5_000, 20), leader(true), registry);
+    var scheduler = scheduler(properties(true, 5_000, 20), leading, registry);
 
     scheduler.tick();
 
@@ -106,7 +115,7 @@ class WatchboxSourceStatusGcTest {
     insertStatusRow(WATCHBOX_ID, 2, Instant.parse("2026-07-16T09:10:00Z"));
     insertStatusRow(SECOND_WATCHBOX_ID, 1, Instant.parse("2026-07-16T09:20:00Z"));
     var registry = new SimpleMeterRegistry();
-    var scheduler = scheduler(properties(true, 2, 1), leader(true), registry);
+    var scheduler = scheduler(properties(true, 2, 1), leading, registry);
 
     scheduler.tick();
 
@@ -128,12 +137,12 @@ class WatchboxSourceStatusGcTest {
   void disabledOrNonLeaderTickIsNoOp() {
     bumpConfigEpoch(WATCHBOX_ID, 2);
     insertStatusRow(WATCHBOX_ID, 1, Instant.parse("2026-07-16T09:00:00Z"));
-    var disabled = scheduler(properties(false, 1, 1), leader(true), new SimpleMeterRegistry());
+    var disabled = scheduler(properties(false, 1, 1), leading, new SimpleMeterRegistry());
     disabled.tick();
     assertThat(statusRows()).containsExactly(WATCHBOX_ID + ":1");
     disabled.stop();
 
-    var nonLeader = scheduler(properties(true, 1, 1), leader(false), new SimpleMeterRegistry());
+    var nonLeader = scheduler(properties(true, 1, 1), notLeading, new SimpleMeterRegistry());
     nonLeader.tick();
     assertThat(statusRows()).containsExactly(WATCHBOX_ID + ":1");
     nonLeader.stop();
@@ -141,7 +150,7 @@ class WatchboxSourceStatusGcTest {
 
   private WatchboxRetentionCleanupScheduler scheduler(
       WatchboxSourceStatusProperties properties,
-      ProcessorStartupLeader leader,
+      LeadershipCoordinator leadership,
       SimpleMeterRegistry registry) {
     var gc = properties.getGc();
     return new WatchboxRetentionCleanupScheduler(
@@ -155,7 +164,7 @@ class WatchboxSourceStatusGcTest {
             gc.getRetention()),
         repository::deleteSupersededBatch,
         "opencop.watchbox.source_status.gc",
-        leader,
+        leadership,
         clock,
         new ProcessorMetrics(registry));
   }
@@ -168,12 +177,6 @@ class WatchboxSourceStatusGcTest {
     properties.getGc().setMaxBatchesPerTick(maxBatchesPerTick);
     properties.getGc().setRetention(Duration.ofHours(1));
     return properties;
-  }
-
-  private static ProcessorStartupLeader leader(boolean leader) {
-    var startupLeader = mock(ProcessorStartupLeader.class);
-    when(startupLeader.isLeader()).thenReturn(leader);
-    return startupLeader;
   }
 
   private static void insertStatusRow(UUID watchboxId, long configEpoch, Instant updatedAt) {

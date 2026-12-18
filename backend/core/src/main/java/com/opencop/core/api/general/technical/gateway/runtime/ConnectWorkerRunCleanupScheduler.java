@@ -4,8 +4,9 @@
 package com.opencop.core.api.general.technical.gateway.runtime;
 
 import com.opencop.core.api.general.technical.config.CoreProperties;
-import com.opencop.core.api.general.technical.config.StartupLeader;
 import com.opencop.core.sdk.ports.gateway.api.ConnectWorkerHealthMaintenance;
+import com.opencop.core.sdk.technical.leadership.LeaderOnlyTickGuard;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -22,7 +23,7 @@ public class ConnectWorkerRunCleanupScheduler {
 
   private final ConnectWorkerHealthMaintenance maintenance;
   private final CoreProperties.ConnectWorkerRunCleanup properties;
-  private final StartupLeader startupLeader;
+  private final LeaderOnlyTickGuard leaderTicks;
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
           r -> {
@@ -34,10 +35,10 @@ public class ConnectWorkerRunCleanupScheduler {
   public ConnectWorkerRunCleanupScheduler(
       ConnectWorkerHealthMaintenance maintenance,
       CoreProperties.ConnectWorkerRunCleanup properties,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadership) {
     this.maintenance = maintenance;
     this.properties = properties;
-    this.startupLeader = startupLeader;
+    this.leaderTicks = new LeaderOnlyTickGuard(leadership, "Connect worker run cleanup");
   }
 
   @PostConstruct
@@ -47,17 +48,14 @@ public class ConnectWorkerRunCleanupScheduler {
       return;
     }
 
-    if (!startupLeader.isLeader()) {
-      log.info("Connect worker run cleanup is disabled on this non-leader Core");
-      return;
-    }
-
     var interval = positive(properties.getInterval(), Duration.ofHours(1));
     var initialDelay = positiveOrZero(properties.getInitialDelay(), Duration.ofMinutes(5));
     log.info(
         "Starting Connect worker run cleanup every {} after initial delay {}",
         interval,
         initialDelay);
+    // Always scheduled: each tick checks leadership, so a Core that gains leadership later resumes
+    // this work without a restart.
     executor.scheduleWithFixedDelay(
         this::safeCleanup, initialDelay.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
   }
@@ -69,6 +67,9 @@ public class ConnectWorkerRunCleanupScheduler {
 
   private void safeCleanup() {
     try {
+      if (!leaderTicks.admitTick()) {
+        return;
+      }
       var retention = positive(properties.getRetention(), Duration.ofDays(30));
       var deleted = maintenance.deleteStoppedOrExpiredOlderThan(retention);
       if (deleted > 0) {

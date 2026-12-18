@@ -8,14 +8,18 @@ import { fieldLabel, parsePredicate, type FilterField } from "./filter-field.mod
 
 export type PredicateSummaryValue = {
     key:
-        | "filter.summary.equals"
-        | "filter.summary.equalsNegated"
-        | "filter.summary.exists"
-        | "filter.summary.existsNegated"
-        | "filter.summary.in"
-        | "filter.summary.inNegated"
-        | "filter.summary.substringIn"
-        | "filter.summary.substringInNegated";
+        | "ui:filter.summary.equals"
+        | "ui:filter.summary.equalsNegated"
+        | "ui:filter.summary.exists"
+        | "ui:filter.summary.existsNegated"
+        | "ui:filter.summary.in"
+        | "ui:filter.summary.inNegated"
+        | "ui:filter.summary.substringIn"
+        | "ui:filter.summary.substringInNegated"
+        | "ui:filter.summary.matchesMask"
+        | "ui:filter.summary.matchesMaskNegated"
+        | "ui:filter.summary.matchesNamed"
+        | "ui:filter.summary.matchesNamedNegated";
     values: {
         field: string;
         value?: string;
@@ -43,10 +47,21 @@ export function summarizePredicate(
     if (!parsed.ok) return undefined;
 
     const label = fieldLabel(field, t);
-    // A named value reads as an equality.
+    // A named value reads as an equality, or for a pattern as a match: a pattern also reaches
+    // values the name doesn't spell out.
     const value: unknown = field.formatValue?.(parsed.result, t);
-    if (typeof value === "string")
-        return { key: "filter.summary.equals", values: { field: label, value } };
+    if (typeof value === "string") {
+        const negate = !!parsed.result.negate;
+        const key =
+            parsed.result.operation === "MATCHES_MASK"
+                ? negate
+                    ? "ui:filter.summary.matchesNamedNegated"
+                    : "ui:filter.summary.matchesNamed"
+                : negate
+                  ? "ui:filter.summary.equalsNegated"
+                  : "ui:filter.summary.equals";
+        return { key, values: { field: label, value } };
+    }
     return sentenceFor(parsed.result, label);
 }
 
@@ -60,28 +75,37 @@ function sentenceFor(predicate: Predicate, field: string): PredicateSummaryValue
     switch (predicate.operation) {
         case "EXISTS":
             return {
-                key: negate ? "filter.summary.existsNegated" : "filter.summary.exists",
+                key: negate ? "ui:filter.summary.existsNegated" : "ui:filter.summary.exists",
                 values: { field },
             };
         case "EQUALS":
             return {
-                key: negate ? "filter.summary.equalsNegated" : "filter.summary.equals",
+                key: negate ? "ui:filter.summary.equalsNegated" : "ui:filter.summary.equals",
                 values: { field, value: predicate.values[0] },
             };
         case "IN":
             return {
-                key: negate ? "filter.summary.inNegated" : "filter.summary.in",
+                key: negate ? "ui:filter.summary.inNegated" : "ui:filter.summary.in",
                 values: { field, values: predicate.values.join(", ") },
             };
         case "SUBSTRING_IN":
             return {
-                key: negate ? "filter.summary.substringInNegated" : "filter.summary.substringIn",
+                key: negate
+                    ? "ui:filter.summary.substringInNegated"
+                    : "ui:filter.summary.substringIn",
                 values: {
                     field,
                     values: predicate.values.join(", "),
                     start: String(predicate.offset),
                     end: String(predicate.offset + predicate.length),
                 },
+            };
+        case "MATCHES_MASK":
+            return {
+                key: negate
+                    ? "ui:filter.summary.matchesMaskNegated"
+                    : "ui:filter.summary.matchesMask",
+                values: { field, values: predicate.values.join(", ") },
             };
         default:
             return assertNever(predicate);

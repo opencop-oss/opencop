@@ -9,7 +9,7 @@ import java.util.UUID;
 
 public interface MediaUrlRepository {
 
-  MediaUrlRecord save(MediaUrlRecord record);
+  MediaUrlRecord save(MediaUrlRecord mediaUrlRecord);
 
   Optional<MediaUrlRecord> findById(UUID id);
 

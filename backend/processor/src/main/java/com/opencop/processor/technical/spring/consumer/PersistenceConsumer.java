@@ -9,7 +9,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.opencop.core.sdk.ports.gateway.repository.RepositoryException;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProvenanceHeaders;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
-import com.opencop.processor.business.usecase.event.EventAutoAttachmentService;
+import com.opencop.processor.business.usecase.event.SourceStreamAttachments;
 import com.opencop.processor.ports.business.usecase.event.PersistenceFailureException;
 import com.opencop.processor.technical.gateway.db.PostGisFeatureRecordMapper;
 import com.opencop.processor.technical.gateway.model.PostGisFeatureRecord;
@@ -20,7 +20,6 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
@@ -42,18 +41,18 @@ public class PersistenceConsumer {
 
   private final PostGisFeatureRecordMapper postGisFeatureRecordMapper;
   private final RetryingPersistenceService retryingPersistenceService;
-  private final KafkaTemplate<String, Feature> featureDltTemplate;
-  private final EventAutoAttachmentService autoAttachmentService;
+  private final KafkaTemplate<String, Object> featureDltTemplate;
+  private final SourceStreamAttachments streamAttachments;
 
   PersistenceConsumer(
       final PostGisFeatureRecordMapper postGisFeatureRecordMapper,
       final RetryingPersistenceService retryingPersistenceService,
-      @Qualifier("featureDltTemplate") final KafkaTemplate<String, Feature> featureDltTemplate,
-      final EventAutoAttachmentService autoAttachmentService) {
+      @Qualifier("featureDltTemplate") final KafkaTemplate<String, Object> featureDltTemplate,
+      final SourceStreamAttachments streamAttachments) {
     this.postGisFeatureRecordMapper = postGisFeatureRecordMapper;
     this.retryingPersistenceService = retryingPersistenceService;
     this.featureDltTemplate = featureDltTemplate;
-    this.autoAttachmentService = autoAttachmentService;
+    this.streamAttachments = streamAttachments;
   }
 
   @KafkaListener(
@@ -61,6 +60,10 @@ public class PersistenceConsumer {
       topics = "${opencop.messaging-broker.listeners.persist.topic}",
       containerFactory = "persistFactory")
   public void persist(List<ConsumerRecord<String, Feature>> records) {
+    ReadableGeoRecords.handOn(records, this::persistObjects);
+  }
+
+  private void persistObjects(List<ConsumerRecord<String, Feature>> records) {
     if (records.isEmpty()) {
       return;
     }
@@ -83,11 +86,10 @@ public class PersistenceConsumer {
       if (!preparedEntries.isEmpty()) {
         persistPrepared(
             preparedEntries.stream().map(PreparedEntry::prepared).toList(), batchKey(records));
-        try {
-          autoAttachFromSource(preparedEntries);
-        } catch (Exception e) {
-          log.warn("Auto-attachment step failed, continuing: {}", e.getMessage());
-        }
+        preparedEntries.forEach(
+            entry ->
+                streamAttachments.attachFromRecord(
+                    entry.prepared().source(), entry.prepared().objectId()));
       }
 
       // Persist prepared rows before publishing manual invalid-record DLTs. Prepared-save failures
@@ -109,28 +111,6 @@ public class PersistenceConsumer {
           ConsumerLogSupport.featureIds(records.stream().map(ConsumerRecord::value).toList()),
           e);
       throw e;
-    }
-  }
-
-  /** Each attachment is best-effort: a failure must not skip remaining records in the batch. */
-  private void autoAttachFromSource(List<PreparedEntry> entries) {
-    for (var entry : entries) {
-      var source = entry.prepared().source();
-      var objectId = entry.prepared().objectId();
-      runBestEffort(
-          source, objectId, () -> autoAttachmentService.attachFromRecord(source, objectId));
-    }
-  }
-
-  private void runBestEffort(UUID source, String objectId, Runnable attach) {
-    try {
-      attach.run();
-    } catch (RuntimeException e) {
-      log.warn(
-          "Auto-attachment failed, continuing: sourceId={}, objectId={}: {}",
-          source,
-          objectId,
-          e.toString());
     }
   }
 
@@ -175,8 +155,11 @@ public class PersistenceConsumer {
    */
   private static String batchKey(List<ConsumerRecord<String, Feature>> records) {
     var highestOffsets = new TreeMap<String, Long>();
-    for (var record : records) {
-      highestOffsets.merge(record.topic() + ":" + record.partition(), record.offset(), Math::max);
+    for (var consumerRecord : records) {
+      highestOffsets.merge(
+          consumerRecord.topic() + ":" + consumerRecord.partition(),
+          consumerRecord.offset(),
+          Math::max);
     }
     var canonical =
         highestOffsets.entrySet().stream()
@@ -200,10 +183,10 @@ public class PersistenceConsumer {
     }
   }
 
-  private List<CompletableFuture<SendResult<String, Feature>>> publishInvalidRecords(
+  private List<CompletableFuture<SendResult<String, Object>>> publishInvalidRecords(
       List<InvalidPersistenceRecord> invalidRecords) {
     var futures =
-        new ArrayList<CompletableFuture<SendResult<String, Feature>>>(invalidRecords.size());
+        new ArrayList<CompletableFuture<SendResult<String, Object>>>(invalidRecords.size());
 
     for (var invalidRecord : invalidRecords) {
       log.warn(
@@ -223,7 +206,7 @@ public class PersistenceConsumer {
     return futures;
   }
 
-  private void awaitDltPublishes(List<CompletableFuture<SendResult<String, Feature>>> futures) {
+  private void awaitDltPublishes(List<CompletableFuture<SendResult<String, Object>>> futures) {
     for (var future : futures) {
       try {
         future.get();
@@ -236,7 +219,7 @@ public class PersistenceConsumer {
     }
   }
 
-  private ProducerRecord<String, Feature> dltRecordFor(
+  private ProducerRecord<String, Object> dltRecordFor(
       ConsumerRecord<String, Feature> sourceRecord, RuntimeException failure) {
     // Set `null` for partition so Kafka will choose it; DLT likely has fewer partitions
     // than base topic

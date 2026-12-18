@@ -2,8 +2,76 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { execSync } from "child_process";
-import { defineConfig, loadEnv } from "vite";
+import { readFileSync, type Stats, unwatchFile, watchFile } from "fs";
+import path from "path";
+import debounce from "lodash/debounce.js";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { opencopPluginHost } from "./scripts/plugin-build/vite-plugin";
+import { VERSION } from "./scripts/app-version.mjs";
+
+/** How long `node_modules/.package-lock.json` must stay unchanged before the restart. */
+const REINSTALL_SETTLE_MS = 3000;
+
+/**
+ * Restarts the dev server once `node_modules` has been reinstalled under it.
+ *
+ * `npm ci` deletes `node_modules`, and with it the pre-bundled dependencies in
+ * `node_modules/.vite/deps`. A running server still holds the old pre-bundle
+ * metadata, so any pre-bundled dependency it has not already served from memory
+ * fails with 504 "Outdated Optimize Dep" and the app loads as a blank page.
+ * A restart pre-bundles again; connected browsers reload when the server returns.
+ *
+ * npm rewrites `node_modules/.package-lock.json` near the end of every install,
+ * including one that changes nothing, and Vite uses that file to decide whether
+ * its pre-bundles are current. Vite's own watcher ignores `node_modules`, so this
+ * polls the file. While the file is missing (an install is under way) nothing
+ * happens; once it exists and has not changed for {@link REINSTALL_SETTLE_MS},
+ * the server restarts once.
+ *
+ * npm writes the file before the root `postinstall` script runs `patch-package`.
+ * The quiet period is a timing margin, not a guarantee, that the patches land
+ * before the new pre-bundle reads the packages: a `postinstall` that takes longer
+ * than the quiet period to apply them would pre-bundle unpatched code.
+ */
+function restartOnReinstall(): Plugin {
+  return {
+    name: "opencop-restart-on-reinstall",
+    apply: "serve",
+    configureServer(server) {
+      const { httpServer } = server;
+      // In middleware mode the host owns the server lifecycle.
+      if (!httpServer) return;
+
+      const lockfile = path.join(server.config.root, "node_modules/.package-lock.json");
+      const restart = debounce(() => {
+        server.config.logger.info("node_modules was reinstalled, restarting the dev server", {
+          timestamp: true,
+        });
+        // Vite catches config errors during a restart but not a failed listen.
+        server.restart().catch((error: unknown) => {
+          server.config.logger.error(`Restart after reinstall failed: ${String(error)}`, {
+            timestamp: true,
+          });
+        });
+      }, REINSTALL_SETTLE_MS);
+      const onLockfileChange = (current: Stats): void => {
+        // watchFile reports a missing file as zeroed stats.
+        if (current.mtimeMs === 0) {
+          restart.cancel();
+          return;
+        }
+        restart();
+      };
+
+      watchFile(lockfile, { interval: 1000 }, onLockfileChange);
+      httpServer.once("close", () => {
+        restart.cancel();
+        unwatchFile(lockfile, onLockfileChange);
+      });
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -25,15 +93,24 @@ export default defineConfig(({ mode }) => {
   // because Vite's own env replacement runs after define.
   process.env.VITE_BUILD_SHA = buildSha;
 
-  const appVersion = process.env.APP_VERSION ?? "";
+  // The same rule as scripts/derive-app-version.sh: APP_VERSION when set, else the root
+  // package.json version, so a dev server and a local build carry the development version.
+  const appVersion =
+    process.env.APP_VERSION ||
+    (JSON.parse(readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")) as { version?: string })
+      .version ||
+    "";
   delete process.env.VITE_APP_VERSION;
-  if (/^\d+\.\d+\.\d+$/.test(appVersion)) {
+  if (VERSION.test(appVersion)) {
     process.env.VITE_APP_VERSION = appVersion;
   }
 
   return {
     plugins: [
       react(),
+      restartOnReinstall(),
+      // Plugins load at run time: the import map and provided modules, and in dev the plugin index.
+      opencopPluginHost(),
       {
         name: "opencop-index-html-build-comment",
         transformIndexHtml(html) {
@@ -56,35 +133,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "~": new URL("./packages/app/src", import.meta.url).pathname,
-        "@opencop/proto": new URL("./packages/proto/src/index.ts", import.meta.url).pathname,
-        "@opencop/symbology": new URL("./packages/symbology/src/index.ts", import.meta.url).pathname,
-        "@opencop/vec": new URL("./packages/vec/src/index.ts", import.meta.url).pathname,
-        "@opencop/elements": new URL("./packages/elements/src/index.ts", import.meta.url).pathname,
-        "@opencop/api": new URL("./packages/api/src/index.ts", import.meta.url).pathname,
-        "@opencop/websocket": new URL("./packages/websocket/src/index.ts", import.meta.url).pathname,
-        "@opencop/ui": new URL("./packages/ui/src/index.ts", import.meta.url).pathname,
-        "@opencop/ingest": new URL("./packages/ingest/src/index.ts", import.meta.url).pathname,
-        "@opencop/layers": new URL("./packages/layers/src/index.ts", import.meta.url).pathname,
-        "@opencop/tools": new URL("./packages/tools/src/index.ts", import.meta.url).pathname,
-        "@opencop/contributions/plugin": new URL("./packages/contributions/src/plugin/index.ts", import.meta.url).pathname,
-        "@opencop/contributions/host": new URL("./packages/contributions/src/host/index.ts", import.meta.url).pathname,
-        "@opencop/contributions/validation": new URL("./packages/contributions/src/validation/index.ts", import.meta.url).pathname,
-        "@opencop/contributions/containment": new URL("./packages/contributions/src/containment/index.ts", import.meta.url).pathname,
-        "@opencop/contributions": new URL("./packages/contributions/src/index.ts", import.meta.url)
-          .pathname,
-        "@opencop/utils": new URL("./packages/utils/src/index.ts", import.meta.url).pathname,
-        "@opencop/plugin-sdk/testing": new URL("./packages/plugin-sdk/src/testing/index.ts", import.meta.url).pathname,
-        "@opencop/plugin-sdk": new URL("./packages/plugin-sdk/src/index.ts", import.meta.url)
-          .pathname,
-        "@opencop/symbology-plugin": new URL(
-          "./packages/symbology-plugin/src/index.ts",
-          import.meta.url,
-        ).pathname,
-        "@opencop/scene": new URL("./packages/scene/src/index.ts", import.meta.url).pathname,
-        "@opencop/textbox-plugin": new URL(
-          "./packages/textbox-plugin/src/index.ts",
-          import.meta.url,
-        ).pathname,
       },
     },
     ...(mode === "development" &&

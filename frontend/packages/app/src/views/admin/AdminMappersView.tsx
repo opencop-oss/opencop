@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Flex, VisuallyHidden } from "@chakra-ui/react";
+import { Flex, Text, VisuallyHidden } from "@chakra-ui/react";
 import {
     ArchivedBadge,
     ColumnFilterBuilder,
@@ -26,6 +26,7 @@ import type { MapperDrawerState } from "~/features/data-sources/MapperDrawer";
 import {
     ENTITY_BADGE_CONFIG,
     MAPPER_BUILDER_PATH,
+    MAPPER_KIND_LABEL_KEYS,
     connectionEgressMapperId,
     normalizeMapper,
 } from "~/features/data-sources/data-resources.util";
@@ -136,7 +137,7 @@ function AdminMappersViewContent() {
         isRefreshing: isFetching,
         actions: [
             {
-                label: t("common.create"),
+                label: t("common:create"),
                 icon: <FaPlus />,
                 showLabel: true,
                 disabled: showArchived,
@@ -193,6 +194,34 @@ function AdminMappersViewContent() {
                     },
                 },
                 filterFn: "ocStringFilter",
+            }),
+            columnHelper.accessor("mapperKind", {
+                header: () => t("resourceTable.columnType"),
+                cell: (info) => {
+                    const kind = info.getValue();
+                    // Defensive: normalizeMapper always sets mapperKind; it is optional only on the shared ResourceRow.
+                    return (
+                        <Text fontSize="sm" color="fg.muted">
+                            {kind ? t(MAPPER_KIND_LABEL_KEYS[kind]) : "-"}
+                        </Text>
+                    );
+                },
+                enableSorting: true,
+                size: 120,
+                meta: {
+                    filterDef: {
+                        label: t("resourceTable.columnType"),
+                        type: "enum" as const,
+                        options: [
+                            {
+                                label: t(MAPPER_KIND_LABEL_KEYS.integration),
+                                value: "integration",
+                            },
+                            { label: t(MAPPER_KIND_LABEL_KEYS.dynamic), value: "dynamic" },
+                        ],
+                    },
+                },
+                filterFn: "ocEnumFilter",
             }),
             columnHelper.accessor((row) => row.usedBy.map((rel) => rel.name).join(", "), {
                 id: "usedBy",

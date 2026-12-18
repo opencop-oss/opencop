@@ -9,22 +9,30 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.opencop.core.api.general.technical.config.CoreProperties;
-import com.opencop.core.api.general.technical.config.StartupLeader;
 import com.opencop.core.sdk.ports.gateway.api.ConnectWorkerHealthMaintenance;
+import com.opencop.core.sdk.technical.leadership.ScriptedLeadership;
 import java.time.Duration;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ConnectWorkerRunCleanupSchedulerTest {
 
+  private final ScriptedLeadership leadership = new ScriptedLeadership("core");
+
+  @AfterEach
+  void destroyLeadership() {
+    leadership.destroy();
+  }
+
   @Test
   void scheduler_doesNotRunWhenDisabled() throws Exception {
     var maintenance = mock(ConnectWorkerHealthMaintenance.class);
+    leadership.grantNextTerm();
     var properties = properties();
     properties.setEnabled(false);
-    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties, leader(true));
+    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties, leadership);
 
     try {
       scheduler.start();
@@ -39,7 +47,7 @@ class ConnectWorkerRunCleanupSchedulerTest {
   @Test
   void scheduler_doesNotRunOnNonLeaderCore() throws Exception {
     var maintenance = mock(ConnectWorkerHealthMaintenance.class);
-    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leader(false));
+    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leadership);
 
     try {
       scheduler.start();
@@ -52,9 +60,29 @@ class ConnectWorkerRunCleanupSchedulerTest {
   }
 
   @Test
+  void scheduler_startedBeforeGrant_runsAfterGrant() throws Exception {
+    var maintenance = mock(ConnectWorkerHealthMaintenance.class);
+    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leadership);
+
+    try {
+      scheduler.start();
+      Thread.sleep(100);
+      verify(maintenance, never()).deleteStoppedOrExpiredOlderThan(any());
+
+      leadership.grantNextTerm();
+
+      verify(maintenance, timeout(500).atLeastOnce())
+          .deleteStoppedOrExpiredOlderThan(Duration.ofDays(30));
+    } finally {
+      scheduler.stop();
+    }
+  }
+
+  @Test
   void scheduler_runsCleanupOnLeaderCore() {
     var maintenance = mock(ConnectWorkerHealthMaintenance.class);
-    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leader(true));
+    leadership.grantNextTerm();
+    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leadership);
 
     try {
       scheduler.start();
@@ -73,7 +101,8 @@ class ConnectWorkerRunCleanupSchedulerTest {
         .doReturn(0)
         .when(maintenance)
         .deleteStoppedOrExpiredOlderThan(Duration.ofDays(30));
-    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leader(true));
+    leadership.grantNextTerm();
+    var scheduler = new ConnectWorkerRunCleanupScheduler(maintenance, properties(), leadership);
 
     try {
       scheduler.start();
@@ -91,11 +120,5 @@ class ConnectWorkerRunCleanupSchedulerTest {
     properties.setInterval(Duration.ofMillis(10));
     properties.setRetention(Duration.ofDays(30));
     return properties;
-  }
-
-  private static StartupLeader leader(boolean isLeader) {
-    var startupLeader = mock(StartupLeader.class);
-    when(startupLeader.isLeader()).thenReturn(isLeader);
-    return startupLeader;
   }
 }

@@ -22,8 +22,9 @@ import { pickResponseFor } from "../pick-responses";
 import type { PointerOwner } from "../pointer-owners";
 import { invokeContextMenu } from "../surface";
 import { isStorePick, pickTargetOf } from "./pick-target";
+import type { RuntimeState } from "../../state";
 
-export function bindAmbientPointer(host: InteractionHost): InputSubscription[] {
+export function bindAmbientPointer(rt: RuntimeState, host: InteractionHost): InputSubscription[] {
     const { sources, actions } = host;
 
     const click = sources.onDeck("onClick", (info, element) => {
@@ -35,7 +36,7 @@ export function bindAmbientPointer(host: InteractionHost): InputSubscription[] {
         // beneath (elements first — the registry's rule): the click is that
         // response's alone.
         const target = pickTargetOf(info, element);
-        const response = pickResponseFor(target);
+        const response = pickResponseFor(host.environment.pickResponses, target);
         if (response && isStorePick(target)) {
             response.onClick(target);
             return;
@@ -70,7 +71,7 @@ export function bindAmbientPointer(host: InteractionHost): InputSubscription[] {
     // The surface slot's open trigger. The browser's own menu is suppressed
     // only when the map's is there to open in its place.
     const menu = sources.onMap("contextmenu", (ev) => {
-        const opened = invokeContextMenu({
+        const opened = invokeContextMenu(rt, {
             screen: { x: ev.point.x, y: ev.point.y },
             client: { x: ev.originalEvent.clientX, y: ev.originalEvent.clientY },
             lngLat: { lng: ev.lngLat.lng, lat: ev.lngLat.lat },
@@ -82,9 +83,11 @@ export function bindAmbientPointer(host: InteractionHost): InputSubscription[] {
 }
 
 /** Ambient as the pointer channel sees it: always active, one handler set. */
-export const ambientPointerOwner: PointerOwner = {
-    isActive: () => true,
-    identity: () => "ambient",
-    bind: bindAmbientPointer,
-    subscribe: () => noop,
-};
+export function ambientPointerOwner(rt: RuntimeState): PointerOwner {
+    return {
+        isActive: () => true,
+        identity: () => "ambient",
+        bind: (host) => bindAmbientPointer(rt, host),
+        subscribe: () => noop,
+    };
+}

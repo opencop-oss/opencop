@@ -182,6 +182,8 @@ public final class WatchboxEventHandler {
     if (properties.getObjectId().length() > MAX_OBJECT_ID_LENGTH) {
       return new Screened.Rejected("oversized_object_id");
     }
+    // Only an object an import made from a file carries an import id; its import mints its id and
+    // nothing moves it, so skipping it loses no alert.
     if (properties.getImportId() != null) {
       return new Screened.Rejected("import");
     }

@@ -4,12 +4,12 @@
 import { v4 as uuid } from "uuid";
 import { PolygonGeometry, type DraftObject, type Position2D } from "@opencop/elements";
 
-/** The product type a lasso trace is drawn as, in the host's session store. */
-export const LASSO_PRODUCT_TYPE = "lasso:trace";
+/** The kind a lasso trace is drafted as. */
+export const LASSO_PRODUCT_TYPE = "trace";
 
 /**
- * A lasso trace as the lasso drafts it: the ring laid down so far, under the
- * lasso's product type. Not an element — a trace is never stored and has no
+ * A lasso trace as the lasso drafts it: the ring laid down so far, of the
+ * kind {@link LASSO_PRODUCT_TYPE}. Not an element — a trace is never stored and has no
  * source, symbol or style; it exists only until it becomes a selection.
  */
 export interface LassoTrace extends DraftObject {

@@ -3,14 +3,15 @@
 
 import { describe, expect, it } from "vitest";
 import { Line, type Element } from "@opencop/elements";
-import { label, path, point, type Primitive } from "@opencop/scene";
+import { label, path, point } from "@opencop/scene";
 import {
     AllExpression,
     TruthyExpression,
     type CompiledFilter,
 } from "~/features/map-filter/compiled-filter.model";
 import type { RenderState } from "../RenderSink";
-import { LABEL, decorator, pinLabels } from "./element-pipeline.util";
+import { LABEL } from "../label.util";
+import { decorator } from "./element-pipeline.util";
 
 type StatePatch = {
     emphasis?: Partial<RenderState["emphasis"]>;
@@ -193,17 +194,5 @@ describe("decorator", () => {
         expect(selected(dot).outline).toBe(true);
         expect(selected(name).outline).toBe(false);
         expect(hovered(stroke).outline).toBe(false);
-    });
-});
-
-describe("pinLabels", () => {
-    it("pins every text primitive in place and leaves the rest alone", () => {
-        const primitives: Primitive[] = [{ ...stroke }, { ...name }];
-
-        const pinned = pinLabels(primitives);
-
-        expect(pinned).toBe(primitives);
-        expect(pinned[0].filter).toBeUndefined();
-        expect(pinned[1].filter).toEqual([1, LABEL.pinned]);
     });
 });

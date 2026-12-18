@@ -623,7 +623,8 @@ class CreateConnectionEndpointTest {
         null,
         ConnectionSettingsStatus.NONE,
         List.of(),
-        null);
+        null,
+        List.of());
   }
 
   private static RequestPostProcessor securityContext(Authentication auth) {

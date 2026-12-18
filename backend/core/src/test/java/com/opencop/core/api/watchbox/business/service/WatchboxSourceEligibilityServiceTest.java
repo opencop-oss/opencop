@@ -66,7 +66,7 @@ class WatchboxSourceEligibilityServiceTest {
     var service = serviceWithSource(sourceId);
     when(mapperIdentity.hasStableObjectId(mapperId)).thenReturn(true);
     when(mapperProfileService.getLatestMapperProfileFull(connectionMapperId))
-        .thenReturn(latestRevision(pluginMapper(mapperId, "Stable-ID mapper")));
+        .thenReturn(latestRevision(pluginMapper(mapperId, "CoT")));
 
     service.assertEligibleForEnabledWatchbox(Set.of(UUID.randomUUID()));
   }
@@ -646,7 +646,7 @@ class WatchboxSourceEligibilityServiceTest {
     var writeOnly =
         new SocketDataSource(
             sourceId,
-            "Socket writer",
+            "TAK writer",
             "tenant",
             new ConnectionSpec(
                 new TcpConfig("127.0.0.1", 8087, null, null, null, null, new NoSecurity())),

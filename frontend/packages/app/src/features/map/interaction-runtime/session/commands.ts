@@ -19,7 +19,12 @@
  */
 import Logger from "js-logger";
 import { Element, toElementRef, type DraftObject } from "@opencop/elements";
-import type { CompletionHost, ToolDescriptor, ToolParams } from "@opencop/tools";
+import {
+    producedElementType,
+    type CompletionHost,
+    type ToolDescriptor,
+    type ToolParams,
+} from "@opencop/tools";
 import {
     IDLE,
     emptySub,
@@ -35,8 +40,9 @@ import { abortCustody, beginCustody, commitCustody, hasCustody } from "./custody
 import type { InteractionHost } from "../contract";
 import { getHost } from "../host";
 import { emitSessionLifecycle, type SessionEnd } from "./session-lifecycle";
-import { descriptorOf, resolveGrammarContained } from "./grammar-resolution";
+import { descriptorOf, sessionGrammar } from "./grammar-resolution";
 import { canChangeTool } from "./derive/tool-change";
+import type { RuntimeState } from "../state";
 
 const logger = Logger.get("interaction");
 
@@ -55,25 +61,24 @@ function refuse(reason: string): CommandResult {
  * handle: it is logged rather than skipped silently, because skipping means
  * an element left locked in the pipeline with no session to free it.
  */
-function hostForRelease(where: string): InteractionHost | null {
-    const host = getHost();
+function hostForRelease(rt: RuntimeState, where: string): InteractionHost | null {
+    const host = getHost(rt);
     if (!host) logger.error(`${where}: no host under a live session — custody not released`);
     return host;
 }
 
 // ---------------------------------------------------------------------------
-// Module-level session companions (owned by commands, never by React)
+// Session companions (owned by commands, never by React)
 // ---------------------------------------------------------------------------
 
-/** Geometry-change subscription for the current session's draft (bumps `rev`). */
-let geoUnsub: (() => void) | null = null;
+/** Follow the current session draft's geometry (bumps `rev`); its unsubscribe is on `rt`. */
 
-function watchGeometry(draft: DraftObject | null): void {
-    geoUnsub?.();
-    geoUnsub = null;
+function watchGeometry(rt: RuntimeState, draft: DraftObject | null): void {
+    rt.geometryUnsubscribe?.();
+    rt.geometryUnsubscribe = null;
     if (!draft) return;
-    geoUnsub = draft.geometry.listen(() => {
-        bumpRev();
+    rt.geometryUnsubscribe = draft.geometry.listen(() => {
+        bumpRev(rt);
     });
 }
 
@@ -86,9 +91,9 @@ function watchGeometry(draft: DraftObject | null): void {
  * is unwound; a preview-only draft, or a custody-less one, is session-local
  * and simply dropped with the session.
  */
-function dropDraft(session: DrawSession): void {
+function dropDraft(rt: RuntimeState, session: DrawSession): void {
     if (!session.custody || !session.draft?.placed) return;
-    const host = hostForRelease("dropDraft");
+    const host = hostForRelease(rt, "dropDraft");
     if (!host) return;
     abortCustody(host);
 }
@@ -96,13 +101,23 @@ function dropDraft(session: DrawSession): void {
 /**
  * The draft a custody session takes into the element store, or `null` after
  * reporting the tool's defect. A tool that produces into the element store must
- * draft an `Element`: no other object may enter the store.
+ * draft an `Element` of the type it produces: no other object may enter the
+ * store, and every lookup of the element keys by its type.
  */
-function custodyElement(draft: DraftObject, descriptorId: string): Element | null {
-    if (draft instanceof Element) return draft;
-    getHost()?.environment.reportToolDefect(
+function custodyElement(
+    rt: RuntimeState,
+    draft: DraftObject,
+    descriptorId: string,
+): Element | null {
+    const type = producedElementType(descriptorOf(rt, descriptorId)?.produces);
+    if (draft instanceof Element && draft.type === type) return draft;
+    getHost(rt)?.environment.reportToolDefect(
         descriptorId,
-        new Error(`"${descriptorId}" produces into the element store but drafted a non-element`),
+        new Error(
+            draft instanceof Element
+                ? `"${descriptorId}" produces "${type}" but drafted a "${draft.type}"`
+                : `"${descriptorId}" produces into the element store but drafted a non-element`,
+        ),
     );
     return null;
 }
@@ -111,9 +126,9 @@ function custodyElement(draft: DraftObject, descriptorId: string): Element | nul
  * Release an edit's element without saving: drop the draft. Without custody
  * the product is session-local and there is nothing to unwind.
  */
-function releaseEditCustody(session: EditSession): void {
+function releaseEditCustody(rt: RuntimeState, session: EditSession): void {
     if (!session.custody) return;
-    const host = hostForRelease("releaseEditCustody");
+    const host = hostForRelease(rt, "releaseEditCustody");
     if (!host) return;
     abortCustody(host);
 }
@@ -123,26 +138,26 @@ function releaseEditCustody(session: EditSession): void {
  * subscribers which session ended and why. The store is idle before anyone
  * hears about it.
  */
-function endSession(session: DrawSession | EditSession, how: SessionEnd): void {
-    watchGeometry(null);
-    setSession(IDLE);
-    emitSessionLifecycle({ type: "ended", session, how });
+function endSession(rt: RuntimeState, session: DrawSession | EditSession, how: SessionEnd): void {
+    watchGeometry(rt, null);
+    setSession(rt, IDLE);
+    emitSessionLifecycle(rt, { type: "ended", session, how });
 }
 
 /** Abort whatever is in flight and return to a clean slate. */
-function abortSession(): void {
-    const { session } = getInteractionState();
+function abortSession(rt: RuntimeState): void {
+    const { session } = getInteractionState(rt);
     switch (session.kind) {
         case "draw":
-            dropDraft(session);
+            dropDraft(rt, session);
             break;
         case "edit":
-            releaseEditCustody(session);
+            releaseEditCustody(rt, session);
             break;
         case "idle":
             return;
     }
-    endSession(session, "exited");
+    endSession(rt, session, "exited");
 }
 
 /**
@@ -150,10 +165,11 @@ function abortSession(): void {
  * re-arm all land here: nothing on the map, nothing locked, a new epoch so the
  * runner rebinds.
  */
-function arm(descriptorId: string, params: ToolParams, custody: boolean): void {
-    watchGeometry(null);
-    const base = { kind: "draw", descriptorId, epoch: nextEpoch(), params, locked: 0 } as const;
+function arm(rt: RuntimeState, descriptorId: string, params: ToolParams, custody: boolean): void {
+    watchGeometry(rt, null);
+    const base = { kind: "draw", descriptorId, epoch: nextEpoch(rt), params, locked: 0 } as const;
     setSession(
+        rt,
         custody
             ? { ...base, custody: true, draft: null }
             : { ...base, custody: false, draft: null },
@@ -179,8 +195,13 @@ function heldDraft(session: DrawSession): Held | null {
  * overlay for it is the subscribers' business; they hear `edit-started` once
  * the session is in the store.
  */
-function completeToEdit(held: Held, descriptorId: string, params: ToolParams): void {
-    enterEditSession({ ...held, descriptorId, params, isNew: true });
+function completeToEdit(
+    rt: RuntimeState,
+    held: Held,
+    descriptorId: string,
+    params: ToolParams,
+): void {
+    enterEditSession(rt, { ...held, descriptorId, params, isNew: true });
 }
 
 /**
@@ -188,12 +209,13 @@ function completeToEdit(held: Held, descriptorId: string, params: ToolParams): v
  * drags mutate it), and announce it.
  */
 function enterEditSession(
+    rt: RuntimeState,
     init: Held & { descriptorId: string | null; params: ToolParams; isNew: boolean },
 ): void {
     const base = {
         kind: "edit",
         descriptorId: init.descriptorId,
-        epoch: nextEpoch(),
+        epoch: nextEpoch(rt),
         params: init.params,
         isNew: init.isNew,
         sub: emptySub(),
@@ -201,11 +223,11 @@ function enterEditSession(
     const session: EditSession = init.custody
         ? { ...base, custody: true, product: init.product, ref: toElementRef(init.product) }
         : { ...base, custody: false, product: init.product };
-    setSession(session);
-    watchGeometry(init.product);
+    setSession(rt, session);
+    watchGeometry(rt, init.product);
     // Announced after the session is written. The map surface a session starts
     // beneath is closed by a subscriber, one step later in this same tick.
-    emitSessionLifecycle({ type: "edit-started", session });
+    emitSessionLifecycle(rt, { type: "edit-started", session });
 }
 
 // ---------------------------------------------------------------------------
@@ -219,8 +241,8 @@ export interface ActivateOptions {
 }
 
 /**
- * Whether `activate(id)` would be allowed right now: the descriptor must have
- * a draw grammar, and the session must allow a tool change at all.
+ * Whether `activate(rt, id)` would be allowed right now: the descriptor must be
+ * registered, and the session must allow a tool change at all.
  *
  * The session half is `canChangeTool` — the same derivation the toolbar reads
  * to decide whether its buttons are enabled, so the rule cannot drift between
@@ -228,24 +250,24 @@ export interface ActivateOptions {
  * caller (a command, at click/keypress time); render-time callers subscribe to
  * the session and call the derivation directly.
  */
-export function canActivate(id: string): boolean {
-    const host = getHost();
+export function canActivate(rt: RuntimeState, id: string): boolean {
+    const host = getHost(rt);
     if (!host) return false;
-    const descriptor = descriptorOf(id);
-    if (!descriptor?.draw) return false;
-    const { session } = getInteractionState();
+    const descriptor = descriptorOf(rt, id);
+    if (!descriptor) return false;
+    const { session } = getInteractionState(rt);
     return canChangeTool(session, { isHistorical: host.environment.isHistorical() });
 }
 
 /** Enter a session for the given descriptor id. */
-export function activate(id: string, opts: ActivateOptions = {}): CommandResult {
-    const descriptor = descriptorOf(id);
+export function activate(rt: RuntimeState, id: string, opts: ActivateOptions = {}): CommandResult {
+    const descriptor = descriptorOf(rt, id);
     if (!descriptor) return refuse(`unknown descriptor "${id}"`);
-    if (!canActivate(id)) return refuse(`cannot activate "${id}" now`);
-    const host = getHost();
+    if (!canActivate(rt, id)) return refuse(`cannot activate "${id}" now`);
+    const host = getHost(rt);
     if (!host) return refuse("runtime not attached");
 
-    abortSession();
+    abortSession(rt);
 
     // The custody rule, applied once per session: a descriptor producing into
     // the element store draws a persisted element; anything else draws a
@@ -254,11 +276,10 @@ export function activate(id: string, opts: ActivateOptions = {}): CommandResult 
     const params = opts.params ?? {};
 
     // A throwing grammar factory refuses the activation; the toolbar stays usable.
-    const resolved = resolveGrammarContained(descriptor, params);
+    const resolved = sessionGrammar(rt, descriptor, params);
     if (resolved.kind === "refused") return refuse(resolved.message);
     if (resolved.kind === "defect") return refuse(`"${id}" grammar threw`);
     const { grammar } = resolved;
-    if (!grammar) return refuse(`"${id}" has no draw grammar`);
 
     // Announced before the session is written (see `session-lifecycle.ts`):
     // the previous session has ended and this one is about to begin, in
@@ -269,24 +290,24 @@ export function activate(id: string, opts: ActivateOptions = {}): CommandResult 
     // surface anchored to the click before this one cannot stay meaningful
     // now that the operator has started drawing, and left open its actions
     // would target an element while the session runs.
-    emitSessionLifecycle({ type: "activated", descriptorId: id, custody });
+    emitSessionLifecycle(rt, { type: "activated", descriptorId: id, custody });
 
     // Immediate placement: place + complete synchronously INSIDE the command —
     // no microtask, no effect-ordering hazard.
     if (opts.placeAt) {
         const draft = grammar.create([opts.placeAt[0], opts.placeAt[1]]);
         if (!custody) {
-            completeToEdit({ custody: false, product: draft }, id, params);
+            completeToEdit(rt, { custody: false, product: draft }, id, params);
             return OK;
         }
-        const element = custodyElement(draft, id);
-        if (!element) return refuse(`"${id}" drafted a non-element into the element store`);
+        const element = custodyElement(rt, draft, id);
+        if (!element) return refuse(`"${id}" drafted what the element store refuses`);
         beginCustody(host, element);
-        completeToEdit({ custody: true, product: element }, id, params);
+        completeToEdit(rt, { custody: true, product: element }, id, params);
         return OK;
     }
 
-    arm(id, params, custody);
+    arm(rt, id, params, custody);
     return OK;
 }
 
@@ -298,8 +319,8 @@ export function activate(id: string, opts: ActivateOptions = {}): CommandResult 
  * measurement re-arms with the new shape); a custody edit has nothing to
  * re-arm into.
  */
-export function setParams(params: ToolParams): CommandResult {
-    return rearm(params, "no active session for params");
+export function setParams(rt: RuntimeState, params: ToolParams): CommandResult {
+    return rearm(rt, params, "no active session for params");
 }
 
 /**
@@ -308,15 +329,15 @@ export function setParams(params: ToolParams): CommandResult {
  * draft; a custody-less edit drops its product. A custody edit has nothing to
  * re-arm into (Save / Cancel resolve it), and idle has no descriptor.
  */
-function rearm(params: ToolParams | null, refusal: string): CommandResult {
-    const { session } = getInteractionState();
+function rearm(rt: RuntimeState, params: ToolParams | null, refusal: string): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind === "draw") {
-        dropDraft(session);
-        arm(session.descriptorId, params ?? session.params, session.custody);
+        dropDraft(rt, session);
+        arm(rt, session.descriptorId, params ?? session.params, session.custody);
         return OK;
     }
     if (session.kind === "edit" && !session.custody && session.descriptorId !== null) {
-        arm(session.descriptorId, params ?? session.params, false);
+        arm(rt, session.descriptorId, params ?? session.params, false);
         return OK;
     }
     return refuse(refusal);
@@ -334,53 +355,53 @@ function rearm(params: ToolParams | null, refusal: string): CommandResult {
 // ---------------------------------------------------------------------------
 
 /** The mousemove preview created the in-flight draft (not yet placed). */
-export function draftCreated(draft: DraftObject, epoch: number): CommandResult {
-    const { session } = getInteractionState();
+export function draftCreated(rt: RuntimeState, draft: DraftObject, epoch: number): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "draw" || session.epoch !== epoch) return refuse("stale draft");
     if (session.custody) {
-        const element = custodyElement(draft, session.descriptorId);
-        if (!element) return refuseDefect(session);
-        setSession({ ...session, draft: { object: element, placed: false } });
+        const element = custodyElement(rt, draft, session.descriptorId);
+        if (!element) return refuseDefect(rt, session);
+        setSession(rt, { ...session, draft: { object: element, placed: false } });
     } else {
-        setSession({ ...session, draft: { object: draft, placed: false } });
+        setSession(rt, { ...session, draft: { object: draft, placed: false } });
     }
-    watchGeometry(draft);
+    watchGeometry(rt, draft);
     return OK;
 }
 
 /** First confirmed click: place the draft, taking custody of it if the session does. */
-export function beginDraft(draft: DraftObject, epoch: number): CommandResult {
-    const { session } = getInteractionState();
+export function beginDraft(rt: RuntimeState, draft: DraftObject, epoch: number): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "draw" || session.epoch !== epoch) return refuse("stale placement");
     if (!session.custody) {
-        setSession({ ...session, draft: { object: draft, placed: true } });
+        setSession(rt, { ...session, draft: { object: draft, placed: true } });
         return OK;
     }
-    const element = custodyElement(draft, session.descriptorId);
-    if (!element) return refuseDefect(session);
-    const host = getHost();
+    const element = custodyElement(rt, draft, session.descriptorId);
+    if (!element) return refuseDefect(rt, session);
+    const host = getHost(rt);
     if (!host) return refuse("runtime not attached");
     beginCustody(host, element);
-    setSession({ ...session, draft: { object: element, placed: true } });
+    setSession(rt, { ...session, draft: { object: element, placed: true } });
     return OK;
 }
 
 /** End a draw whose tool broke the custody rule; the defect is already reported. */
-function refuseDefect(session: DrawSession): CommandResult {
-    abortSession();
-    return refuse(`"${session.descriptorId}" drafted a non-element into the element store`);
+function refuseDefect(rt: RuntimeState, session: DrawSession): CommandResult {
+    abortSession(rt);
+    return refuse(`"${session.descriptorId}" drafted what the element store refuses`);
 }
 
-export function isDraftPlaced(): boolean {
-    const { session } = getInteractionState();
+export function isDraftPlaced(rt: RuntimeState): boolean {
+    const { session } = getInteractionState(rt);
     return session.kind === "draw" && (session.draft?.placed ?? false);
 }
 
 /** Vertex/phase confirmed — substate only, never rebinds. */
-export function setLocked(locked: number, epoch: number): void {
-    const { session } = getInteractionState();
+export function setLocked(rt: RuntimeState, locked: number, epoch: number): void {
+    const { session } = getInteractionState(rt);
     if (session.kind === "draw" && session.epoch === epoch) {
-        setSession({ ...session, locked });
+        setSession(rt, { ...session, locked });
     }
 }
 
@@ -389,18 +410,18 @@ export function setLocked(locked: number, epoch: number): void {
  * editor mutated something else it draws from — so everything drawn from the
  * draft redraws.
  */
-export function draftChanged(): void {
-    bumpRev();
+export function draftChanged(rt: RuntimeState): void {
+    bumpRev(rt);
 }
 
 /** Edit hover/drag substate (cursor derivation input; never rebinds). */
-export function setEditSub(sub: EditSub): void {
-    const { session } = getInteractionState();
+export function setEditSub(rt: RuntimeState, sub: EditSub): void {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "edit") return;
     // Hovering calls this on every mouse move; an unchanged sub keeps the session
     // object, so readers of the whole session do not re-render or rebuild layers.
     if (session.sub.hotspot === sub.hotspot && session.sub.dragging === sub.dragging) return;
-    setSession({ ...session, sub });
+    setSession(rt, { ...session, sub });
 }
 
 // ---------------------------------------------------------------------------
@@ -410,12 +431,13 @@ export function setEditSub(sub: EditSub): void {
 /**
  * Completion through the descriptor's `onComplete`: the tool does its domain
  * work with the finished draft and says whether the session leaves or re-arms.
- * Runs synchronously inside `complete()`, so the session is already idle (or
+ * Runs synchronously inside `complete(rt)`, so the session is already idle (or
  * armed again) by the time any click the map synthesizes from the release can
  * arrive. The draft is released either way — the hook is where a product of
  * this kind is consumed, not kept.
  */
 function completeOutcome(
+    rt: RuntimeState,
     session: DrawSession,
     onComplete: NonNullable<ToolDescriptor["onComplete"]>,
     host: InteractionHost,
@@ -438,17 +460,17 @@ function completeOutcome(
         next = onComplete(session.draft.object, completion);
     } catch (error) {
         host.environment.reportToolDefect(session.descriptorId, error);
-        dropDraft(session);
-        endSession(session, "exited");
+        dropDraft(rt, session);
+        endSession(rt, session, "exited");
         return refuse(`"${session.descriptorId}" onComplete threw`);
     }
-    dropDraft(session);
+    dropDraft(rt, session);
 
     if (next === "re-arm") {
-        arm(session.descriptorId, session.params, session.custody);
+        arm(rt, session.descriptorId, session.params, session.custody);
         return OK;
     }
-    endSession(session, "exited");
+    endSession(rt, session, "exited");
     return OK;
 }
 
@@ -457,19 +479,19 @@ function completeOutcome(
  * declares one, otherwise into an EDIT session over the product — with
  * custody when the session holds it, without when it does not.
  */
-export function complete(): CommandResult {
-    const { session } = getInteractionState();
+export function complete(rt: RuntimeState): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "draw") return refuse("no completable session");
     const held = heldDraft(session);
     if (!held) return refuse("nothing to complete");
 
-    const onComplete = descriptorOf(session.descriptorId)?.onComplete;
+    const onComplete = descriptorOf(rt, session.descriptorId)?.onComplete;
     if (onComplete) {
-        const host = getHost();
+        const host = getHost(rt);
         if (!host) return refuse("runtime not attached");
-        return completeOutcome(session, onComplete, host);
+        return completeOutcome(rt, session, onComplete, host);
     }
-    completeToEdit(held, session.descriptorId, session.params);
+    completeToEdit(rt, held, session.descriptorId, session.params);
     return OK;
 }
 
@@ -478,12 +500,12 @@ export function complete(): CommandResult {
  * fresh attempt (a draw with vertices, a trace mid-press), or drop a finished
  * custody-less product and re-arm its tool (measure's Escape over a result).
  * Returns `ok: false` when there was nothing to drop — the caller escalates
- * to `exit()`.
+ * to `exit(rt)`.
  */
-export function restart(): CommandResult {
-    const { session } = getInteractionState();
+export function restart(rt: RuntimeState): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind === "draw" && !session.draft) return refuse("nothing to restart");
-    return rearm(null, "no session to restart");
+    return rearm(rt, null, "no session to restart");
 }
 
 /**
@@ -501,24 +523,22 @@ export function restart(): CommandResult {
  * cannot tell the two apart. That is deliberate — "it was kept" is the fact
  * they react to; where it was kept is not their business.
  */
-export function save(updated?: Element): CommandResult {
-    const { session } = getInteractionState();
+export function save(rt: RuntimeState, updated?: Element): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "edit") return refuse("no edit session");
     if (!session.custody) {
         if (updated) return refuse("session holds no custody — nothing to apply `updated` to");
-        endSession(session, "saved");
+        endSession(rt, session, "saved");
         return OK;
     }
-    const host = getHost();
+    const host = getHost(rt);
     if (!host) return refuse("runtime not attached");
 
-    // Commit routing: the session's descriptor first, then the tool that edits the element.
-    const descriptor =
-        descriptorOf(session.descriptorId) ??
-        (updated ? host.environment.editToolFor(updated) : undefined);
-    commitCustody(host, updated, session.ref, descriptor?.onCommit);
+    // The saved element's type does its own bookkeeping, whichever session saved it.
+    const onCommit = updated ? host.environment.elementType(updated.type)?.onCommit : undefined;
+    commitCustody(host, updated, session.ref, onCommit);
 
-    endSession(session, "saved");
+    endSession(rt, session, "saved");
     return OK;
 }
 
@@ -527,22 +547,22 @@ export function save(updated?: Element): CommandResult {
  * Without custody there is nothing to revert: the product is dropped and the
  * tool left, which is what Escape over a finished watchbox polygon does.
  */
-export function cancel(): CommandResult {
-    const { session } = getInteractionState();
+export function cancel(rt: RuntimeState): CommandResult {
+    const { session } = getInteractionState(rt);
     if (session.kind !== "edit") return refuse("no edit session");
-    releaseEditCustody(session);
-    endSession(session, "cancelled");
+    releaseEditCustody(rt, session);
+    endSession(rt, session, "cancelled");
     return OK;
 }
 
 /**
  * Leave the current session entirely, releasing anything in flight. The
  * neutral ending — neither kept nor reverted — reported as `"exited"`. A
- * session that finished successfully ends through `save()`, one the operator
- * backed out of through `cancel()`.
+ * session that finished successfully ends through `save(rt)`, one the operator
+ * backed out of through `cancel(rt)`.
  */
-export function exit(): CommandResult {
-    abortSession();
+export function exit(rt: RuntimeState): CommandResult {
+    abortSession(rt);
     return OK;
 }
 
@@ -553,18 +573,21 @@ export function exit(): CommandResult {
 /**
  * Enter an EDIT session for an existing (or just-pasted) element. A store
  * element is always under custody: the session locks it for as long as it
- * holds it.
+ * holds it. An element whose type no owner holds is refused: its owner's
+ * code, the edit included, is gone.
  */
-export function startEdit(element: Element, isNew: boolean): CommandResult {
-    const host = getHost();
+export function startEdit(rt: RuntimeState, element: Element, isNew: boolean): CommandResult {
+    const host = getHost(rt);
     if (!host) return refuse("runtime not attached");
+    if (!host.environment.ownsElement(element))
+        return refuse("an element of an unregistered type is read-only");
 
-    abortSession();
+    abortSession(rt);
 
     const descriptor = host.environment.editToolFor(element);
     const product = isNew ? element : element.clone(true);
     beginCustody(host, product);
-    enterEditSession({
+    enterEditSession(rt, {
         custody: true,
         product,
         descriptorId: descriptor?.id ?? null,
@@ -579,6 +602,6 @@ export function startEdit(element: Element, isNew: boolean): CommandResult {
 // ---------------------------------------------------------------------------
 
 /** Full teardown — the runtime detaching from the map. */
-export function resetInteraction(): void {
-    abortSession();
+export function resetInteraction(rt: RuntimeState): void {
+    abortSession(rt);
 }

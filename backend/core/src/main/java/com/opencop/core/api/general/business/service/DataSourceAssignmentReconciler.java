@@ -3,12 +3,13 @@
 
 package com.opencop.core.api.general.business.service;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.model.connect.ConnectInstanceInfo;
 import com.opencop.core.sdk.model.datasource.DataSourceReadFilter;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.model.visibility.RecordVisibility;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -21,13 +22,13 @@ public class DataSourceAssignmentReconciler {
 
   private final DataSourceRepository dataSourceRepository;
   private final ConnectRoutingTargetResolver routingTargetResolver;
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   public DataSourceAssignmentReconciler(
       DataSourceRepository dataSourceRepository,
       ConnectRoutingTargetResolver routingTargetResolver,
-      SocketReconciliationNudgePublisher nudgePublisher) {
+      NudgePublisher nudgePublisher) {
     this.dataSourceRepository = dataSourceRepository;
     this.routingTargetResolver = routingTargetResolver;
     this.nudgePublisher = nudgePublisher;
@@ -142,7 +143,7 @@ public class DataSourceAssignmentReconciler {
 
   private void publishReconciliationNudge(int reassigned) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Published desired ownership for {} reassigned sources, but Postgres reconciliation nudge failed: {}",

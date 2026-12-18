@@ -65,7 +65,7 @@ beforeEach(async () => {
     showToast.mockClear();
 
     server.use(
-        // Only `rtsp` exists, so both other declared flags read as drift.
+        // Only `rtsp` exists, so the other declared flags read as drift.
         http.get(`${API_BASE}/app-metadata`, () =>
             HttpResponse.json({
                 features: [],

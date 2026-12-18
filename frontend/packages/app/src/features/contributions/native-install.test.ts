@@ -1,14 +1,19 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Logger from "js-logger";
 import type { ContributionContext, ElementMapper } from "@opencop/contributions";
 import {
-    getNativeSubjectRecords,
-    installNativeSubjects,
+    createFeatureAvailability,
+    createInMemoryHostServices,
+    whileAvailableOn,
     type NativeSubject,
-} from "./native-install";
+    type Registrations,
+} from "@opencop/contributions/host";
+import { nativeOwner } from "./contribution-guard";
+import { testHost } from "~/test/host";
 
 /**
  * The native install transaction against fake sinks: what each subject leaves in
@@ -22,6 +27,8 @@ const REFUSED = "refused-type";
 let registered: string[] = [];
 /** How many times a fake registry disposer has run. */
 let disposals = 0;
+/** The fake host's backend features, every one off until a test sets it. */
+let features = createFeatureAvailability();
 
 function contextFor(subjectId: string): ContributionContext {
     const add = (entry: string) => {
@@ -31,20 +38,42 @@ function contextFor(subjectId: string): ContributionContext {
             registered = registered.filter((e) => e !== entry);
         };
     };
-    return {
+    const registrations: Registrations = {
         registerTool: (tool) => add(`${subjectId}/tool:${tool.id}`),
+        registerToolbarItem: (item) => add(`${subjectId}/toolbar-item:${item.id}`),
+        registerElementType: () => () => undefined,
         registerElementMapper: (mapper) => {
             if (mapper.type === REFUSED) throw new Error(`mapper "${REFUSED}" refused`);
             return add(`${subjectId}/mapper:${mapper.type}`);
         },
         registerPickResponse: (id) => add(`${subjectId}/pick:${id}`),
         registerDetailsHeader: () => add(`${subjectId}/details-header`),
-        registerDetailsPosition: () => add(`${subjectId}/details-position`),
+        registerDetailsCoordinateRow: (row) => add(`${subjectId}/details-coordinate-row:${row.id}`),
         registerDetailsEditForm: (form) => add(`${subjectId}/details-edit-form:${form.id}`),
         registerDetailsInfoSection: (section) =>
             add(`${subjectId}/details-info-section:${section.id}`),
         registerFilterField: (field) => add(`${subjectId}/filter-field:${field.id}`),
+        registerPipeline: (pipeline) => add(`${subjectId}/pipeline:${pipeline.id}`),
+        registerBackgroundService: (service) =>
+            add(`${subjectId}/background-service:${service.id}`),
+        registerPanel: (panel) => add(`${subjectId}/panel:${panel.id}`),
+        panels: { open: () => undefined },
+        queryClient: new QueryClient(),
+        host: createInMemoryHostServices(),
+        onSelectionAct: () => add(`${subjectId}/selection-act`),
+        registerDataSourceSection: (section) =>
+            add(`${subjectId}/data-source-section:${section.id}`),
         registerContextMenuItem: (item) => add(`${subjectId}/context-menu:${item.id}`),
+        registerTranslations: (bundle) => add(`${subjectId}/translations:${bundle.namespace}`),
+    };
+    return {
+        ...registrations,
+        whileAvailable: whileAvailableOn(
+            registrations,
+            features,
+            { reportContributionFailure: () => undefined },
+            nativeOwner(subjectId),
+        ),
     };
 }
 
@@ -60,7 +89,7 @@ const registersTwo = (id: string, second = "b") =>
 
 const disposers: Array<() => void> = [];
 const install = (subjects: readonly NativeSubject[]) => {
-    const dispose = installNativeSubjects(subjects, contextFor);
+    const dispose = testHost().natives.install(subjects, contextFor);
     disposers.push(dispose);
     return dispose;
 };
@@ -68,6 +97,7 @@ const install = (subjects: readonly NativeSubject[]) => {
 beforeEach(() => {
     registered = [];
     disposals = 0;
+    features = createFeatureAvailability();
     vi.spyOn(Logger.get("plugins"), "error").mockImplementation(() => undefined);
 });
 
@@ -77,6 +107,79 @@ afterEach(() => {
 });
 
 describe("installNativeSubjects", () => {
+    /** A subject that registers mapper `a`, then mappers `b` and `gated` while feature `f` is on. */
+    const gatedSubject = (id: string, gatedType = "gated") =>
+        subject(id, (ctx) => {
+            ctx.registerElementMapper(mapper("a"));
+            ctx.whileAvailable("f", (gated) => {
+                gated.registerElementMapper(mapper("b"));
+                gated.registerElementMapper(mapper(gatedType));
+            });
+        });
+
+    it("holds a gated registration while its feature is on, and removes it when it turns off", () => {
+        install([gatedSubject("opencop.gated")]);
+        expect(registered).toEqual(["opencop.gated/mapper:a"]);
+
+        features.set("f", true);
+        expect(registered).toEqual([
+            "opencop.gated/mapper:a",
+            "opencop.gated/mapper:b",
+            "opencop.gated/mapper:gated",
+        ]);
+
+        features.set("f", false);
+        expect(registered).toEqual(["opencop.gated/mapper:a"]);
+        expect(testHost().natives.getRecords()).toEqual([
+            { id: "opencop.gated", status: "active" },
+        ]);
+    });
+
+    it.each([
+        ["turns on after install", false],
+        ["is on at install", true],
+    ])(
+        "fails a subject refused inside its gate when the feature %s: it leaves nothing",
+        (_, onAtInstall) => {
+            if (onAtInstall) features.set("f", true);
+            install([gatedSubject("opencop.broken", REFUSED), registersTwo("opencop.next")]);
+            if (!onAtInstall) features.set("f", true);
+
+            expect(registered).toEqual(["opencop.next/mapper:a", "opencop.next/mapper:b"]);
+            expect(testHost().natives.getRecords()[0]).toMatchObject({
+                id: "opencop.broken",
+                status: "failed",
+            });
+
+            features.set("f", false);
+            features.set("f", true);
+            expect(registered).toEqual(["opencop.next/mapper:a", "opencop.next/mapper:b"]);
+        },
+    );
+
+    it("fails a subject whose gated install throws on a later turn on, and leaves nothing", () => {
+        install([
+            subject("opencop.throws", (ctx) => {
+                ctx.registerElementMapper(mapper("a"));
+                ctx.whileAvailable("f", (gated) => {
+                    gated.registerElementMapper(mapper("b"));
+                    throw new Error("boom");
+                });
+            }),
+        ]);
+
+        features.set("f", true);
+
+        expect(registered).toEqual([]);
+        expect(testHost().natives.getRecords()).toEqual([
+            {
+                id: "opencop.throws",
+                status: "failed",
+                error: 'subject threw as feature "f" turned on: Error: boom',
+            },
+        ]);
+    });
+
     it("installs every subject and records each active", () => {
         install([registersTwo("opencop.one"), registersTwo("opencop.two")]);
 
@@ -86,7 +189,7 @@ describe("installNativeSubjects", () => {
             "opencop.two/mapper:a",
             "opencop.two/mapper:b",
         ]);
-        expect(getNativeSubjectRecords()).toEqual([
+        expect(testHost().natives.getRecords()).toEqual([
             { id: "opencop.one", status: "active" },
             { id: "opencop.two", status: "active" },
         ]);
@@ -96,7 +199,7 @@ describe("installNativeSubjects", () => {
         install([registersTwo("opencop.broken", REFUSED), registersTwo("opencop.next")]);
 
         expect(registered).toEqual(["opencop.next/mapper:a", "opencop.next/mapper:b"]);
-        expect(getNativeSubjectRecords()).toEqual([
+        expect(testHost().natives.getRecords()).toEqual([
             {
                 id: "opencop.broken",
                 status: "failed",
@@ -115,7 +218,7 @@ describe("installNativeSubjects", () => {
         ]);
 
         expect(registered).toEqual([]);
-        expect(getNativeSubjectRecords()).toEqual([
+        expect(testHost().natives.getRecords()).toEqual([
             {
                 id: "opencop.throws",
                 status: "failed",
@@ -142,10 +245,10 @@ describe("installNativeSubjects", () => {
         ]);
 
         expect(sideEffect).toHaveBeenCalledTimes(1);
-        expect(getNativeSubjectRecords()[0]?.status).toBe("failed");
+        expect(testHost().natives.getRecords()[0]?.status).toBe("failed");
     });
 
-    describe("after install returns (a flag turning a feature on)", () => {
+    describe("after install returns", () => {
         function lateSubject(id: string) {
             let later: ((type: string) => () => void) | undefined;
             const s = subject(id, (ctx) => {
@@ -155,36 +258,16 @@ describe("installNativeSubjects", () => {
             return { subject: s, later: (type: string) => later!(type) };
         }
 
-        it("journals a late registration, so dispose removes it", () => {
-            const late = lateSubject("opencop.late");
-            const dispose = install([late.subject]);
-
-            late.later("b");
-            expect(registered).toEqual(["opencop.late/mapper:a", "opencop.late/mapper:b"]);
-
-            dispose();
-            expect(registered).toEqual([]);
-        });
-
-        it("fails the subject on a late refusal without throwing into the caller", () => {
-            const late = lateSubject("opencop.late");
-            install([late.subject, registersTwo("opencop.other")]);
-
-            expect(() => late.later(REFUSED)).not.toThrow();
-            expect(registered).toEqual(["opencop.other/mapper:a", "opencop.other/mapper:b"]);
-            expect(getNativeSubjectRecords()[0]).toMatchObject({
-                id: "opencop.late",
-                status: "failed",
-            });
-        });
-
-        it("makes a failed subject's context inert", () => {
+        it("refuses a late registration: nothing registers, and the subject stays active", () => {
             const late = lateSubject("opencop.late");
             install([late.subject]);
 
-            late.later(REFUSED);
-            late.later("c");
-            expect(registered).toEqual([]);
+            expect(() => late.later("b")).not.toThrow();
+            expect(registered).toEqual(["opencop.late/mapper:a"]);
+            expect(testHost().natives.getRecords()[0]).toMatchObject({
+                id: "opencop.late",
+                status: "active",
+            });
         });
     });
 
@@ -212,7 +295,7 @@ describe("installNativeSubjects", () => {
 
         dispose();
         expect(order).toEqual(["two", "one"]);
-        expect(getNativeSubjectRecords()).toEqual([]);
+        expect(testHost().natives.getRecords()).toEqual([]);
     });
 
     it("installs again after dispose, with the same result", () => {
@@ -222,6 +305,10 @@ describe("installNativeSubjects", () => {
 
         install(subjects);
         expect(registered).toEqual(["opencop.one/mapper:a", "opencop.one/mapper:b"]);
-        expect(getNativeSubjectRecords().map(({ status }) => status)).toEqual(["active", "failed"]);
+        expect(
+            testHost()
+                .natives.getRecords()
+                .map(({ status }) => status),
+        ).toEqual(["active", "failed"]);
     });
 });

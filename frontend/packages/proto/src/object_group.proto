@@ -1,0 +1,90 @@
+// Copyright 2026 NexTech Solutions LLC
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+// Object Group delivery: frontend copy of the Java-side proto at
+// sdk/src/main/resources/opencop/core/proto/objectgroup/v1/object_group.proto. Everything below
+// this comment is that file as it stands; re-copy it from there when the backend contract changes.
+
+package objectgroup.v1;
+
+option java_package = "opencop.core.proto.objectgroup.v1";
+option java_outer_classname = "ObjectGroupProtos";
+
+// The state of an Object Group: retired while its upstream reports it gone.
+enum ObjectGroupState {
+    OBJECT_GROUP_STATE_UNSPECIFIED = 0;
+    OBJECT_GROUP_STATE_ACTIVE = 1;
+    OBJECT_GROUP_STATE_RETIRED = 2;
+}
+
+// One Object Group of a source.
+message ObjectGroupInfo {
+    string id = 1;
+    string key = 2;
+    string name = 3;
+    bool locked = 4;
+    ObjectGroupState state = 5;
+}
+
+// One object that belongs to an Object Group, within its group's member list. A message rather
+// than a bare id, so a member can carry more about its Membership later in this version.
+message ObjectGroupMember {
+    string object_id = 1;
+}
+
+// The objects that belong to one Object Group.
+message ObjectGroupMembers {
+    string key = 1;
+    repeated ObjectGroupMember members = 2;
+}
+
+// An Object Group Snapshot: a source's Object Groups and their Memberships as of one revision,
+// sent on the source's event topic with the header event-type: object-groups.snapshot. It replaces
+// what the browser holds for the source. Field 1 is never used, so a client that ignores the header
+// decodes the payload as an empty MultiPayload.
+message ObjectGroupsSnapshot {
+    reserved 1;
+    int64 revision = 2;
+    int32 part = 3;
+    bool last = 4;
+    repeated ObjectGroupInfo groups = 5;
+    repeated ObjectGroupMembers memberships = 6;
+}
+
+// One Membership: an object in an Object Group, by the group's key.
+message ObjectGroupMembership {
+    string object_id = 1;
+    string key = 2;
+}
+
+// One change to a source's Object Groups or Memberships, as it took effect.
+message ObjectGroupOperation {
+    oneof operation {
+        // The group as it now stands, replacing the group held under its key. The Memberships
+        // held under the key stay as they are.
+        ObjectGroupInfo group = 1;
+        // The key of a group whose Memberships all ended at once.
+        string emptied = 2;
+        // The object became a member of the group.
+        ObjectGroupMembership joined = 3;
+        // The object stopped being a member of the group.
+        ObjectGroupMembership left = 4;
+        // The key of a group that was deleted, its Memberships with it.
+        string group_removed = 5;
+        // The group's members, replacing the Memberships held under its key.
+        ObjectGroupMembers members = 6;
+    }
+}
+
+// Object Group changes: the operations one committed change to a source's Object Groups made, in
+// the order they took effect, sent on the source's event topic with the header event-type:
+// object-groups.changes. They apply on top of what the browser holds; the revision is the one the
+// change produced. Field 1 is never used, so a client that ignores the header decodes the payload as
+// an empty MultiPayload.
+message ObjectGroupsChanges {
+    reserved 1;
+    int64 revision = 2;
+    repeated ObjectGroupOperation operations = 3;
+}

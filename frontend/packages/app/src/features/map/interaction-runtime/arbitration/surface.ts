@@ -46,6 +46,7 @@ import Logger from "js-logger";
 import { isPrimaryButton } from "../contract";
 import type { EscapeClaimant } from "./escape-claimants";
 import type { PointerOwner } from "./pointer-owners";
+import type { RuntimeState } from "../state";
 
 /**
  * The surfaces that exist. A closed set, because the id is not a label: it
@@ -64,25 +65,22 @@ export interface MapSurface {
     close(): void;
 }
 
-let current: MapSurface | null = null;
-const listeners = new Set<() => void>();
-
-function setCurrent(surface: MapSurface | null): void {
-    if (current === surface) return;
-    current = surface;
-    for (const listener of [...listeners]) listener();
+function setCurrent(rt: RuntimeState, surface: MapSurface | null): void {
+    if (rt.surface === surface) return;
+    rt.surface = surface;
+    for (const listener of [...rt.surfaceListeners]) listener();
 }
 
 /** The open map-owned surface, or null. */
-export function currentSurface(): MapSurface | null {
-    return current;
+export function currentSurface(rt: RuntimeState): MapSurface | null {
+    return rt.surface;
 }
 
 /** Hear the slot open, close or change surface. */
-export function subscribeSurface(listener: () => void): () => void {
-    listeners.add(listener);
+export function subscribeSurface(rt: RuntimeState, listener: () => void): () => void {
+    rt.surfaceListeners.add(listener);
     return () => {
-        listeners.delete(listener);
+        rt.surfaceListeners.delete(listener);
     };
 }
 
@@ -96,11 +94,11 @@ export function subscribeSurface(listener: () => void): () => void {
  * run cannot leave a phantom behind — the disposer withdraws the instance it
  * was issued for and no other, so a stale one cannot evict its replacement.
  */
-export function openSurface(surface: MapSurface): () => void {
-    if (current && current.id !== surface.id) closeSurface();
-    setCurrent(surface);
+export function openSurface(rt: RuntimeState, surface: MapSurface): () => void {
+    if (rt.surface && rt.surface.id !== surface.id) closeSurface(rt);
+    setCurrent(rt, surface);
     return () => {
-        if (current === surface) setCurrent(null);
+        if (rt.surface === surface) setCurrent(rt, null);
     };
 }
 
@@ -111,26 +109,28 @@ export function openSurface(surface: MapSurface): () => void {
  * which calls the disposer — re-enters against an already-empty slot instead
  * of recursing.
  */
-export function closeSurface(): boolean {
-    const surface = current;
+export function closeSurface(rt: RuntimeState): boolean {
+    const surface = rt.surface;
     if (!surface) return false;
-    setCurrent(null);
+    setCurrent(rt, null);
     surface.close();
     return true;
 }
 
 /** Empty the slot WITHOUT closing — the surfaces are unmounting with the map. */
-export function withdrawSurface(): void {
-    setCurrent(null);
+export function withdrawSurface(rt: RuntimeState): void {
+    setCurrent(rt, null);
 }
 
 /** The surface slot as the Escape channel sees it. */
-export const surfaceEscapeClaimant: EscapeClaimant = {
-    isActive: () => current !== null,
-    dismiss: () => {
-        closeSurface();
-    },
-};
+export function surfaceEscapeClaimant(rt: RuntimeState): EscapeClaimant {
+    return {
+        isActive: () => rt.surface !== null,
+        dismiss: () => {
+            closeSurface(rt);
+        },
+    };
+}
 
 /**
  * The surface slot as the pointer channel sees it: active while a surface is
@@ -140,16 +140,18 @@ export const surfaceEscapeClaimant: EscapeClaimant = {
  * right button's click arrives at mouseup — closing on it would flash the menu
  * shut — so only the primary (or an unknown) button closes.
  */
-export const surfacePointerOwner: PointerOwner = {
-    isActive: () => current !== null,
-    identity: () => "surface",
-    bind: ({ sources }) => [
-        sources.onDeck("onClick", (info) => {
-            if (isPrimaryButton(info)) closeSurface();
-        }),
-    ],
-    subscribe: subscribeSurface,
-};
+export function surfacePointerOwner(rt: RuntimeState): PointerOwner {
+    return {
+        isActive: () => rt.surface !== null,
+        identity: () => "surface",
+        bind: ({ sources }) => [
+            sources.onDeck("onClick", (info) => {
+                if (isPrimaryButton(info)) closeSurface(rt);
+            }),
+        ],
+        subscribe: (listener) => subscribeSurface(rt, listener),
+    };
+}
 
 /** Where a right-click landed — what the context menu needs to open there. */
 export interface ContextMenuInvocation {
@@ -162,8 +164,6 @@ export interface ContextMenuInvocation {
 
 const logger = Logger.get("interaction");
 
-let contextMenuOpener: ((at: ContextMenuInvocation) => void) | null = null;
-
 /**
  * Register the party that opens the map context menu. The surface slot's open
  * trigger — the right-click ambient hears — calls it; the party then declares
@@ -172,19 +172,22 @@ let contextMenuOpener: ((at: ContextMenuInvocation) => void) | null = null;
  * openers is a composition mistake, as it is for every registry here); a
  * stale disposer cannot evict the opener that replaced it.
  */
-export function registerContextMenuOpener(open: (at: ContextMenuInvocation) => void): () => void {
-    if (import.meta.env.DEV && contextMenuOpener !== null) {
+export function registerContextMenuOpener(
+    rt: RuntimeState,
+    open: (at: ContextMenuInvocation) => void,
+): () => void {
+    if (import.meta.env.DEV && rt.contextMenuOpener !== null) {
         logger.warn("context-menu opener re-registered; the previous opener is replaced.");
     }
-    contextMenuOpener = open;
+    rt.contextMenuOpener = open;
     return () => {
-        if (contextMenuOpener === open) contextMenuOpener = null;
+        if (rt.contextMenuOpener === open) rt.contextMenuOpener = null;
     };
 }
 
 /** Open the context menu where the right-click landed. False when no opener is registered — the browser keeps its own menu. */
-export function invokeContextMenu(at: ContextMenuInvocation): boolean {
-    if (!contextMenuOpener) return false;
-    contextMenuOpener(at);
+export function invokeContextMenu(rt: RuntimeState, at: ContextMenuInvocation): boolean {
+    if (!rt.contextMenuOpener) return false;
+    rt.contextMenuOpener(at);
     return true;
 }

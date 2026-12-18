@@ -17,7 +17,7 @@ export function MaskedValue({ value }: { value: string }) {
         <Flex align="center" gap={1}>
             <Text fontSize="sm">{visible ? value : "*".repeat(value.length)}</Text>
             <IconButton
-                aria-label={visible ? t("common.hide") : t("common.show")}
+                aria-label={visible ? t("common:hide") : t("common:show")}
                 variant="ghost"
                 size="2xs"
                 onClick={() => setVisible(!visible)}

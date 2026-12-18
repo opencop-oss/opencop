@@ -26,8 +26,8 @@ import {
 } from "react";
 import Logger from "js-logger";
 import {
-    getProcessor,
     useContributeSources,
+    useMessageProcessor,
     useElementActions,
     _useIngestContext,
 } from "@opencop/ingest";
@@ -161,6 +161,7 @@ export function HistoricalDataProvider({ children }: { children: ReactNode }) {
     const { client } = useWebSocket();
     const { store } = _useIngestContext();
     const { add } = useElementActions();
+    const processor = useMessageProcessor();
 
     // Construct the session + manager once the user activates. Keyed on the time
     // window + retry nonce — deliberately NOT the source set — so changing the
@@ -179,7 +180,7 @@ export function HistoricalDataProvider({ children }: { children: ReactNode }) {
         }
         const session = new HistoricalSession({
             client,
-            processor: getProcessor(),
+            processor,
             params: { sourceIds: [...selected], subjectTypes: { ...selectedTypes }, from, to },
             // Retry (and any rebuild that keeps the same selection) bumps the
             // nonce so the fresh session's id can't collide with the stale one
@@ -199,7 +200,7 @@ export function HistoricalDataProvider({ children }: { children: ReactNode }) {
         return { manager, session };
         // `store` is the app-wide singleton from IngestProvider — stable for the
         // lifetime of the app, so it never actually retriggers this memo.
-    }, [mode, activated, from, to, retryNonce, client, store]);
+    }, [mode, activated, from, to, retryNonce, client, store, processor]);
 
     // Contribute one ordinary Source per selected subject. The session behind
     // them is shared (one submit, one WS queue, one heartbeat); the controller

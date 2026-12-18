@@ -41,20 +41,21 @@ public class HistoricalTracksKafkaJobPublishStrategy implements KafkaJobPublishS
     tracing.traceKafkaPublish(
         historical,
         () -> {
-          ProducerRecord<String, byte[]> record =
+          ProducerRecord<String, byte[]> producerRecord =
               new ProducerRecord<>(historical.topic(), historical.key(), payload);
-          addTraceHeaders(record, HistoricalTraceContext.captureCurrent());
+          addTraceHeaders(producerRecord, HistoricalTraceContext.captureCurrent());
           try {
-            kafkaTemplate.send(record).get(ACK_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            kafkaTemplate.send(producerRecord).get(ACK_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
           } catch (Exception e) {
             throw new IllegalStateException("Historical Kafka publish failed", e);
           }
         });
   }
 
-  private void addTraceHeaders(ProducerRecord<String, byte[]> record, Map<String, String> headers) {
+  private void addTraceHeaders(
+      ProducerRecord<String, byte[]> producerRecord, Map<String, String> headers) {
     for (Map.Entry<String, String> entry : headers.entrySet()) {
-      record
+      producerRecord
           .headers()
           .add(new RecordHeader(entry.getKey(), entry.getValue().getBytes(StandardCharsets.UTF_8)));
     }

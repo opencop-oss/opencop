@@ -15,6 +15,8 @@ import org.springframework.context.annotation.Configuration;
 
 class KafkaConsumersPropertiesTest {
 
+  private static final String RAW_LISTENER = "raw";
+
   private final ApplicationContextRunner contextRunner =
       new ApplicationContextRunner().withUserConfiguration(TestConfig.class);
   private final ApplicationContextRunner applicationYamlContextRunner =
@@ -22,6 +24,23 @@ class KafkaConsumersPropertiesTest {
           .withInitializer(new ConfigDataApplicationContextInitializer())
           .withPropertyValues("MESSAGING_BROKER_PROVIDER=local")
           .withUserConfiguration(TestConfig.class);
+
+  /**
+   * The raw stage records Object Group memberships in Postgres; dead-lettering a batch on a
+   * database outage would lose its objects for every stage and break per-source order.
+   */
+  @Test
+  void theRawListenerRetriesInfrastructureFailuresInPlace() {
+    applicationYamlContextRunner.run(
+        context ->
+            assertThat(
+                    context
+                        .getBean(KafkaConsumersProperties.class)
+                        .getListeners()
+                        .get(RAW_LISTENER)
+                        .getRetryInPlaceFailures())
+                .isTrue());
+  }
 
   @Test
   void dltPayloadRetentionDefaultsToSevenDays() {

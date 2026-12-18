@@ -12,7 +12,7 @@ import type {
     WeightStyleSpec,
 } from "./specs";
 import { IconButton, Popover, Portal, useDisclosure } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
 import { ToolSwatch } from "./inputs/ToolSwatch";
 import { ToolSelect } from "./inputs/ToolSelect";
@@ -24,26 +24,32 @@ import { useToolDraft } from "./tool.hooks";
 
 export interface ToolInputProps {
     spec: StyleSpec;
-    toolKey: string;
+    elementType: string;
 }
 
-export function ToolInput({ spec, toolKey }: ToolInputProps): ReactElement {
+export function ToolInput({ spec, elementType }: ToolInputProps): ReactElement {
     // Subscribe to drawingElement changes to re-render when element becomes available
     useToolDraft();
 
     if (spec.input.type === "swatch") {
-        return <ToolSwatch spec={spec as SwatchStyleSpec} toolKey={toolKey} />;
+        return <ToolSwatch spec={spec as SwatchStyleSpec} elementType={elementType} />;
     }
 
     if (spec.input.type === "number") {
-        return <ToolNumber spec={spec as NumberStyleSpec} toolKey={toolKey} />;
+        return <ToolNumber spec={spec as NumberStyleSpec} elementType={elementType} />;
     }
 
-    return <ToolPopoverInput spec={spec} toolKey={toolKey} />;
+    return <ToolPopoverInput spec={spec} elementType={elementType} />;
 }
 
 /** Popover input for slider, select, weight, and pattern types. */
-function ToolPopoverInput({ spec, toolKey }: { spec: StyleSpec; toolKey: string }): ReactElement {
+function ToolPopoverInput({
+    spec,
+    elementType,
+}: {
+    spec: StyleSpec;
+    elementType: string;
+}): ReactElement {
     const { open, onClose, onToggle } = useDisclosure();
     const { t } = useTranslation();
     const displayLabel = spec.labelKey
@@ -53,13 +59,17 @@ function ToolPopoverInput({ spec, toolKey }: { spec: StyleSpec; toolKey: string 
     function renderContent() {
         switch (spec.input.type) {
             case "weight":
-                return <ToolWeightSelect spec={spec as WeightStyleSpec} toolKey={toolKey} />;
+                return (
+                    <ToolWeightSelect spec={spec as WeightStyleSpec} elementType={elementType} />
+                );
             case "pattern":
-                return <ToolPatternSelect spec={spec as PatternStyleSpec} toolKey={toolKey} />;
+                return (
+                    <ToolPatternSelect spec={spec as PatternStyleSpec} elementType={elementType} />
+                );
             case "select":
-                return <ToolSelect spec={spec as SelectStyleSpec} toolKey={toolKey} />;
+                return <ToolSelect spec={spec as SelectStyleSpec} elementType={elementType} />;
             default:
-                return <ToolSlider spec={spec as SliderStyleSpec} toolKey={toolKey} />;
+                return <ToolSlider spec={spec as SliderStyleSpec} elementType={elementType} />;
         }
     }
 
@@ -82,7 +92,7 @@ function ToolPopoverInput({ spec, toolKey }: { spec: StyleSpec; toolKey: string 
                     aria-label={displayLabel}
                     onClick={onToggle}
                 >
-                    <Tooltip content={displayLabel}>{spec.icon && <spec.icon />}</Tooltip>
+                    <OcTooltip content={displayLabel}>{spec.icon && <spec.icon />}</OcTooltip>
                 </IconButton>
             </Popover.Trigger>
             <Portal>

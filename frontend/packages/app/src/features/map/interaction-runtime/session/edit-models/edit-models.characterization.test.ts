@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { WebMercatorViewport } from "@deck.gl/core";
 import * as turf from "@turf/turf";
 import {
@@ -19,6 +19,14 @@ import { deriveCursor } from "../../arbitration/derive/cursor";
 import { deriveLocks } from "../../arbitration/derive/locks";
 import { bindEditSession, type EditSessionHost } from "../edit-session";
 import { genericDragModel } from "./generic-drag.model";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 /**
  * Behaviour pins for the edit half of the lifecycle. They drive the
@@ -85,16 +93,17 @@ function edit(element: Element, model: EditModel) {
     };
     setSessionForTest(session);
     const rec = recorder();
-    bindEditSession(model, {
+    bindEditSession(rt, model, {
         sources: rec.sources,
         project: rec.project,
         getDraft: () => element,
     });
     const cursor = () =>
-        deriveCursor(getInteractionState().session, () => undefined, { hoveringPickable: false });
+        deriveCursor(getInteractionState(rt).session, () => undefined, { hoveringPickable: false });
     const panLocked = () =>
-        deriveLocks(getInteractionState().session, () => undefined, { hoveringElement: false })
-            .panLocked;
+        deriveLocks(rt, getInteractionState(rt).session, () => undefined, {
+            hoveringElement: false,
+        }).panLocked;
     return { ...rec, cursor, panLocked };
 }
 

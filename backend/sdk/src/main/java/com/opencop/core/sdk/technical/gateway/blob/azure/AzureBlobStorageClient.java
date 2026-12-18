@@ -16,7 +16,12 @@ import com.azure.storage.blob.models.BlobItem;
 import com.azure.storage.blob.models.ListBlobsOptions;
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.blob.CloudStorageException;
+import com.opencop.core.sdk.technical.http.AttachmentDisposition;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,10 +31,20 @@ public class AzureBlobStorageClient implements BlobClient {
   private static final Logger log = LoggerFactory.getLogger(AzureBlobStorageClient.class);
   private final String containerName;
   private final BlobServiceClient client;
+  private final AzureReadLinkSigner links;
 
-  AzureBlobStorageClient(final String containerName, final BlobServiceClient blobServiceClient) {
+  /**
+   * @param internalEndpoint the storage endpoint OpenCOP reaches
+   * @param publicEndpoint the endpoint callers reach storage on, when it differs; may be blank
+   */
+  AzureBlobStorageClient(
+      final String containerName,
+      final BlobServiceClient blobServiceClient,
+      final String internalEndpoint,
+      final String publicEndpoint) {
     this.containerName = containerName;
     this.client = blobServiceClient;
+    this.links = new AzureReadLinkSigner(internalEndpoint, publicEndpoint);
 
     BlobContainerClient containerClient = blobServiceClient.getBlobContainerClient(containerName);
     // `createIfNotExists()`, instead of `.create()`, fixed a check-then-act race condition that
@@ -107,5 +122,15 @@ public class AzureBlobStorageClient implements BlobClient {
             .getBlobContainerClient(containerName)
             .listBlobsByHierarchy(basePath.endsWith("/") ? basePath : basePath + "/");
     return it.stream().map(BlobItem::getName).toList();
+  }
+
+  @Override
+  public URI readLink(String path, String filename, Duration validFor) {
+    return URI.create(
+        links.sign(
+            client.getBlobContainerClient(containerName).getBlobClient(path),
+            OffsetDateTime.now(ZoneOffset.UTC).plus(validFor),
+            AttachmentDisposition.of(filename),
+            null));
   }
 }

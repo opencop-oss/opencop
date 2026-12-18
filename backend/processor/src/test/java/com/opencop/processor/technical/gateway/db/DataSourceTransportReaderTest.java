@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.sql.ResultSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,9 +46,28 @@ class DataSourceTransportReaderTest {
             anyString(),
             any(Map.class),
             ArgumentMatchers.<RowMapper<Map.Entry<String, String>>>any()))
-        .thenReturn(List.of(Map.entry("TCP", "{}")));
+        .thenReturn(List.of(Map.entry("COT", "{}")));
 
     var reader = new DataSourceTransportReader(jdbc, objectMapper);
+
+    assertThat(reader.getRtspUrl(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void getRtspUrl_returnsEmpty_whenTheSourceHasNoProvider() throws Exception {
+    var jdbc = mock(NamedParameterJdbcTemplate.class);
+    var row = mock(ResultSet.class);
+    when(row.getString("provider")).thenReturn(null);
+    when(row.getString("connection_spec")).thenReturn("{}");
+    when(jdbc.query(
+            anyString(),
+            any(Map.class),
+            ArgumentMatchers.<RowMapper<Map.Entry<String, String>>>any()))
+        .thenAnswer(
+            call ->
+                List.of(call.<RowMapper<Map.Entry<String, String>>>getArgument(2).mapRow(row, 0)));
+
+    var reader = new DataSourceTransportReader(jdbc, mock(ObjectMapper.class));
 
     assertThat(reader.getRtspUrl(UUID.randomUUID())).isEmpty();
   }

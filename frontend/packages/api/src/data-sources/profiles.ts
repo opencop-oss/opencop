@@ -12,6 +12,8 @@ export interface MapperProfile {
     name: string;
     description: string;
     editable?: boolean;
+    /** Contributed by an integration from code rather than authored in the mapper builder. */
+    pluginManaged?: boolean;
     version?: number;
     dynamicMapper: DynamicMapper;
     archived?: boolean;

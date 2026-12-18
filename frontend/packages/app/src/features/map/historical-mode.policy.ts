@@ -4,6 +4,7 @@
 import { useHistoricalStore } from "~/features/historical/data-plane/historical.store";
 import { resetInteraction } from "~/features/map/interaction-runtime/session/commands";
 import type { MapManager } from "./MapManager";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 /**
  * The map's reaction to the live ↔ historical flip: drop selection, hover, the
@@ -17,10 +18,13 @@ import type { MapManager } from "./MapManager";
  * mount, where an unconditional reset would wipe a URL-restored selection
  * before `SelectionRestorer` can apply it.
  */
-export function attachHistoricalModePolicy(mapManager: MapManager): () => void {
+export function attachHistoricalModePolicy(
+    interaction: InteractionRuntime,
+    mapManager: MapManager,
+): () => void {
     return useHistoricalStore.subscribe((state, previous) => {
         if (state.mode === previous.mode) return;
         mapManager.resetInteractionState();
-        resetInteraction();
+        resetInteraction(interaction);
     });
 }

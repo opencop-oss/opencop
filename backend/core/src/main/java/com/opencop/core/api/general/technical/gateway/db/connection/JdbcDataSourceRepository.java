@@ -9,6 +9,7 @@ import com.opencop.core.api.general.ports.gateway.repository.DataSourceConstrain
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceListenPortConflictException;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceNameConflictException;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.api.general.ports.gateway.repository.UnreadableConnectionSetupException;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.transport.TransportConfig;
@@ -20,12 +21,15 @@ import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import com.opencop.core.sdk.model.visibility.RecordVisibility;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import jakarta.annotation.Nullable;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -69,21 +73,48 @@ public class JdbcDataSourceRepository implements DataSourceRepository {
     // Deliberately not routed through DataSourceSqlSpecifications.select(): that applies a default
     // RecordVisibility of ACTIVE, and findById must keep finding archived sources.
     String sql = DataSourceSqlSpecifications.SELECT_DATA_SOURCE + " WHERE ds.id = :id";
-    var rows = jdbc.query(sql, Map.of("id", id), mapper);
-    return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    return single(jdbc.query(sql, Map.of("id", id), this::readableOrRefused));
+  }
+
+  @Override
+  public boolean exists(UUID id) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM profiles.data_source WHERE id = :id)",
+            Map.of("id", id),
+            Boolean.class));
   }
 
   @Override
   public Optional<DataSource> findOne(DataSourceReadFilter filter) {
     var sqlAndParams = DataSourceSqlSpecifications.select(filter);
-    var rows = jdbc.query(sqlAndParams.sql(), sqlAndParams.params(), mapper);
-    return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    return single(jdbc.query(sqlAndParams.sql(), sqlAndParams.params(), this::readableOrRefused));
   }
 
   @Override
   public List<DataSource> findAll(DataSourceReadFilter filter) {
     var sqlAndParams = DataSourceSqlSpecifications.select(filter);
-    return jdbc.query(sqlAndParams.sql(), sqlAndParams.params(), mapper);
+    // A connection whose stored setup cannot be read maps to null and is left out of the list.
+    return jdbc.query(sqlAndParams.sql(), sqlAndParams.params(), mapper).stream()
+        .filter(Objects::nonNull)
+        .toList();
+  }
+
+  private static Optional<DataSource> single(List<DataSource> rows) {
+    return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+  }
+
+  /**
+   * The row's source, refusing one whose stored setup cannot be read with what deleting it needs,
+   * which the row still holds.
+   */
+  private DataSource readableOrRefused(ResultSet result, int rowNum) throws SQLException {
+    var source = mapper.mapRow(result, rowNum);
+    if (source == null) {
+      throw new UnreadableConnectionSetupException(
+          result.getString("name"), TransportKind.valueOf(result.getString("provider")));
+    }
+    return source;
   }
 
   @Override

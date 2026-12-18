@@ -170,9 +170,9 @@ public class ByodSourceConsumer implements SmartLifecycle {
           if (!records.isEmpty()) {
             log.info("Consumed BYOD source tail batch: records={}", records.count());
           }
-          for (var record : records) {
+          for (var consumerRecord : records) {
             if (shuttingDown.get()) break;
-            dispatch(record, stateMap);
+            dispatch(consumerRecord, stateMap);
           }
         } catch (WakeupException e) {
           if (!shuttingDown.get()) throw e;
@@ -204,9 +204,9 @@ public class ByodSourceConsumer implements SmartLifecycle {
       if (!records.isEmpty() && log.isDebugEnabled()) {
         log.debug("Consumed BYOD replay batch: records={}", records.count());
       }
-      for (var record : records) {
+      for (var consumerRecord : records) {
         replayedRecords++;
-        applyToStateMap(record, stateMap);
+        applyToStateMap(consumerRecord, stateMap);
       }
 
       // Check if all partitions have reached their captured end offsets
@@ -229,8 +229,8 @@ public class ByodSourceConsumer implements SmartLifecycle {
   }
 
   private void applyToStateMap(
-      ConsumerRecord<String, byte[]> record, Map<UUID, ByodSourceState> stateMap) {
-    var state = deserialize(record);
+      ConsumerRecord<String, byte[]> consumerRecord, Map<UUID, ByodSourceState> stateMap) {
+    var state = deserialize(consumerRecord);
     if (state == null) return;
 
     var existing = stateMap.get(state.sourceId());
@@ -247,8 +247,9 @@ public class ByodSourceConsumer implements SmartLifecycle {
     }
   }
 
-  void dispatch(ConsumerRecord<String, byte[]> record, Map<UUID, ByodSourceState> stateMap) {
-    var state = deserialize(record);
+  void dispatch(
+      ConsumerRecord<String, byte[]> consumerRecord, Map<UUID, ByodSourceState> stateMap) {
+    var state = deserialize(consumerRecord);
     if (state == null) return;
 
     var existing = stateMap.get(state.sourceId());
@@ -295,16 +296,16 @@ public class ByodSourceConsumer implements SmartLifecycle {
     return incoming.updatedAt().isAfter(existing.updatedAt());
   }
 
-  private ByodSourceState deserialize(ConsumerRecord<String, byte[]> record) {
+  private ByodSourceState deserialize(ConsumerRecord<String, byte[]> consumerRecord) {
     try {
-      return objectMapper.readValue(record.value(), ByodSourceState.class);
+      return objectMapper.readValue(consumerRecord.value(), ByodSourceState.class);
     } catch (Exception e) {
       log.warn(
           "Failed to deserialize ByodSourceState from topic={}, partition={}, offset={}, key={}: {}",
-          record.topic(),
-          record.partition(),
-          record.offset(),
-          record.key(),
+          consumerRecord.topic(),
+          consumerRecord.partition(),
+          consumerRecord.offset(),
+          consumerRecord.key(),
           e.getMessage());
       return null;
     }

@@ -15,17 +15,17 @@ public final class KafkaTestRecords {
 
   public static ProducerRecord<String, byte[]> byteArrayRecord(
       String topic, String key, byte[] payload, Map<String, String> headers) {
-    var record = new ProducerRecord<String, byte[]>(topic, key, payload);
+    var producerRecord = new ProducerRecord<String, byte[]>(topic, key, payload);
     headers.forEach(
         (headerName, headerValue) ->
-            record
+            producerRecord
                 .headers()
                 .add(new RecordHeader(headerName, headerValue.getBytes(StandardCharsets.UTF_8))));
-    return record;
+    return producerRecord;
   }
 
-  public static String stringHeader(ConsumerRecord<String, ?> record, String headerName) {
-    var header = record.headers().lastHeader(headerName);
+  public static String stringHeader(ConsumerRecord<String, ?> consumerRecord, String headerName) {
+    var header = consumerRecord.headers().lastHeader(headerName);
     if (header == null) {
       return null;
     }

@@ -5,7 +5,7 @@ import { Flex, IconButton, Input } from "@chakra-ui/react";
 import { type ReactElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuLocateFixed } from "react-icons/lu";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { parseCoordinate } from "@opencop/utils";
 import { useMapStore } from "../map/core/map.store";
 import { useViewActions } from "../map/core/slices/view/view.hook";
@@ -67,7 +67,7 @@ export function GoToCoordinate(): ReactElement {
                         : undefined
                 }
             />
-            <Tooltip
+            <OcTooltip
                 content={
                     isValid ? t("coordinates.goToTooltip") : t("coordinates.invalidCoordinate")
                 }
@@ -82,7 +82,7 @@ export function GoToCoordinate(): ReactElement {
                 >
                     <LuLocateFixed />
                 </IconButton>
-            </Tooltip>
+            </OcTooltip>
         </Flex>
     );
 }

@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
     isNonEmptyPredicate,
+    isOfferedByDefault,
     operators,
     type PredicateOperator,
     type PredicateDraft,
@@ -21,7 +22,7 @@ import { PredicateField } from "./PredicateField";
 export type OperatorComboboxProps = {
     predicate: PredicateDraft;
     setOperator: (operator: PredicateOperator | undefined) => void;
-    /** The operators to offer; all when absent. */
+    /** The operators to offer; every non-opt-in one when absent. */
     operators?: readonly PredicateOperator[];
     error?: PredicateError["operator"];
 } & Partial<ComboboxRootProps>;
@@ -36,8 +37,10 @@ export function OperatorCombobox({
     const { t } = useTranslation();
     const { contains } = useFilter({ sensitivity: "base" });
     const { collection, filter } = useListCollection({
-        initialItems: Object.values(operators).filter(
-            (def) => offered === undefined || offered.includes(def.operator),
+        initialItems: Object.values(operators).filter((def) =>
+            offered === undefined
+                ? isOfferedByDefault(def.operator)
+                : offered.includes(def.operator),
         ),
         itemToValue: (def) => def.operator,
         itemToString: (def) => t(def.label),
@@ -63,7 +66,7 @@ export function OperatorCombobox({
             >
                 <Combobox.Control>
                     <Combobox.Input
-                        placeholder={t("filter.operationPlaceholder")}
+                        placeholder={t("ui:filter.operationPlaceholder")}
                         boxShadow="none"
                     />
                     <Combobox.IndicatorGroup>
@@ -74,7 +77,7 @@ export function OperatorCombobox({
                 <Portal>
                     <Combobox.Positioner data-oc-combobox-portal>
                         <Combobox.Content>
-                            <Combobox.Empty>{t("filter.noOperationsFound")}</Combobox.Empty>
+                            <Combobox.Empty>{t("ui:filter.noOperationsFound")}</Combobox.Empty>
                             {collection.items.map((def) => (
                                 <Combobox.Item item={def.operator} key={def.operator}>
                                     {t(def.label)}

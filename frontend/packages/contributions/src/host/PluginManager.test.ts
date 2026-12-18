@@ -1,19 +1,18 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-    SDK_API_VERSION,
-    definePlugin,
-    type PluginInstallContext,
-    type PluginModule,
-} from "../plugin/index.ts";
-import type { PluginScopedId } from "../index.ts";
-import type { ContributedFilterField } from "@opencop/ui";
+import { definePlugin, type PluginInstallContext, type PluginModule } from "../plugin/index.ts";
+import type { ContributedFilterField } from "../filter-field.ts";
 import type { ElementMapper } from "@opencop/contributions";
-import { createSequentialGrammar, type DrawKit } from "@opencop/tools";
-import { PluginManager, type PluginHostServices } from "./PluginManager.ts";
+import {
+    createSequentialGrammar,
+    ELEMENT_STORE_ID,
+    type DrawKit,
+    type ToolDescriptor,
+} from "@opencop/tools";
+import { PluginManager, type PluginRegistrar } from "./PluginManager.ts";
+import { createSinkRegistrar } from "./sink-registrar.ts";
 import { noop } from "lodash";
 
 // Stands in for the app-owned tool registry: tools are injected via the host
@@ -28,57 +27,68 @@ let injectedMappers: Array<{ pluginId: string; mapper: ElementMapper }> = [];
 let injectedFilterFields: Array<{ pluginId: string; fieldId: string }> = [];
 let takenFilterFieldIds: string[] = [];
 let injectedDetailsHeaders: Array<{ pluginId: string; contribution: unknown }> = [];
+// Legacy type claims, as the host holds them: a name to the plugin that claimed it.
+let legacyClaims = new Map<string, string>();
 /** A mapper type whose disposer removes its entry and then throws. */
 const THROWS_ON_UNREGISTER = "throws-on-unregister";
 
 /** An owner id the app's native plugins hold, so no plugin may load under it. */
 const NATIVE_OWNER_ID = "opencop.native-fixture";
 
-const services: PluginHostServices = {
+const registrar: PluginRegistrar = createSinkRegistrar({
     reservedOwnerIds: [NATIVE_OWNER_ID],
     // Every key resolves: these tests drive the manager, not the host's translations.
     translationExists: () => true,
-    createContext: () => ({
-        storage: { get: () => undefined, set: () => undefined, remove: () => undefined },
-    }),
-    registerTool: (pluginId, tool) => {
-        const entry = { pluginId, toolId: tool.id };
-        injectedTools.push(entry);
-        return () => {
-            injectedTools = injectedTools.filter((e) => e !== entry);
-        };
+    namespaceHolder: () => undefined,
+    legacyTypeOwner: (type) => legacyClaims.get(type),
+    claimLegacyType: (type, pluginId) => {
+        legacyClaims.set(type, pluginId);
+        return () => legacyClaims.delete(type);
     },
-    registerFilterField: (pluginId, field) => {
-        if (takenFilterFieldIds.includes(field.id)) throw new Error("filter field id taken");
-        const entry = { pluginId, fieldId: field.id };
-        injectedFilterFields.push(entry);
-        return () => {
-            injectedFilterFields = injectedFilterFields.filter((e) => e !== entry);
-        };
-    },
-    i18n: {
-        addResourceBundle: (language, namespace) =>
-            injectedNamespaces.push(`${language}/${namespace}`),
-        removeResourceBundle: (language, namespace) => {
-            injectedNamespaces = injectedNamespaces.filter((e) => e !== `${language}/${namespace}`);
+    sinks: {
+        registerTool: (pluginId, tool) => {
+            const entry = { pluginId, toolId: tool.id };
+            injectedTools.push(entry);
+            return () => {
+                injectedTools = injectedTools.filter((e) => e !== entry);
+            };
+        },
+        registerToolbarItem: () => noop,
+        registerPipeline: () => noop,
+        registerFilterField: (pluginId, field) => {
+            if (takenFilterFieldIds.includes(field.id)) throw new Error("filter field id taken");
+            const entry = { pluginId, fieldId: field.id };
+            injectedFilterFields.push(entry);
+            return () => {
+                injectedFilterFields = injectedFilterFields.filter((e) => e !== entry);
+            };
+        },
+        registerDataSourceSection: () => noop,
+        registerTranslations: (_pluginId, { namespace, resources }) => {
+            const entries = Object.keys(resources).map((language) => `${language}/${namespace}`);
+            injectedNamespaces.push(...entries);
+            return () => {
+                injectedNamespaces = injectedNamespaces.filter((e) => !entries.includes(e));
+            };
+        },
+        registerElementType: () => () => undefined,
+        registerElementMapper: (pluginId, mapper) => {
+            const entry = { pluginId, mapper };
+            injectedMappers.push(entry);
+            return () => {
+                injectedMappers = injectedMappers.filter((e) => e !== entry);
+                if (mapper.type === THROWS_ON_UNREGISTER) throw new Error("unregister threw");
+            };
+        },
+        registerDetailsHeader: (pluginId, contribution) => {
+            const entry = { pluginId, contribution };
+            injectedDetailsHeaders.push(entry);
+            return () => {
+                injectedDetailsHeaders = injectedDetailsHeaders.filter((e) => e !== entry);
+            };
         },
     },
-    registerElementMapper: (pluginId, mapper) => {
-        const entry = { pluginId, mapper };
-        injectedMappers.push(entry);
-        return () => {
-            injectedMappers = injectedMappers.filter((e) => e !== entry);
-            if (mapper.type === THROWS_ON_UNREGISTER) throw new Error("unregister threw");
-        };
-    },
-    registerDetailsHeader: (pluginId, contribution) => {
-        const entry = { pluginId, contribution };
-        injectedDetailsHeaders.push(entry);
-        return () => {
-            injectedDetailsHeaders = injectedDetailsHeaders.filter((e) => e !== entry);
-        };
-    },
-};
+});
 
 /**
  * The helpers below take any string, and assert the protocol's scoped-id type, because
@@ -86,25 +96,20 @@ const services: PluginHostServices = {
  * types, or one that casts, reaches it with an id the compile-time check would
  * have refused.
  */
-const filterField = (
-    id = "acme.test-plugin:sector",
-    overrides: Partial<ContributedFilterField> = {},
-) =>
+const filterField = (id = "sector", overrides: Partial<ContributedFilterField> = {}) =>
     ({
         id,
         labelKey: "acme.test-plugin:sector",
         path: "properties.opencop.element.symbol",
-        order: 60,
         ...overrides,
-    }) as ContributedFilterField & { readonly id: PluginScopedId };
+    }) as ContributedFilterField;
 
 const mapper = (type = "test-type") => ({ type, map: () => [] });
 
-const tool = (id = "test-tool", label = "Test Tool") => ({
+const tool = (id = "test-tool"): ToolDescriptor => ({
     id,
-    label,
-    icon: () => createElement("span"),
-    content: () => null,
+    produces: { store: ELEMENT_STORE_ID, type: "line" },
+    draw: { grammar: createSequentialGrammar({ min: 2, create: () => ({}) as never }) },
 });
 
 /** A plugin whose `install` contributes one mapper, unless overridden. */
@@ -114,7 +119,6 @@ function makePlugin(overrides: Partial<PluginModule> = {}): PluginModule {
             id: "acme.test-plugin",
             name: "Test Plugin",
             version: "1.0.0",
-            apiVersion: SDK_API_VERSION,
         },
         install: (ctx) => ctx.registerElementMapper(mapper()),
         ...overrides,
@@ -130,7 +134,8 @@ beforeEach(() => {
     injectedFilterFields = [];
     takenFilterFieldIds = [];
     injectedDetailsHeaders = [];
-    manager = new PluginManager(services);
+    legacyClaims = new Map();
+    manager = new PluginManager(registrar);
 });
 
 afterEach(() => {
@@ -140,6 +145,7 @@ afterEach(() => {
     expect(injectedNamespaces).toHaveLength(0);
     expect(injectedMappers).toHaveLength(0);
     expect(injectedDetailsHeaders).toHaveLength(0);
+    expect([...legacyClaims]).toEqual([]);
 });
 
 describe("PluginManager", () => {
@@ -154,15 +160,12 @@ describe("PluginManager", () => {
         });
     });
 
-    it("calls install exactly once, with the plugin's scoped context", () => {
+    it("calls install exactly once, with the register methods", () => {
         const install = vi.fn();
         manager.load(makePlugin({ install }));
 
         expect(install).toHaveBeenCalledOnce();
         const ctx = install.mock.calls[0][0];
-        // Capabilities (DI) alongside the register methods — registration is not
-        // the whole API.
-        expect(ctx.storage).toBeDefined();
         expect(typeof ctx.registerTool).toBe("function");
         expect(typeof ctx.registerElementMapper).toBe("function");
     });
@@ -176,7 +179,7 @@ describe("PluginManager", () => {
 
     it("fails a module with no install function", () => {
         const record = manager.load({
-            manifest: { id: "acme.x", name: "X", version: "1.0.0", apiVersion: SDK_API_VERSION },
+            manifest: { id: "acme.x", name: "X", version: "1.0.0" },
         });
 
         expect(record.status).toBe("failed");
@@ -190,7 +193,6 @@ describe("PluginManager", () => {
                     id: "Acme:Bad",
                     name: "Bad",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install,
             }),
@@ -211,7 +213,6 @@ describe("PluginManager", () => {
                     id: "acme.bad",
                     name: "",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install,
             }),
@@ -235,7 +236,7 @@ describe("PluginManager", () => {
         const install = vi.fn();
         const record = manager.load(
             makePlugin({
-                manifest: { id, name: "Bad id", version: "1.0.0", apiVersion: SDK_API_VERSION },
+                manifest: { id, name: "Bad id", version: "1.0.0" },
                 install,
             }),
         );
@@ -255,7 +256,6 @@ describe("PluginManager", () => {
                     id: NATIVE_OWNER_ID,
                     name: "Impostor",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install,
             }),
@@ -275,31 +275,11 @@ describe("PluginManager", () => {
                     id: "acme.geo.heat-map",
                     name: "Heat map",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
             }),
         );
 
         expect(record.status).toBe("active");
-    });
-
-    it("marks an apiVersion mismatch and never calls install", () => {
-        const install = vi.fn();
-        const record = manager.load(
-            makePlugin({
-                manifest: {
-                    id: "acme.mismatch",
-                    name: "Mismatch",
-                    version: "1.0.0",
-                    apiVersion: SDK_API_VERSION + 1,
-                },
-                install,
-            }),
-        );
-
-        expect(record.status).toBe("version-mismatch");
-        expect(install).not.toHaveBeenCalled();
-        expect(injectedMappers).toHaveLength(0);
     });
 
     // The point of recording `install` instead of applying it: an imperative
@@ -311,7 +291,6 @@ describe("PluginManager", () => {
                     id: "acme.boom",
                     name: "Boom",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: (ctx) => {
                     ctx.registerElementMapper(mapper("half-registered"));
@@ -337,7 +316,6 @@ describe("PluginManager", () => {
                     id: "acme.boom",
                     name: "Boom",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: () => {
                     throw new Error("kaboom");
@@ -401,22 +379,16 @@ describe("PluginManager", () => {
 
         expect(record.status).toBe("active");
         // Tools live in the app-owned registry, reached through the injected service.
-        expect(injectedTools).toEqual([
-            { pluginId: "acme.test-plugin", toolId: "acme.test-plugin:test-tool" },
-        ]);
+        expect(injectedTools).toEqual([{ pluginId: "acme.test-plugin", toolId: "test-tool" }]);
     });
 
-    it("fails a tool missing content and injects nothing (atomic)", () => {
+    it("fails a tool missing its draw kit and injects nothing (atomic)", () => {
         const record = manager.load(
             makePlugin({
                 install: (ctx) => {
                     ctx.registerElementMapper(mapper("r"));
-                    // Missing content — the whole load must fail, mapper included.
-                    ctx.registerTool({
-                        id: "t",
-                        label: "T",
-                        icon: () => createElement("span"),
-                    } as never);
+                    // Missing draw — the whole load must fail, mapper included.
+                    ctx.registerTool({ id: "t" } as never);
                 },
             }),
         );
@@ -500,9 +472,7 @@ describe("PluginManager", () => {
         );
 
         expect(record.status).toBe("active");
-        expect(injectedFilterFields).toEqual([
-            { pluginId: "acme.test-plugin", fieldId: "acme.test-plugin:sector" },
-        ]);
+        expect(injectedFilterFields).toEqual([{ pluginId: "acme.test-plugin", fieldId: "sector" }]);
 
         manager.unload("acme.test-plugin");
 
@@ -512,25 +482,21 @@ describe("PluginManager", () => {
     it.each([
         ["no id", filterField(""), "filterField.id missing"],
         [
-            "an id outside the plugin's namespace",
-            filterField("sector"),
-            'filterField "sector" must be namespaced as "acme.test-plugin:<name>"',
+            "a full id in its own namespace",
+            filterField("acme.test-plugin:sector"),
+            'filterField "acme.test-plugin:sector" id contains ":"; write the short id, the host adds the owner',
         ],
         [
             "an id in another plugin's namespace",
             filterField("other:sector"),
-            'filterField "other:sector" must be namespaced as "acme.test-plugin:<name>"',
+            'filterField "other:sector" id contains ":"; write the short id, the host adds the owner',
         ],
         [
             "no label key",
             filterField(undefined, { labelKey: "" }),
-            'filterField "acme.test-plugin:sector" labelKey missing',
+            'filterField "sector" labelKey missing',
         ],
-        [
-            "no path",
-            filterField(undefined, { path: "" }),
-            'filterField "acme.test-plugin:sector" path missing',
-        ],
+        ["no path", filterField(undefined, { path: "" }), 'filterField "sector" path missing'],
     ])("fails a filter field with %s and registers nothing (atomic)", (_, field, error) => {
         const record = manager.load(
             makePlugin({
@@ -557,37 +523,33 @@ describe("PluginManager", () => {
             }),
         );
 
-        expect(record.error).toBe(
-            'filterFields: filterField "acme.test-plugin:sector" registered twice',
-        );
+        expect(record.error).toBe('filterFields: filterField "sector" registered twice');
         expect(injectedFilterFields).toHaveLength(0);
     });
 
-    it("has the protocol types refuse a filter field id with no namespace", () => {
+    it("refuses a filter field written with its full id: the host adds the owner", () => {
         const install = (ctx: PluginInstallContext) => {
             ctx.registerFilterField({
-                // @ts-expect-error — a filter field id must be "<pluginId>:<name>"
-                id: "sector",
+                id: "acme.test-plugin:sector",
                 labelKey: "acme.test-plugin:sector",
                 path: "properties.opencop.element.symbol",
-                order: 60,
             });
         };
 
         const record = manager.load(makePlugin({ install }));
         expect(record.status).toBe("failed");
         expect(record.error).toBe(
-            'filterFields: filterField "sector" must be namespaced as "acme.test-plugin:<name>"',
+            'filterFields: filterField "acme.test-plugin:sector" id contains ":"; write the short id, the host adds the owner',
         );
     });
 
     it("rolls the load back when the host refuses a filter field id another owner holds", () => {
-        takenFilterFieldIds = ["acme.test-plugin:sector"];
+        takenFilterFieldIds = ["sector"];
         const record = manager.load(
             makePlugin({
                 install: (ctx) => {
                     ctx.registerElementMapper(mapper("r"));
-                    ctx.registerFilterField(filterField("acme.test-plugin:first"));
+                    ctx.registerFilterField(filterField("first"));
                     ctx.registerFilterField(filterField());
                 },
             }),
@@ -614,44 +576,31 @@ describe("PluginManager", () => {
         expect(manager.list()).toEqual([]);
     });
 
-    it.each([
+    it.each<[string, Partial<ToolDescriptor>, string]>([
         [
             "an empty element type",
             { produces: { store: "elements", type: "" } },
-            'tools: tool "test-tool" type is empty',
+            'tools: tool "test-tool" produces into the element store without a type',
         ],
         [
-            "neither content nor a draw kit",
-            { content: undefined },
-            'tools: tool "test-tool" needs content or draw',
+            "no draw kit",
+            { draw: undefined as never },
+            'tools: tool "test-tool" draw.grammar missing',
         ],
         [
             "a draw kit with no grammar",
-            { content: undefined, draw: {} as DrawKit },
+            { draw: {} as DrawKit },
             'tools: tool "test-tool" draw.grammar missing',
         ],
         [
             "a static grammar with no bind",
-            {
-                content: undefined,
-                draw: { grammar: { hints: () => [], create: () => ({}) as never } } as never,
-            },
+            { draw: { grammar: { hints: () => [], create: () => ({}) as never } } as never },
             'tools: tool "test-tool" draw.grammar.bind missing',
         ],
         [
-            "a session product outside the plugin's namespace",
-            { produces: { store: "session", type: "other:ruler" } },
-            'tools: tool "test-tool" session type "other:ruler" must be namespaced as "acme.test-plugin:<name>"',
-        ],
-        [
-            'location "external"',
-            { location: "external" as const },
-            'tools: tool "test-tool" location "external" is not available to plugins yet — only "topBarStart", "topBarCenter" and "topBarEnd" are',
-        ],
-        [
-            'an unrecognized location (fails closed, not just on "external")',
-            { location: "sidebar" as never },
-            'tools: tool "test-tool" location "sidebar" is not available to plugins yet — only "topBarStart", "topBarCenter" and "topBarEnd" are',
+            "a product in the host's session store",
+            { produces: { store: "session" } },
+            `tools: tool "test-tool" store "session" is the host's; produce into a pipeline of your own`,
         ],
     ])("fails a tool declaring %s", (_, fields, error) => {
         const record = manager.load(
@@ -666,7 +615,7 @@ describe("PluginManager", () => {
         const record = manager.load(
             makePlugin({
                 install: (ctx) => {
-                    ctx.registerTool({ ...tool(), content: undefined });
+                    ctx.registerTool({ ...tool(), draw: undefined as never });
                     ctx.registerFilterField(filterField(undefined, { path: "" }));
                 },
             }),
@@ -674,15 +623,15 @@ describe("PluginManager", () => {
 
         expect(record.status).toBe("failed");
         expect(record.error).toBe(
-            'tools: tool "test-tool" needs content or draw; ' +
-                'filterFields: filterField "acme.test-plugin:sector" path missing',
+            'tools: tool "test-tool" draw.grammar missing; ' +
+                'filterFields: filterField "sector" path missing',
         );
         expect(injectedTools).toHaveLength(0);
         expect(injectedFilterFields).toHaveLength(0);
     });
 
     it("refuses a filter field whose label key resolves nowhere, before anything registers", () => {
-        const strict = new PluginManager({ ...services, translationExists: () => false });
+        const strict = new PluginManager({ ...registrar, translationExists: () => false });
         const record = strict.load(
             makePlugin({
                 install: (ctx) => {
@@ -693,13 +642,13 @@ describe("PluginManager", () => {
         );
 
         expect(record.error).toBe(
-            'filterFields: filterField "acme.test-plugin:sector" labelKey "acme.test-plugin:sector" does not resolve',
+            'filterFields: filterField "sector" labelKey "acme.test-plugin:sector" does not resolve',
         );
         expect(injectedMappers).toHaveLength(0);
     });
 
     it("resolves a filter field's label key in the plugin's own bundle", () => {
-        const strict = new PluginManager({ ...services, translationExists: () => false });
+        const strict = new PluginManager({ ...registrar, translationExists: () => false });
         const record = strict.load(
             makePlugin({
                 install: (ctx) => {
@@ -716,14 +665,53 @@ describe("PluginManager", () => {
         strict.unload("acme.test-plugin");
     });
 
-    it("loads a tool whose session product is in the plugin's namespace", () => {
+    it("loads a tool whose product goes to a pipeline of the plugin's own", () => {
+        const record = manager.load(
+            makePlugin({
+                install: (ctx) => {
+                    ctx.registerTool({
+                        ...tool(),
+                        produces: { store: "ruler" },
+                    });
+                    ctx.registerPipeline({
+                        id: "ruler",
+                        create: () => ({ initialize: noop, dispose: noop }),
+                    });
+                },
+            }),
+        );
+
+        expect(record.status).toBe("active");
+    });
+
+    it("refuses a tool producing into a pipeline the plugin never registers", () => {
         const record = manager.load(
             makePlugin({
                 install: (ctx) =>
                     ctx.registerTool({
                         ...tool(),
-                        produces: { store: "session", type: "acme.test-plugin:ruler" },
+                        produces: { store: "ruler" },
                     }),
+            }),
+        );
+
+        expect(record.status).toBe("failed");
+        expect(record.problems.map(({ rule }) => rule)).toEqual(["tools.store-unregistered"]);
+        expect(injectedTools).toEqual([]);
+    });
+
+    it("resolves a toolbar item's own tool within the set, whatever order it registered in", () => {
+        const record = manager.load(
+            makePlugin({
+                install: (ctx) => {
+                    ctx.registerToolbarItem({
+                        id: "button",
+                        toolId: "test-tool",
+                        label: "Tool",
+                        icon: () => null,
+                    });
+                    ctx.registerTool(tool());
+                },
             }),
         );
 
@@ -735,8 +723,7 @@ describe("PluginManager", () => {
 
         const record = manager.load(
             makePlugin({
-                install: (ctx) =>
-                    ctx.registerTool({ ...tool(), content: undefined, draw: { grammar } }),
+                install: (ctx) => ctx.registerTool({ ...tool(), draw: { grammar } }),
             }),
         );
 
@@ -769,7 +756,6 @@ describe("PluginManager", () => {
                     id: "acme.boom2",
                     name: "Boom",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: (ctx) => {
                     ctx.registerTranslations({ namespace: "half", resources: { en: {} } });
@@ -791,7 +777,6 @@ describe("PluginManager", () => {
                     id: "acme.bad-ns",
                     name: "Bad",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: (ctx) =>
                     ctx.registerTranslations({ namespace: "", resources: { en: {} } }),
@@ -811,7 +796,6 @@ describe("PluginManager", () => {
                     id: "acme.a",
                     name: "A",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: (ctx) => ctx.registerElementMapper(first),
             }),
@@ -822,7 +806,6 @@ describe("PluginManager", () => {
                     id: "acme.b",
                     name: "B",
                     version: "1.0.0",
-                    apiVersion: SDK_API_VERSION,
                 },
                 install: (ctx) => ctx.registerElementMapper(second),
             }),
@@ -833,21 +816,130 @@ describe("PluginManager", () => {
         expect(injectedMappers).toHaveLength(2);
         expect(injectedMappers.map((r) => r.mapper)).toEqual([first, second]);
     });
+});
 
-    it("lets install decide what to contribute from its context", () => {
-        // The capability an imperative install buys over a static list: the plugin
-        // reads host/plugin state and contributes conditionally.
+describe("PluginManager.dispose", () => {
+    it("stops mirroring records: a trip after it reports nothing", () => {
+        let notify: () => void = noop;
+        const onRecordsChange = vi.fn();
+        const manager = new PluginManager({
+            ...createSinkRegistrar({
+                reservedOwnerIds: [],
+                translationExists: () => true,
+                namespaceHolder: () => undefined,
+                legacyTypeOwner: () => undefined,
+                claimLegacyType: () => noop,
+                sinks: {},
+            }),
+            onRecordsChange,
+            trips: {
+                tripped: () => [],
+                subscribe: (listener) => {
+                    notify = listener;
+                    return () => (notify = noop);
+                },
+            },
+        });
+
+        manager.dispose();
+        notify();
+
+        expect(onRecordsChange).not.toHaveBeenCalled();
+    });
+});
+
+describe("a sink registrar", () => {
+    it("fails a plugin that reads a host member, naming the member", () => {
+        const manager = new PluginManager(
+            createSinkRegistrar({
+                reservedOwnerIds: [],
+                translationExists: () => true,
+                namespaceHolder: () => undefined,
+                legacyTypeOwner: () => undefined,
+                claimLegacyType: () => noop,
+                sinks: {},
+            }),
+        );
+
         const record = manager.load(
-            makePlugin({
+            definePlugin({
+                manifest: {
+                    id: "acme.reader",
+                    name: "R",
+                    version: "1",
+                },
+                install: (ctx) => void ctx.queryClient.getQueryData(["x"]),
+            }),
+        );
+
+        expect(record.status).toBe("failed");
+        expect(record.error).toContain('no host member "queryClient"');
+    });
+});
+
+describe("PluginManager — legacy type claims", () => {
+    const element = (type: string) => ({
+        type,
+        fromMessage: () => undefined,
+        fromFeature: () => undefined,
+    });
+    const claiming = (id: string, legacyTypes: readonly string[], register = legacyTypes) =>
+        definePlugin({
+            manifest: { id, name: id, version: "1.0.0", legacyTypes },
+            install: (ctx) => register.forEach((type) => ctx.registerElementType(element(type))),
+        });
+
+    it("lets a plugin register the legacy names its manifest claims, and holds them while loaded", () => {
+        const record = manager.load(claiming("acme.graphics", ["graphic"]));
+
+        expect(record).toMatchObject({ status: "active", problems: [] });
+        expect(legacyClaims.get("graphic")).toBe("acme.graphics");
+        manager.unload("acme.graphics");
+        expect(legacyClaims.has("graphic")).toBe(false);
+    });
+
+    it("refuses a legacy name the manifest does not claim", () => {
+        const record = manager.load(claiming("acme.graphics", [], ["graphic"]));
+
+        expect(record.status).toBe("failed");
+        expect(record.problems.map(({ rule }) => rule)).toEqual(["elementTypes.legacy-name-owner"]);
+        expect(legacyClaims.size).toBe(0);
+    });
+
+    it("refuses a second plugin's claim on a held name, and keeps the first", () => {
+        manager.load(claiming("acme.graphics", ["graphic"]));
+        const second = manager.load(claiming("acme.other", ["graphic"]));
+
+        expect(second.status).toBe("failed");
+        expect(second.problems.map(({ rule }) => rule)).toContain("manifest.legacy-type-held");
+        expect(legacyClaims.get("graphic")).toBe("acme.graphics");
+    });
+
+    it("keeps its claim across a reload of the same plugin", () => {
+        manager.load(claiming("acme.graphics", ["graphic"]));
+        const again = manager.load(claiming("acme.graphics", ["graphic"]));
+
+        expect(again.status).toBe("active");
+        expect(legacyClaims.get("graphic")).toBe("acme.graphics");
+    });
+
+    it("releases its claims when the load is refused after install", () => {
+        const record = manager.load(
+            definePlugin({
+                manifest: {
+                    id: "acme.graphics",
+                    name: "g",
+                    version: "1.0.0",
+                    legacyTypes: ["graphic"],
+                },
                 install: (ctx) => {
-                    if (ctx.storage.get("mode") === undefined)
-                        ctx.registerElementMapper(mapper("empty-state"));
-                    else ctx.registerElementMapper(mapper("populated"));
+                    ctx.registerElementType(element("graphic"));
+                    ctx.registerElementMapper({ type: "graphic" } as never);
                 },
             }),
         );
 
-        expect(record.status).toBe("active");
-        expect(injectedMappers[0].mapper.type).toBe("empty-state");
+        expect(record.status).toBe("failed");
+        expect(legacyClaims.size).toBe(0);
     });
 });

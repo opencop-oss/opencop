@@ -14,7 +14,7 @@ import {
     type EphemeralToast,
 } from "./DropNotificationsContext";
 import { useMapbarStore } from "~/features/mapbar/mapbar.store";
-import { IconButton, ActionButton, Panel, TacticalText } from "@opencop/ui";
+import { OcIconButton, ActionButton, Panel, TacticalText } from "@opencop/ui";
 import { useNavigate, useLocation } from "react-router";
 import { useViewActions } from "../map/core/slices/view/view.hook";
 import { useNotificationPreferencesStore } from "./notification-preferences.store";
@@ -342,7 +342,7 @@ function NotificationCard({
                         </TacticalText>
                     </Flex>
                     <Flex gap="2" align="center">
-                        <IconButton
+                        <OcIconButton
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onMarkAsRead();
@@ -351,8 +351,8 @@ function NotificationCard({
                             size="xs"
                         >
                             <FaCheck size={10} />
-                        </IconButton>
-                        <IconButton
+                        </OcIconButton>
+                        <OcIconButton
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onClose();
@@ -361,7 +361,7 @@ function NotificationCard({
                             size="xs"
                         >
                             <FaTimes size={10} />
-                        </IconButton>
+                        </OcIconButton>
                     </Flex>
                 </Flex>
 

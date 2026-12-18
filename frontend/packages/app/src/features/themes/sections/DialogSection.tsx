@@ -5,7 +5,7 @@ import { Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { useState } from "react";
 import { ThemesSection } from "../ThemesSection";
 import { ExampleSection } from "../ExampleSection";
-import { FormDialog, ConfirmDialog, BaseDialog, DialogHeader, DialogActions } from "@opencop/ui";
+import { FormDialog, ConfirmDialog, BaseDialog, OcDialogHeader, DialogActions } from "@opencop/ui";
 import { Dialog } from "@chakra-ui/react";
 
 export function DialogSection() {
@@ -148,12 +148,12 @@ const [open, setOpen] = useState(false);
                 </ExampleSection>
 
                 <ExampleSection
-                    label="BaseDialog with DialogHeader & DialogActions"
-                    code={`import { BaseDialog, DialogHeader, DialogActions } from "@opencop/ui";
+                    label="BaseDialog with OcDialogHeader & DialogActions"
+                    code={`import { BaseDialog, OcDialogHeader, DialogActions } from "@opencop/ui";
 import { Dialog } from "@chakra-ui/react";
 
 <BaseDialog open={open} onClose={onClose} variant="admin" size="md">
-    <DialogHeader title="Custom Dialog" secondaryText="Details" />
+    <OcDialogHeader title="Custom Dialog" secondaryText="Details" />
     <Dialog.Body>
         <Text>Any content goes here.</Text>
     </Dialog.Body>
@@ -174,10 +174,10 @@ import { Dialog } from "@chakra-ui/react";
                         variant="admin"
                         size="md"
                     >
-                        <DialogHeader title="Custom Dialog" secondaryText="Details" />
+                        <OcDialogHeader title="Custom Dialog" secondaryText="Details" />
                         <Dialog.Body>
                             <Text>
-                                This BaseDialog composes DialogHeader and DialogActions directly.
+                                This BaseDialog composes OcDialogHeader and DialogActions directly.
                                 Use this approach when you need full control over layout.
                             </Text>
                         </Dialog.Body>

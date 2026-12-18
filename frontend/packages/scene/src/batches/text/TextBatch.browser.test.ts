@@ -9,6 +9,7 @@ import type { Binding } from "../../gpu/Column";
 import type { PartialPrimitiveOf } from "../../primitive";
 import type { TextRenderProps } from "../../SceneProps";
 import { FontAtlas } from "./FontAtlas";
+import { FLAG_BILLBOARD, FLAG_COMMON_SIZE } from "./mixed-multi-icon-layer.shader";
 import { TextBatch, type TextPrimitive } from "./TextBatch";
 
 type FakeBuffer = { bytes: Uint8Array<ArrayBuffer> };
@@ -149,6 +150,41 @@ describe("TextBatch", () => {
         // Four slots: "ab" collides as a label does, "cd" is opted out.
         expect(rows(attributes.instanceNoCollide, Uint8Array).flat().slice(0, 4)).toEqual([
             0, 0, 1, 1,
+        ]);
+    });
+
+    it("marks every glyph of common-unit text, and only that text", () => {
+        const batch = new TextBatch({ device });
+        batch.add(text("label", "ab"));
+        batch.add({
+            ...text("content", "cd"),
+            style: { ...text("content", "cd").style, sizeUnits: "common" },
+        });
+
+        const { attributes } = draw(batch);
+        const common = rows(attributes.instanceFlags, Uint8Array).map(
+            ([f]) => f & FLAG_COMMON_SIZE,
+        );
+        expect(common.slice(0, 4)).toEqual([0, 0, FLAG_COMMON_SIZE, FLAG_COMMON_SIZE]);
+    });
+
+    it("keeps a text's billboarding when a patch changes only its size units", () => {
+        const batch = new TextBatch({ device });
+        const content = {
+            ...text("content", "ab"),
+            style: {
+                ...text("content", "ab").style,
+                billboard: true,
+                sizeUnits: "common" as const,
+            },
+        };
+        batch.add(content);
+        update(batch, content, { id: "content", style: { type: "text", sizeUnits: "pixels" } });
+
+        const { attributes } = draw(batch);
+        expect(rows(attributes.instanceFlags, Uint8Array).flat().slice(0, 2)).toEqual([
+            FLAG_BILLBOARD,
+            FLAG_BILLBOARD,
         ]);
     });
 

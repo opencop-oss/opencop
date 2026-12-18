@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Stack, Text } from "@chakra-ui/react";
-import type { AuditEntityType, AuditHistoryItem } from "@opencop/api";
+import type { AuditEntityType, AuditHistoryItem, AuditOperation } from "@opencop/api";
 import { createColumnHelper } from "@opencop/ui";
+import { has } from "lodash";
 import { type ReactElement, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { auditQueries } from "~/features/admin/audit/audit.queries";
@@ -18,6 +19,33 @@ import {
 } from "./audit-change.util";
 import { AuditHistoryTable } from "./AuditHistoryTable";
 import { useAuditHistoryPaging } from "./use-audit-history-paging.hook";
+
+/**
+ * The label key of every audit operation, written out so the translation check sees each one: it
+ * cannot read `AuditOperation` from `@opencop/api`. `satisfies` fails the typecheck when
+ * `AuditOperation` gains or loses one.
+ */
+const AUDIT_OPERATION_KEYS = {
+    ARCHIVE: "audit.operations.ARCHIVE",
+    CLONED_TO: "audit.operations.CLONED_TO",
+    CONNECT: "audit.operations.CONNECT",
+    CREATE: "audit.operations.CREATE",
+    CREATED_FROM_CLONE: "audit.operations.CREATED_FROM_CLONE",
+    DATA_SOURCES_CHANGED: "audit.operations.DATA_SOURCES_CHANGED",
+    DELETE: "audit.operations.DELETE",
+    DISCONNECT: "audit.operations.DISCONNECT",
+    EXPORTED: "audit.operations.EXPORTED",
+    IMPORT_REQUESTED: "audit.operations.IMPORT_REQUESTED",
+    LAYERS_CHANGED: "audit.operations.LAYERS_CHANGED",
+    MAPPER_CHANGED: "audit.operations.MAPPER_CHANGED",
+    MEMBERS_CHANGED: "audit.operations.MEMBERS_CHANGED",
+    MERGED_FROM: "audit.operations.MERGED_FROM",
+    MERGED_INTO: "audit.operations.MERGED_INTO",
+    PATCH: "audit.operations.PATCH",
+    SETUP_REPLACED: "audit.operations.SETUP_REPLACED",
+    UNARCHIVE: "audit.operations.UNARCHIVE",
+    USER_GROUPS_CHANGED: "audit.operations.USER_GROUPS_CHANGED",
+} as const satisfies Record<AuditOperation, string>;
 
 const columnHelper = createColumnHelper<AuditHistoryItem>();
 
@@ -45,8 +73,11 @@ export function AuditHistorySection({
     const paging = useAuditHistoryPaging(auditQueries.history(entityType, entityId));
 
     const columns = useMemo(() => {
+        // A newer server can send an operation this build does not know: show its name.
         const operationLabel = (item: AuditHistoryItem): string =>
-            t(`audit.operations.${item.operation}`, { defaultValue: item.operation });
+            has(AUDIT_OPERATION_KEYS, item.operation)
+                ? t(AUDIT_OPERATION_KEYS[item.operation])
+                : item.operation;
         const detailsOf = (item: AuditHistoryItem): string[] => [
             ...fieldChangeLabels(t, item.change),
             ...deltaLabels(t, item.change),

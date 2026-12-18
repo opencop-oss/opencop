@@ -9,7 +9,7 @@ describe("CombinatorSelect", () => {
     it("uses radio semantics and marks the current value as selected", () => {
         render(<CombinatorSelect value="ALL" />);
 
-        expect(screen.getByRole("radiogroup", { name: "Select combinator" })).toBeInTheDocument();
+        expect(screen.getByRole("radiogroup", { name: "Match" })).toBeInTheDocument();
         const selected = screen.getByRole("radio", { name: "All" });
         expect(selected).toBeChecked();
         expect(selected).not.toHaveAttribute("aria-controls");

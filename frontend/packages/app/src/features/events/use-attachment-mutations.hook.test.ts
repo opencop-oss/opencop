@@ -8,6 +8,11 @@ const mockMutateAsync = vi.fn();
 const mockMutate = vi.fn();
 const mockUseMutation = vi.fn();
 const mockUseQueryClient = vi.fn();
+const mockShowToast = vi.fn();
+
+vi.mock("~/features/notifications/use-toast.hook", () => ({
+    useToast: () => ({ showToast: mockShowToast }),
+}));
 
 // Partial mock: keep QueryClientProvider/useQuery real (the harness AuthProvider
 // needs them) and override only the mutation entry points this hook uses.
@@ -84,11 +89,26 @@ describe("useAttachmentMutations", () => {
 
         act(() => result.current.deleteAttachment(MEDIA_ID));
 
-        expect(mockMutate).toHaveBeenCalledWith({
-            sourceId: SOURCE_ID,
-            objectId: OBJECT_ID,
-            mediaId: MEDIA_ID,
-        });
+        expect(mockMutate).toHaveBeenCalledWith(
+            {
+                sourceId: SOURCE_ID,
+                objectId: OBJECT_ID,
+                mediaId: MEDIA_ID,
+            },
+            expect.objectContaining({ onError: expect.any(Function) }),
+        );
+    });
+
+    it("shows an error toast when a delete fails", () => {
+        const { result } = renderHook(() =>
+            useAttachmentMutations({ sourceId: SOURCE_ID, objectId: OBJECT_ID }),
+        );
+
+        act(() => result.current.deleteAttachment(MEDIA_ID));
+        const { onError } = mockMutate.mock.calls[0][1];
+        act(() => onError(new Error("boom")));
+
+        expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
     it("passes queryClient to all mutation factories", () => {

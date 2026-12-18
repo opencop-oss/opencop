@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { createElement } from "react";
+import { QueryClient } from "@tanstack/react-query";
 import { noop } from "lodash";
 import {
     createNativeTestHost,
@@ -12,32 +12,30 @@ import {
 } from "./test-host.tsx";
 import {
     NATIVE_OWNER_IDS,
-    withContributedTranslations,
     type ManifestProblem,
     type Problem,
 } from "@opencop/contributions/validation";
-import { pluginOwner } from "@opencop/contributions/containment";
+import i18next from "i18next";
 import {
+    createHost,
+    createInMemoryHostServices,
+    createFeatureAvailability,
+    createSelectionActs,
+    createPanelSwitch,
+    OWNER_COMPOSITION,
     PluginManager,
-    type PluginHostServices,
     type PluginRecord,
-    type RegistrarHost,
 } from "@opencop/contributions/host";
-import type { ContributionContext, TranslationContribution } from "@opencop/contributions";
-import {
-    PluginContextProvider,
-    type PluginContext,
-    type PluginModule,
-    type PluginStorage,
-} from "@opencop/contributions/plugin";
+import type { TranslationContribution } from "@opencop/contributions";
+import type { PluginModule } from "@opencop/contributions/plugin";
 
 /** Everything the host would refuse a plugin for: its manifest, and its contributions. */
 export type PluginProblem = ManifestProblem | Problem;
 
 export interface PluginCheckOptions {
     /**
-     * The host's own bundles the plugin reads (shared strings), beside the ones it
-     * contributes itself.
+     * The host's own bundles the plugin reads, beside the ones it contributes itself,
+     * registered as the host's. A namespace the host already holds is refused.
      */
     readonly translations?: readonly TranslationContribution[];
 }
@@ -46,8 +44,6 @@ export interface PluginTestHostOptions extends PluginCheckOptions {
     readonly plugin: PluginModule;
     /** Capability values for every render, over the test values. */
     readonly capabilities?: CapabilityOverrides;
-    /** What the plugin's storage holds when it installs. */
-    readonly storage?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -57,29 +53,8 @@ export interface PluginTestHostOptions extends PluginCheckOptions {
  */
 export interface PluginTestHost extends Omit<TestHost, "problems"> {
     readonly problems: readonly PluginProblem[];
-    /** The plugin's storage: in memory, starting from the options' `storage`. */
-    readonly storage: PluginStorage;
     /** The manager's record of the load: its status and, when it failed, why. */
     readonly record: PluginRecord;
-}
-
-function memoryStorage(initial: Readonly<Record<string, unknown>> = {}): PluginStorage {
-    const values = new Map<string, unknown>(Object.entries(initial));
-    return {
-        get: <T>(key: string) => values.get(key) as T | undefined,
-        set: (key, value) => void values.set(key, value),
-        remove: (key) => void values.delete(key),
-    };
-}
-
-/** The sinks of the host services, onto `sinks`: what the app wires to its registries. */
-function sinksOnto(sinks: ContributionContext): Omit<RegistrarHost, "i18n"> {
-    return {
-        registerTool: (_pluginId, tool) => sinks.registerTool(tool),
-        registerElementMapper: (_pluginId, mapper) => sinks.registerElementMapper(mapper),
-        registerDetailsHeader: (_pluginId, header) => sinks.registerDetailsHeader(header),
-        registerFilterField: (_pluginId, field) => sinks.registerFilterField(field),
-    };
 }
 
 /** A load the manager refused for no rule — an `install` that threw, a version mismatch. */
@@ -100,20 +75,22 @@ export function validatePlugin(
     plugin: PluginModule,
     { translations = [] }: PluginCheckOptions = {},
 ): PluginProblem[] {
-    const sink = () => noop;
-    const manager = new PluginManager({
-        reservedOwnerIds: NATIVE_OWNER_IDS,
-        translationExists: withContributedTranslations(
-            { translationExists: () => false },
-            translations,
-        ).translationExists,
-        createContext: () => ({ storage: memoryStorage() }),
-        i18n: { addResourceBundle: noop, removeResourceBundle: noop },
-        registerTool: sink,
-        registerElementMapper: sink,
-        registerDetailsHeader: sink,
-        registerFilterField: sink,
+    // A real host, as the test host builds, without rendering: what the host would refuse
+    // includes what its registries refuse, not only what the manager's rules do.
+    const i18n = i18next.createInstance();
+    void i18n.init({ lng: "en", resources: {}, initAsync: false });
+    const host = createHost({
+        containment: { log: { error: noop, warn: noop } },
+        i18n,
+        translations,
+        panelSwitch: createPanelSwitch(),
+        features: createFeatureAvailability(),
+        selectionActs: createSelectionActs(),
+        queryClient: new QueryClient(),
+        services: createInMemoryHostServices(),
+        ...OWNER_COMPOSITION,
     });
+    const manager = new PluginManager(host.pluginRegistrar({ reservedOwnerIds: NATIVE_OWNER_IDS }));
     const record = manager.load(plugin);
     const undone = manager.unload(plugin.manifest.id);
     if (refusedWithoutProblem(record)) throw new Error(`${plugin.manifest.id}: ${record.error}`);
@@ -124,16 +101,13 @@ export function validatePlugin(
 
 /**
  * Load `plugin` into a fresh test host through the host's own plugin manager: its
- * manifest and version checked, `install` recorded with an in-memory storage, every
- * contribution checked as a set, and — only if nothing was refused — registered by the
- * host's registrars into the test host's instances of the host's registries, bound to
- * the plugin's context and contained. Call it inside a test or a `beforeEach`.
+ * manifest and version checked, `install` recorded, every contribution checked as a set,
+ * and — only if nothing was refused — registered by the host's registrars into the test
+ * host's instances of the host's registries, and contained. Call it inside a test or a `beforeEach`.
  */
 function createPluginTestHost(options: PluginTestHostOptions): PluginTestHost {
     const { plugin, capabilities, translations = [] } = options;
     const pluginId = plugin.manifest.id;
-    const storage = memoryStorage(options.storage);
-    const context: PluginContext = { storage };
     let record!: PluginRecord;
 
     const core = createTestHostCore({
@@ -141,17 +115,10 @@ function createPluginTestHost(options: PluginTestHostOptions): PluginTestHost {
         ownerKind: "plugin",
         translations,
         capabilities,
-        // Under the plugin's own context, as all of its UI renders in the host.
-        wrap: (children) => createElement(PluginContextProvider, { value: context, children }),
-        attach: ({ contextFor, i18n, fail }) => {
-            const services: PluginHostServices = {
-                reservedOwnerIds: NATIVE_OWNER_IDS,
-                translationExists: (key) => i18n.exists(key),
-                createContext: () => context,
-                i18n,
-                ...sinksOnto(contextFor(pluginOwner(pluginId))),
-            };
-            const manager = new PluginManager(services);
+        attach: ({ host, fail }) => {
+            const manager = new PluginManager(
+                host.pluginRegistrar({ reservedOwnerIds: NATIVE_OWNER_IDS }),
+            );
             record = manager.load(plugin);
             if (refusedWithoutProblem(record)) fail(`${pluginId}:load`, new Error(record.error));
             return { dispose: () => manager.unload(pluginId), problems: () => [] };
@@ -165,8 +132,10 @@ function createPluginTestHost(options: PluginTestHostOptions): PluginTestHost {
         get record() {
             return record;
         },
-        storage,
         contributions: core.contributions,
+        services: core.services,
+        features: core.features,
+        selectionActs: core.selectionActs,
         get capabilities() {
             return core.capabilities;
         },

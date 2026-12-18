@@ -1,19 +1,16 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import * as turf from "@turf/turf";
 import { PiLasso } from "react-icons/pi";
-import {
-    INTERACTION_TOOL_GROUP,
-    createTraceGrammar,
-    positionPairs,
-    type ToolDescriptor,
-    SESSION_STORE_ID,
-} from "@opencop/tools";
-import { LASSO_PRODUCT_TYPE, lassoTrace } from "./lasso-trace.model";
-import { lassoProductPrimitives } from "./lasso.mapper";
+import type { ToolbarItemContribution } from "@opencop/contributions";
+import * as turf from "@turf/turf";
+import { createTraceGrammar, positionPairs, type ToolDescriptor } from "@opencop/tools";
+import { lassoTrace } from "./lasso-trace.model";
 
 export const LASSO_TOOL_ID = "lassoTool";
+
+/** The pipeline that draws the trace while it is laid down. */
+export const LASSO_PIPELINE_ID = "lasso";
 
 const LASSO_CURSOR = 'url("/lasso-cursor.svg") 8 8, crosshair';
 
@@ -22,28 +19,21 @@ const LASSO_CURSOR = 'url("/lasso-cursor.svg") 8 8, crosshair';
  * the host as a selection.
  *
  * The tool keeps nothing — no store write, no panel, no layer. Its trace is a
- * {@link LassoTrace} drafted by the built-in trace grammar, a product of the
- * host's session store, drawn while it is laid down by `lassoRenderer`. It reaches the host through the one
+ * {@link LassoTrace} drafted by the built-in trace grammar, a product that is
+ * never saved, drawn while it is laid down by the lasso subject's own draft
+ * pipeline. It reaches the host through the one
  * `CompletionHost.selectElements` call, and everything that happens next (the
  * Events panel list, export, pruning on delete, the ring on the map) is the
  * selection's own business. That separation is what would let the descriptor
- * move to a plugin unchanged: it imports the leaf packages and one host constant
- * for the toolbar group it wants to sit in.
+ * move to a plugin unchanged: it imports only the leaf packages.
  *
  * Escape and mid-trace right-click both take the host's trace defaults (abort
  * the ring and stay armed; then leave), so no key is declared.
  */
 export const lassoDescriptor: ToolDescriptor = {
     id: LASSO_TOOL_ID,
-    label: "lasso",
-    labelKey: "toolbar.lasso",
-    icon: PiLasso,
-    location: "topBarStart",
-    group: INTERACTION_TOOL_GROUP,
-    order: 10,
     draw: { grammar: createTraceGrammar({ create: lassoTrace }) },
-    produces: { store: SESSION_STORE_ID, type: LASSO_PRODUCT_TYPE },
-    mapProduct: lassoProductPrimitives,
+    produces: { store: LASSO_PIPELINE_ID },
     cursor: LASSO_CURSOR,
 
     // The previous selection is replaced HERE, on completion, not when the next
@@ -71,4 +61,14 @@ export const lassoDescriptor: ToolDescriptor = {
         host.selectElements(matched, vertices);
         return "exit";
     },
+};
+
+/** Lasso's toolbar button, in the Interact cluster. */
+export const lassoToolbarItem: ToolbarItemContribution = {
+    id: LASSO_TOOL_ID,
+    toolId: LASSO_TOOL_ID,
+    label: "Lasso",
+    labelKey: "lasso:toolbar.lasso",
+    icon: PiLasso,
+    placement: { at: { anchor: "interaction", side: "after" }, order: 10 },
 };

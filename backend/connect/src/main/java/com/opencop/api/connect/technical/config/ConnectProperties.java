@@ -3,7 +3,10 @@
 
 package com.opencop.api.connect.technical.config;
 
+import com.opencop.api.connect.technical.gateway.capability.CapabilityInvocation;
 import java.time.Duration;
+import java.util.Objects;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -24,13 +27,19 @@ import org.springframework.stereotype.Component;
  * com.opencop.core.sdk.helper.InstanceIdentity#resolveInstanceId(String)}.
  */
 @Component
-@ConfigurationProperties(prefix = "opencop.connect")
-public class ConnectProperties {
+@ConfigurationProperties(prefix = ConnectProperties.PREFIX)
+public class ConnectProperties implements InitializingBean {
+
+  public static final String PREFIX = "opencop.connect";
+
+  private static final String TASKS_PREFIX = PREFIX + ".tasks";
 
   private Socket socket = new Socket();
   private Reconciliation reconciliation = new Reconciliation();
   private PeriodicDataSourceRestart periodicDataSourceRestart = new PeriodicDataSourceRestart();
   private Runtime runtime = new Runtime();
+  private Behavior behavior = new Behavior();
+  private Tasks tasks = new Tasks();
   private DesiredState desiredState = new DesiredState();
   private PostgresListener postgresListener = new PostgresListener();
   private RtspKlv rtspKlv = new RtspKlv();
@@ -67,6 +76,22 @@ public class ConnectProperties {
     this.runtime = runtime;
   }
 
+  public Behavior getBehavior() {
+    return behavior;
+  }
+
+  public void setBehavior(Behavior behavior) {
+    this.behavior = behavior;
+  }
+
+  public Tasks getTasks() {
+    return tasks;
+  }
+
+  public void setTasks(Tasks tasks) {
+    this.tasks = tasks;
+  }
+
   public DesiredState getDesiredState() {
     return desiredState;
   }
@@ -89,6 +114,16 @@ public class ConnectProperties {
 
   public void setRtspKlv(RtspKlv rtspKlv) {
     this.rtspKlv = rtspKlv;
+  }
+
+  /**
+   * Fails startup on a task property set to a value tasks cannot run with.
+   *
+   * @throws IllegalStateException naming the first such property and its value
+   */
+  @Override
+  public void afterPropertiesSet() {
+    Objects.requireNonNull(tasks, "tasks").validate();
   }
 
   public static class Reconciliation {
@@ -169,6 +204,176 @@ public class ConnectProperties {
 
     public void setStatusTtl(Duration statusTtl) {
       this.statusTtl = statusTtl;
+    }
+  }
+
+  /** How integration behavior runs on connections. */
+  public static class Behavior {
+    private Duration actionTimeout = Duration.ofSeconds(30);
+    private Duration actionTimeoutMax = Duration.ofMinutes(5);
+
+    /**
+     * How long one attempt of an on-connect action that declares no time limit may run before it is
+     * abandoned.
+     */
+    public Duration getActionTimeout() {
+      return actionTimeout;
+    }
+
+    public void setActionTimeout(Duration actionTimeout) {
+      this.actionTimeout = actionTimeout;
+    }
+
+    /** The longest any on-connect action attempt may run, whatever time limit it declares. */
+    public Duration getActionTimeoutMax() {
+      return actionTimeoutMax;
+    }
+
+    public void setActionTimeoutMax(Duration actionTimeoutMax) {
+      this.actionTimeoutMax = actionTimeoutMax;
+    }
+  }
+
+  /** How this instance runs the connection tasks of the connections it runs. */
+  public static class Tasks {
+    /** What settling a task and scheduling its threads take, beyond its calls' stop graces. */
+    private static final Duration CLAIM_MARGIN_ALLOWANCE = Duration.ofSeconds(5);
+
+    /**
+     * The shortest claim margin: a timed-out last attempt and its give-up are each waited for a
+     * grace past their time limits, and the claim must outlast both.
+     */
+    private static final Duration MIN_CLAIM_MARGIN =
+        CapabilityInvocation.GRACE.multipliedBy(2).plus(CLAIM_MARGIN_ALLOWANCE);
+
+    private Duration sweepInterval = Duration.ofSeconds(30);
+    private Duration timeLimit = Duration.ofMinutes(15);
+    private int maxAttempts = 5;
+    private Duration backoffBase = Duration.ofSeconds(30);
+    private Duration backoffMax = Duration.ofMinutes(10);
+    private int perConnection = 2;
+    private int perInstance = 16;
+    private Duration claimMargin = Duration.ofMinutes(1);
+    private Duration sendTimeout = Duration.ofSeconds(30);
+
+    /**
+     * Refuses the values tasks cannot run with: a duration that is not positive, a backoff-max
+     * below backoff-base, a count below 1, a claim margin shorter than {@link #MIN_CLAIM_MARGIN}. A
+     * shorter claim margin would end a claim while its attempt or give-up still stops, and another
+     * claim would run the task again.
+     */
+    private void validate() {
+      requirePositive("sweep-interval", sweepInterval);
+      requirePositive("time-limit", timeLimit);
+      requirePositive("backoff-base", backoffBase);
+      requirePositive("backoff-max", backoffMax);
+      requirePositive("claim-margin", claimMargin);
+      requirePositive("send-timeout", sendTimeout);
+      if (claimMargin.compareTo(MIN_CLAIM_MARGIN) < 0) {
+        throw new IllegalStateException(
+            TASKS_PREFIX
+                + ".claim-margin must be at least "
+                + MIN_CLAIM_MARGIN
+                + ", for a last attempt and its give-up to stop past their time limits: "
+                + claimMargin);
+      }
+      if (backoffMax.compareTo(backoffBase) < 0) {
+        throw new IllegalStateException(
+            TASKS_PREFIX
+                + ".backoff-max must not be less than backoff-base ("
+                + backoffBase
+                + "): "
+                + backoffMax);
+      }
+      requireAtLeastOne("max-attempts", maxAttempts);
+      requireAtLeastOne("per-connection", perConnection);
+      requireAtLeastOne("per-instance", perInstance);
+    }
+
+    private static void requirePositive(String property, Duration value) {
+      if (value == null || !value.isPositive()) {
+        throw new IllegalStateException(
+            TASKS_PREFIX + "." + property + " must be positive: " + value);
+      }
+    }
+
+    private static void requireAtLeastOne(String property, int value) {
+      if (value < 1) {
+        throw new IllegalStateException(
+            TASKS_PREFIX + "." + property + " must be at least 1: " + value);
+      }
+    }
+
+    public Duration getSweepInterval() {
+      return sweepInterval;
+    }
+
+    public void setSweepInterval(Duration sweepInterval) {
+      this.sweepInterval = sweepInterval;
+    }
+
+    public Duration getTimeLimit() {
+      return timeLimit;
+    }
+
+    public void setTimeLimit(Duration timeLimit) {
+      this.timeLimit = timeLimit;
+    }
+
+    public int getMaxAttempts() {
+      return maxAttempts;
+    }
+
+    public void setMaxAttempts(int maxAttempts) {
+      this.maxAttempts = maxAttempts;
+    }
+
+    public Duration getBackoffBase() {
+      return backoffBase;
+    }
+
+    public void setBackoffBase(Duration backoffBase) {
+      this.backoffBase = backoffBase;
+    }
+
+    public Duration getBackoffMax() {
+      return backoffMax;
+    }
+
+    public void setBackoffMax(Duration backoffMax) {
+      this.backoffMax = backoffMax;
+    }
+
+    public int getPerConnection() {
+      return perConnection;
+    }
+
+    public void setPerConnection(int perConnection) {
+      this.perConnection = perConnection;
+    }
+
+    public int getPerInstance() {
+      return perInstance;
+    }
+
+    public void setPerInstance(int perInstance) {
+      this.perInstance = perInstance;
+    }
+
+    public Duration getClaimMargin() {
+      return claimMargin;
+    }
+
+    public void setClaimMargin(Duration claimMargin) {
+      this.claimMargin = claimMargin;
+    }
+
+    public Duration getSendTimeout() {
+      return sendTimeout;
+    }
+
+    public void setSendTimeout(Duration sendTimeout) {
+      this.sendTimeout = sendTimeout;
     }
   }
 
@@ -317,7 +522,7 @@ public class ConnectProperties {
   }
 
   /**
-   * Socket configuration for TCP connections.
+   * Socket configuration for TCP connections to TAK servers.
    *
    * <p>These defaults apply to all connections unless overridden per-connection.
    */
@@ -325,8 +530,8 @@ public class ConnectProperties {
     /**
      * Read timeout in seconds. When no data is received within this period, a
      * SocketTimeoutException is thrown but the socket remains valid - the read loop continues. This
-     * prevents connections from appearing "stuck" when the remote server is quiet or the host
-     * machine sleeps.
+     * prevents connections from appearing "stuck" when the TAK server is quiet or the host machine
+     * sleeps.
      *
      * <p>Receive-idle behaviors (such as an integration's ping or idle reconnect) check idle time
      * on this tick, so keep it at or below their idle thresholds.

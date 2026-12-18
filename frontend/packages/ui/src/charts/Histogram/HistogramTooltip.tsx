@@ -93,10 +93,10 @@ export function HistogramTooltip({
                     <Box display="flex" gap="2" color="gray.400" fontSize="2xs">
                         <Box flex="1" />
                         <Text minW="3rem" textAlign="right">
-                            {t("historical.tooltipEvents", "Active events")}
+                            {t("ui:historical.tooltipEvents", "Active events")}
                         </Text>
                         <Text minW="3rem" textAlign="right">
-                            {t("historical.tooltipActivity", "Updates")}
+                            {t("ui:historical.tooltipActivity", "Updates")}
                         </Text>
                     </Box>
                     {hoverInfo.perSource.map((row) => (

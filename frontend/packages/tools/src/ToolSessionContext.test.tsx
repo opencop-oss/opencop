@@ -12,10 +12,12 @@ const session: ToolSession = {
     draft: null,
     params: { shape: "circle" },
     phase: "draw",
+    activationBlocked: null,
     setParams: noop,
     invalidate: noop,
     activate: noop,
     cancel: noop,
+    save: noop,
 };
 
 const inScope =

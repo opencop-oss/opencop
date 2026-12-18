@@ -5,7 +5,7 @@ import { Box, Flex, Text } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { InfoTooltip } from "@opencop/ui";
 import type { AccessScope } from "@opencop/api";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { ACCESS_SCOPE_DESCRIPTIONS } from "./layer-groups.util";
 import type { RoleDescriptor } from "./layer-groups.util";
 
@@ -47,5 +47,5 @@ export function RoleInfoTooltip({ roles, ariaLabel }: RoleInfoTooltipProps) {
         </Box>
     );
 
-    return <InfoTooltip content={content} aria-label={ariaLabel ?? t("common.info")} />;
+    return <InfoTooltip content={content} aria-label={ariaLabel ?? t("common:info")} />;
 }

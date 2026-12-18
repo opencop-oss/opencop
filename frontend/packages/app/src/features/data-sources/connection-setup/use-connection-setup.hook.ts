@@ -8,7 +8,7 @@ import {
     type TransportType,
 } from "@opencop/api";
 import { assertNever } from "assert-never";
-import { pick } from "lodash";
+import { noop, pick } from "lodash";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useForm, useFormState, useWatch, type FieldErrors, type FieldPath } from "react-hook-form";
@@ -38,10 +38,17 @@ import {
     type MapperChoice,
     supportedMapperOnlyAccessModes,
 } from "./protocol-setup.model";
+import {
+    changedSettings,
+    INVALID_SETTINGS_CODE,
+    localizedSettingRejection,
+    settingsErrorTarget,
+    type ConnectionSettingsFormValues,
+} from "./connection-settings.model";
 import { integrationDisplayName } from "~/features/data-sources/integration-text.util";
 
 /** Steps of the integration-driven flow, after the shared Data Flow step. */
-export type SetupStepId = "integration" | "connection" | "mapping" | "review";
+export type SetupStepId = "integration" | "connection" | "settings" | "mapping" | "review";
 
 /** The step that holds each top-level form field. */
 const FIELD_STEPS: Record<keyof ConnectionSetupFormValues, SetupStepId> = {
@@ -51,6 +58,8 @@ const FIELD_STEPS: Record<keyof ConnectionSetupFormValues, SetupStepId> = {
     extractorId: "connection",
     values: "connection",
     files: "connection",
+    settings: "settings",
+    customizedSections: "settings",
     framing: "mapping",
     customMode: "mapping",
     customDelimiter: "mapping",
@@ -84,8 +93,8 @@ export function serverErrorSteps(errors: FieldErrors<ConnectionSetupFormValues>)
                 : [],
         ),
     );
-    return (["integration", "connection", "mapping", "review"] as const).filter((step) =>
-        failed.has(step),
+    return (["integration", "connection", "settings", "mapping", "review"] as const).filter(
+        (step) => failed.has(step),
     );
 }
 
@@ -94,9 +103,10 @@ export function serverErrorSteps(errors: FieldErrors<ConnectionSetupFormValues>)
  * `customDelimiter` and `egressMapperId` are used by TCP only. `values` and `files` are keyed by extractor field
  * names: they carry over when the user switches between one integration's extractors and are
  * cleared when the integration changes. The request is built from the selected extractor's
- * declared fields only.
+ * declared fields only. Its settings fields come from `ConnectionSettingsFormValues`, so the settings
+ * controls, which read this form through an unchecked `useFormContext`, stay in step with it.
  */
-export interface ConnectionSetupFormValues {
+export interface ConnectionSetupFormValues extends ConnectionSettingsFormValues {
     /** `<integrationId>:<schemaVersion>` of the chosen catalog entry, or empty before a choice. */
     integrationKey: string;
     /** Chosen access; the flow uses it only while the integration's setup still offers it. */
@@ -122,6 +132,8 @@ const DEFAULT_VALUES: ConnectionSetupFormValues = {
     extractorId: "",
     values: {},
     files: {},
+    settings: {},
+    customizedSections: [],
     framing: "",
     mapperId: "",
     egressMapperId: "",
@@ -200,6 +212,14 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
         ),
         enabled: !!integration,
     });
+    const settingsQuery = useQuery({
+        ...integrationQueries.connectionSettings(
+            integration?.id ?? "",
+            integration?.schemaVersion ?? 0,
+        ),
+        enabled: !!integration,
+    });
+    const settingsSections = settingsQuery.data?.sections ?? [];
     const protocolSetup = setupQuery.data
         ? findProtocolSetup(setupQuery.data.protocols, protocol)
         : undefined;
@@ -293,6 +313,21 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
         switch (step) {
             case "integration":
                 if (!(await trigger("integrationKey", { shouldFocus: true }))) return false;
+                // Wait for the settings, which decide whether the Settings step exists. A failed
+                // load does not block: the connection then keeps every deployment default.
+                if (integration && settingsQuery.isPending) {
+                    await queryClient
+                        .fetchQuery(
+                            integrationQueries.connectionSettings(
+                                integration.id,
+                                integration.schemaVersion,
+                            ),
+                        )
+                        .catch(noop);
+                    // Another integration may have been chosen while this waited; this render's
+                    // setup belongs to the previous one.
+                    if (form.getValues("integrationKey") !== integrationKey) return false;
+                }
                 if (!protocolSetup || accessModes.length === 0) return false;
                 return trigger("name", { shouldFocus: true });
             case "connection":
@@ -304,6 +339,8 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
                     ],
                     { shouldFocus: true },
                 );
+            case "settings":
+                return trigger("settings", { shouldFocus: true });
             case "mapping":
                 return trigger(
                     [
@@ -357,6 +394,7 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
             setErrorMessage(getCreateDataSourceErrorMessage(error, t));
             return;
         }
+        if (error.body.code === INVALID_SETTINGS_CODE && showSettingsErrors(error)) return;
         const message = getConnectionInputErrorMessage(error, t);
         const target = error.body.field ? serverFieldTarget(error.body.field) : undefined;
         if (target && message) {
@@ -372,6 +410,44 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
         setErrorMessage(getCreateDataSourceErrorMessage(error, t));
     };
 
+    /**
+     * Lands every settings violation Core reports on its input and returns to the Settings step,
+     * focusing the first. Violations naming no declared setting (a section-only or stale target)
+     * are appended to the first placed message, since the Review alert is not shown on Settings;
+     * when none is placed they show in the Review alert. False when nothing could be shown,
+     * leaving the generic handling.
+     */
+    const showSettingsErrors = (error: ApiError): boolean => {
+        const details = error.body.details ?? [];
+        const unplaced: string[] = [];
+        let first: { path: FieldPath<ConnectionSetupFormValues>; message: string } | undefined;
+        for (const detail of details) {
+            const target = settingsErrorTarget(settingsSections, detail.target);
+            if (!target || !detail.message) {
+                if (detail.message) unplaced.push(detail.message);
+                continue;
+            }
+            const path = `settings.${target.section}.${target.field}` as const;
+            const message =
+                localizedSettingRejection(settingsSections, target, detail, t) ?? detail.message;
+            setError(path, { type: "server", message });
+            first ??= { path, message };
+        }
+        if (first) {
+            const { path, message } = first;
+            // The form's own messages carry no full stop, so joined messages each get one.
+            const joined = [message, ...unplaced]
+                .map((text) => (/[.!?]$/.test(text) ? text : `${text}.`))
+                .join(" ");
+            setError(path, { type: "server", message: unplaced.length ? joined : message });
+            goToStep("settings");
+            setFocusRequest((previous) => ({ path, seq: (previous?.seq ?? 0) + 1 }));
+            return true;
+        }
+        if (unplaced.length > 0) setErrorMessage(unplaced.join(" "));
+        return unplaced.length > 0;
+    };
+
     const submit = handleSubmit((values) => {
         setErrorMessage("");
         if (!integration || !extractor) return;
@@ -383,6 +459,7 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
             values: values.values,
             files: values.files,
             mapperId,
+            settings: changedSettings(settingsSections, values.settings),
         };
         const { request, files } = isMapperOnly(protocol)
             ? buildMapperOnlyRequest({ ...selection, kind: protocol })
@@ -422,6 +499,12 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
         integrationName,
         catalogFailed: catalog.isError,
         setupFailed: setupQuery.isError,
+        /**
+         * The settings never loaded (a later failed refetch keeps the loaded ones). Creation goes
+         * on without a Settings step, so the connection keeps every deployment default.
+         */
+        settingsFailed: settingsQuery.isError && settingsQuery.data === undefined,
+        retrySettings: () => void settingsQuery.refetch(),
         noProtocolSetup: setupQuery.isSuccess && !protocolSetup,
         chooseIntegration,
         /**
@@ -440,6 +523,9 @@ export function useConnectionSetup({ protocol, goToStep, onCreated }: UseConnect
         writes,
         extractors,
         extractor,
+        /** The chosen integration's declared settings; empty when it declares none or before a choice. */
+        settingsSections,
+        hasSettings: settingsSections.length > 0,
         framings,
         framing,
         mappers,

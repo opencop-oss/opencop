@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from "react";
 import { installBuiltInSubjects } from "~/features/contributions/install-built-in-subjects";
+import { useAppHost } from "~/features/contributions/HostContext";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 /**
  * Installs the native plugins when the authenticated app starts, before any
@@ -13,7 +15,9 @@ import { installBuiltInSubjects } from "~/features/contributions/install-built-i
  * no-op; the effect owns the lifetime, so a StrictMode remount reinstalls.
  */
 export function NativeSubjectInstaller(): null {
-    useState(installBuiltInSubjects);
-    useEffect(() => installBuiltInSubjects(), []);
+    const host = useAppHost();
+    const interaction = useInteractionRuntime();
+    useState(() => installBuiltInSubjects(host, interaction));
+    useEffect(() => installBuiltInSubjects(host, interaction), [host, interaction]);
     return null;
 }

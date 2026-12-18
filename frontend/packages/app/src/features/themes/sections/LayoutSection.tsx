@@ -4,7 +4,7 @@
 import { Box, Text, VStack, HStack } from "@chakra-ui/react";
 import { ThemesSection } from "../ThemesSection";
 import { ExampleSection } from "../ExampleSection";
-import { Panel, StatusBox, Square, Circle, Glow, Section } from "@opencop/ui";
+import { Panel, StatusBox, OcSquare, OcCircle, Glow, Section } from "@opencop/ui";
 import { Card } from "~/features/events/detail/Card";
 
 export function LayoutSection() {
@@ -105,34 +105,34 @@ export function LayoutSection() {
 
                 <ExampleSection
                     label="Square & Circle Shapes"
-                    code={`import { Square, Circle } from "@opencop/ui";
+                    code={`import { OcSquare, OcCircle } from "@opencop/ui";
 
-<Square size="xs" bg="accent.500" />
-<Square size="sm" bg="brand.500" />
-<Circle size="xs" bg="success.500" />
-<Circle size="sm" bg="red.500" />`}
+<OcSquare size="xs" bg="accent.500" />
+<OcSquare size="sm" bg="brand.500" />
+<OcCircle size="xs" bg="success.500" />
+<OcCircle size="sm" bg="red.500" />`}
                 >
                     <HStack gap="4" align="center">
                         <VStack>
-                            <Square size="xs" bg="accent.500" />
+                            <OcSquare size="xs" bg="accent.500" />
                             <Text fontSize="2xs" color="fg.muted">
                                 Square xs
                             </Text>
                         </VStack>
                         <VStack>
-                            <Square size="sm" bg="brand.500" />
+                            <OcSquare size="sm" bg="brand.500" />
                             <Text fontSize="2xs" color="fg.muted">
                                 Square sm
                             </Text>
                         </VStack>
                         <VStack>
-                            <Circle size="xs" bg="success.500" />
+                            <OcCircle size="xs" bg="success.500" />
                             <Text fontSize="2xs" color="fg.muted">
                                 Circle xs
                             </Text>
                         </VStack>
                         <VStack>
-                            <Circle size="sm" bg="red.500" />
+                            <OcCircle size="sm" bg="red.500" />
                             <Text fontSize="2xs" color="fg.muted">
                                 Circle sm
                             </Text>

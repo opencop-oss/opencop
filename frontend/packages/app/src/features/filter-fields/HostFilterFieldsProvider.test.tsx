@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { useFilterFields, type FilterField } from "@opencop/ui";
 import { act, renderHook } from "~/test";
 import { pluginOwner } from "~/features/contributions/contribution-guard";
-import { registerFilterField } from "~/features/contributions/filter-field-registry";
+
 import { useCustomAttributesStore } from "./custom-attributes.store";
+import { registerFilterField } from "~/test/registries";
 
 const ids = (fields: readonly FilterField[]) => fields.map((field) => field.id);
 
@@ -15,12 +16,12 @@ afterEach(() => {
 });
 
 describe("HostFilterFieldsProvider", () => {
-    it("orders the host's fields, contributed fields and custom attributes by `order`", () => {
+    it("lays out the host's fields and contributed ones, then custom attributes", () => {
         const dispose = registerFilterField(pluginOwner("acme.plugin"), {
-            id: "acme.plugin:code",
-            labelKey: "filter.fields.kind",
+            id: "code",
+            labelKey: "contributions:element.kind",
             path: "properties.opencop.element.symbol",
-            order: 15,
+            placement: { at: { anchor: "kind", side: "after" } },
         });
         act(() => useCustomAttributesStore.getState().actions.addAttribute("hull"));
 
@@ -43,7 +44,7 @@ describe("HostFilterFieldsProvider", () => {
         });
 
         expect(ids(result.current.fields)).toEqual(["kind", "displayName", "attribute:kind"]);
-        expect(result.current.fields[0]).toMatchObject({ labelKey: "filter.fields.kind" });
+        expect(result.current.fields[0]).toMatchObject({ labelKey: "contributions:element.kind" });
     });
 
     it("creates and removes custom attributes by field id", () => {

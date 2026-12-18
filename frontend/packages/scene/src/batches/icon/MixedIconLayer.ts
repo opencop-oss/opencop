@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { Layer } from "@deck.gl/core";
 import { IconLayer, type IconLayerProps } from "@deck.gl/layers";
 import vs from "./mixed-icon-layer.shader";
 import { pickable, type PickableProps } from "../../picking/picking.util";
@@ -30,5 +31,5 @@ class MixedIconLayer extends IconLayer {
 }
 
 const PickableMixedIconLayer = pickable(MixedIconLayer);
-export const pickableMixedIcon = (props: IconLayerProps & PickableProps) =>
+export const pickableMixedIcon = (props: IconLayerProps & PickableProps): Layer =>
     new PickableMixedIconLayer(props);

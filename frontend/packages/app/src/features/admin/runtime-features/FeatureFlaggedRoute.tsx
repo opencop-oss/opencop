@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Navigate } from "react-router";
 import { useSpinDelay } from "spin-delay";
 import type { FeatureFlagId } from "./runtime-features.manifest";
-import { useFeatureFlagStatus } from "./use-feature-flag.hook";
+import { useFeatureStatus } from "./use-feature-flag.hook";
 
 interface FeatureFlaggedRouteProps {
     flag: FeatureFlagId;
@@ -27,7 +27,7 @@ export function FeatureFlaggedRoute({
     children,
 }: PropsWithChildren<FeatureFlaggedRouteProps>) {
     const { t } = useTranslation();
-    const status = useFeatureFlagStatus(flag);
+    const status = useFeatureStatus(flag);
     // App metadata is cached for 60s, so a warm navigation resolves this immediately. Delaying the
     // spinner keeps that common case from flashing one.
     const showSpinner = useSpinDelay(status === "pending", {
@@ -39,7 +39,7 @@ export function FeatureFlaggedRoute({
     if (status === "pending") {
         return showSpinner ? (
             <Center h="100%" w="100%">
-                <Spinner size="lg" aria-label={t("common.loading")} />
+                <Spinner size="lg" aria-label={t("common:loading")} />
             </Center>
         ) : null;
     }

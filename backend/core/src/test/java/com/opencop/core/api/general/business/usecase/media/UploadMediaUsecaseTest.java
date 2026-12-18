@@ -19,6 +19,7 @@ import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaAttributes;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
@@ -198,7 +199,8 @@ class UploadMediaUsecaseTest {
             "image/webp",
             new MediaAttributes.Image(128, 128),
             originalId,
-            null);
+            null,
+            MediaStatus.READY);
     when(repository.findByIdForUpdate(thumbId)).thenReturn(Optional.of(thumbRecord));
 
     var ex =
@@ -362,7 +364,8 @@ class UploadMediaUsecaseTest {
         "image/jpeg",
         null,
         null,
-        null);
+        null,
+        MediaStatus.READY);
   }
 
   private static byte[] sampleJpg() throws IOException {

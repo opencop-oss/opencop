@@ -1,6 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { RuntimeState } from "./state";
+import type { PickResponseRegistry } from "@opencop/contributions/host";
 /**
  * What the interaction runtime REQUIRES of its host, declared by the runtime
  * in its own vocabulary.
@@ -20,7 +22,7 @@ import type { PickedRef } from "@opencop/contributions";
 import type { PickingInfo } from "@deck.gl/core";
 import type { MapEventType } from "maplibre-gl";
 import type { Element } from "@opencop/elements";
-import type { ToolDescriptor } from "@opencop/tools";
+import type { StyleSpec, ToolDescriptor } from "@opencop/tools";
 
 /**
  * A bound input listener. `unsub()` means "no further calls" — the event being
@@ -145,6 +147,12 @@ export interface CustodySink {
     isLocked(): boolean;
 }
 
+/** What the runtime reads of an element type: the formatting bar's inputs and the save hook. */
+export interface ElementTypeConcerns {
+    readonly style?: readonly StyleSpec[];
+    onCommit?(element: Element): void;
+}
+
 /**
  * The app-level environment: the tool registry, and the modes and preferences
  * the runtime reads. Not the map's to supply — the composition point gathers
@@ -152,13 +160,27 @@ export interface CustodySink {
  */
 export interface InteractionEnvironment {
     tool(id: string): ToolDescriptor | undefined;
-    tools(): readonly ToolDescriptor[];
+    /** The host's pick responses: what a click on a store's object is dispatched to. */
+    readonly pickResponses: PickResponseRegistry;
+    /** The tool a single-letter shortcut starts, as the toolbar's items declare them. */
+    toolForShortcut(key: string): string | undefined;
+    /** An element type's editing concerns: the formatting bar's inputs and the after-save hook. */
+    elementType(type: string): ElementTypeConcerns | undefined;
+    /** Whether `element` belongs to a registered type and was decoded by it: only then is it edited. */
+    ownsElement(element: Element): boolean;
     /** The tool that edits this element, or `undefined` for the generic edit. */
     editToolFor(element: Element): ToolDescriptor | undefined;
     /** Hear registry changes — a tool registered or removed. */
     subscribeTools(listener: () => void): () => void;
-    /** The operator's current value for a tool's style input, as the toolbar persists it. */
-    styleValue<T>(toolId: string, label: string, defaultValue: T): T;
+    /**
+     * Hear a tool, or a pipeline (by its stored id), just before it leaves, while it still
+     * resolves: what runs on it ends first. Returns the unsubscribe.
+     */
+    beforeRemoved(
+        listener: (removed: { kind: "tool" | "pipeline"; id: string }) => void,
+    ): () => void;
+    /** The operator's current value for an element type's style input, as the toolbar keeps it. */
+    styleValue<T>(type: string, label: string, defaultValue: T): T;
     /** A tool's contributed code threw — attribute the defect to the tool (a plugin's, or the app's own). */
     reportToolDefect(toolId: string, error: unknown): void;
     /** The tool ran clean again — reopen its once-per-tool defect latch. */
@@ -186,7 +208,7 @@ export interface InteractionHost {
  * `detach` ends any live session (releasing its custody) and unbinds
  * everything, in that order. A detached runtime can be attached again.
  */
-export interface InteractionRuntime {
+export interface InteractionRuntime extends RuntimeState {
     attach(host: InteractionHost): void;
     detach(): void;
 }

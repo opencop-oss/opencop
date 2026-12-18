@@ -44,7 +44,8 @@ public interface ConnectionExtensionCapability<S> {
    * it, and best effort: within a time limit, with any failure only logged.
    *
    * <p>The context still holds the connection's settings and the secret material its setup
-   * referenced, read before the deletion removed it. Its records can be read but no longer written.
+   * referenced, read before the deletion removed it. Like a reading operation's, its type offers
+   * the extension's records, Object Groups and secret entry to read only.
    *
    * @throws ConnectionExtensionException when the release fails; the deletion stands regardless
    */

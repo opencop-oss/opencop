@@ -10,6 +10,7 @@ import com.opencop.core.api.iam.ports.gateway.repository.RepositoryException;
 import com.opencop.core.api.iam.ports.gateway.repository.ServerUserRepository;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.technical.gateway.db.iam.ServerRole;
+import java.util.Collection;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,10 +39,20 @@ public class ConnectionAuthorizationService implements ConnectionAuthorization {
 
   @Override
   public void assertCanRead(UUID sourceId, UUID userId, boolean isGlobalAdmin) {
-    if (sourceAuthorization.canReadSource(userId, sourceId, isGlobalAdmin)) {
+    if (canRead(sourceId, userId, isGlobalAdmin)) {
       return;
     }
     throw ConnectionManagementException.connectionNotFound(sourceId);
+  }
+
+  @Override
+  public boolean canRead(UUID sourceId, UUID userId, boolean isGlobalAdmin) {
+    return sourceAuthorization.canReadSource(userId, sourceId, isGlobalAdmin);
+  }
+
+  @Override
+  public boolean canReadAny(Collection<UUID> sourceIds, UUID userId, boolean isGlobalAdmin) {
+    return sourceAuthorization.canReadAnySource(userId, sourceIds, isGlobalAdmin);
   }
 
   @Override
@@ -121,7 +132,7 @@ public class ConnectionAuthorizationService implements ConnectionAuthorization {
   }
 
   private void assertDataSourceExists(UUID sourceId) {
-    if (dataSourceRepository.findById(sourceId).isEmpty()) {
+    if (!dataSourceRepository.exists(sourceId)) {
       throw new GlobalOpenCopException("Data source not found: " + sourceId, HttpStatus.NOT_FOUND);
     }
   }

@@ -9,11 +9,10 @@
  * host calls it from inside its own render and routing paths. When it throws, the
  * stack names a host component and the log names a host concern, which is exactly
  * the wrong place to start looking. Carrying provenance to the call site is what
- * turns "the map is blank" into "symbology-plugin's graphic renderer threw in
- * `mapLayer`".
+ * turns "the map is blank" into "a named plugin's renderer threw in `mapLayer`".
  */
 export interface ContributionOrigin {
-    /** Who contributed it. Absent only where the registry keeps no owner yet (a native tool). */
+    /** Who contributed it. Absent only for host code no contribution owns (an edit with no tool). */
     readonly owner?: ContributionOwner;
     /** Which contribution: a renderer identity, a tool descriptor id. */
     readonly contribution: string;

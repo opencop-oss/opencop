@@ -3,8 +3,8 @@
 
 package com.opencop.core.api.general.technical.endpoint.source;
 
-import com.opencop.core.api.general.business.service.DataSourceAutoStartService;
-import com.opencop.core.api.general.business.service.DataSourceAutoStartService.AutoStartResult;
+import com.opencop.core.api.general.ports.usecase.source.AutoStartResult;
+import com.opencop.core.api.general.ports.usecase.source.DataSourceAutoStart;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,9 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasRole('admin')")
 public class DataSourceAutoStartEndpoint {
 
-  private final DataSourceAutoStartService autoStartService;
+  private final DataSourceAutoStart autoStartService;
 
-  DataSourceAutoStartEndpoint(DataSourceAutoStartService autoStartService) {
+  DataSourceAutoStartEndpoint(DataSourceAutoStart autoStartService) {
     this.autoStartService = autoStartService;
   }
 

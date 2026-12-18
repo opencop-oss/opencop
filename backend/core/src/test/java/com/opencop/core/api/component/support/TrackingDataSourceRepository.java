@@ -35,6 +35,12 @@ public final class TrackingDataSourceRepository implements DataSourceRepository 
   }
 
   @Override
+  public boolean exists(UUID id) {
+    singleReadCount.incrementAndGet();
+    return delegate.exists(id);
+  }
+
+  @Override
   public Optional<DataSource> findOne(DataSourceReadFilter filter) {
     singleReadCount.incrementAndGet();
     return delegate.findOne(filter);

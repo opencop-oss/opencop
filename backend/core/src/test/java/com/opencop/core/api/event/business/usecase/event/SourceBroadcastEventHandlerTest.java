@@ -12,7 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,6 +29,8 @@ import com.opencop.core.sdk.business.model.iam.access.LayerMember;
 import com.opencop.core.sdk.model.job.GhostEvictionJobSubmission;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance.FeatureSourceKind;
+import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.iam.SourceAccessRepository;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProvenanceHeaders;
@@ -37,10 +38,11 @@ import com.opencop.core.sdk.technical.gateway.db.NotFoundException;
 import com.opencop.core.sdk.technical.gateway.db.iam.ServerRole;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
+import com.opencop.core.sdk.technical.model.opencop.elements.Element;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders;
 import java.time.Instant;
-import java.util.Map;
+import java.util.Collection;
 import java.util.UUID;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.geojson.Feature;
@@ -52,6 +54,8 @@ import org.mockito.stubbing.Answer;
 import org.springframework.http.HttpStatus;
 
 class SourceBroadcastEventHandlerTest {
+
+  private static final String POINT_ELEMENT = "point";
 
   private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440131");
   private static final UUID SOURCE_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440132");
@@ -96,7 +100,7 @@ class SourceBroadcastEventHandlerTest {
     var patched =
         handler.patch(USER_ID, SOURCE_ID, UUID_OBJECT_ID, patchRequest(UUID_OBJECT_ID, 7, 8));
 
-    verify(producer).send(any(), any());
+    publishedMessage();
     assertEquals(new Point(7, 8), patched.getGeometry());
   }
 
@@ -108,13 +112,32 @@ class SourceBroadcastEventHandlerTest {
 
     handler.patch(USER_ID, SOURCE_ID, NON_UUID_OBJECT_ID, patchRequest(NON_UUID_OBJECT_ID, 7, 8));
 
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(any(), headersCaptor.capture());
+    var message = publishedMessage();
     assertEquals(
-        NON_UUID_OBJECT_ID, headersCaptor.getValue().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
+        NON_UUID_OBJECT_ID, message.headers().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
     assertEquals(
-        SOURCE_ID.toString(),
-        headersCaptor.getValue().get(OpencopKafkaHeaders.SOURCE_ID.getName()));
+        SOURCE_ID.toString(), message.headers().get(OpencopKafkaHeaders.SOURCE_ID.getName()));
+  }
+
+  @Test
+  void patch_keysThePublicationBySourceAndObjectId() throws Exception {
+    stubExistingFeature(NON_UUID_OBJECT_ID);
+    stubSourceRole(ServerRole.OWNER);
+    when(userManager.get(USER_ID)).thenReturn(internalUser());
+
+    handler.patch(USER_ID, SOURCE_ID, NON_UUID_OBJECT_ID, patchRequest(NON_UUID_OBJECT_ID, 7, 8));
+
+    assertEquals(SOURCE_ID + ":" + NON_UUID_OBJECT_ID, publishedMessage().key());
+  }
+
+  @Test
+  void delete_keysTheStalePublicationBySourceAndObjectId() throws Exception {
+    stubExistingFeature(NON_UUID_OBJECT_ID);
+    stubSourceRole(ServerRole.ADMIN);
+
+    handler.delete(USER_ID, SOURCE_ID, NON_UUID_OBJECT_ID);
+
+    assertEquals(SOURCE_ID + ":" + NON_UUID_OBJECT_ID, publishedMessage().key());
   }
 
   @Test
@@ -143,15 +166,32 @@ class SourceBroadcastEventHandlerTest {
     assertNotNull(provenance.sourceReceivedAt());
   }
 
-  @SuppressWarnings("unchecked")
   private FeatureProvenance publishedProvenance() {
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(any(), headersCaptor.capture());
     var kafkaHeaders = new RecordHeaders();
-    headersCaptor
-        .getValue()
+    publishedMessage()
+        .headers()
         .forEach((name, value) -> kafkaHeaders.add(name, value.getBytes(UTF_8)));
     return ProvenanceHeaders.from(kafkaHeaders);
+  }
+
+  /** A patch replaces the object, so one without the element it is drawn with is refused. */
+  @Test
+  void patch_withoutAnElement_isRefusedWithoutPublishing() throws Exception {
+    stubExistingFeature(UUID_OBJECT_ID);
+    stubSourceRole(ServerRole.OWNER);
+    var properties = new OpenCopProperties();
+    properties.setSource(SOURCE_ID);
+    properties.setObjectId(UUID_OBJECT_ID);
+    properties.setTimestampz(freshTimestamp());
+    var request = OpenCopPropertiesParser.writeToFeature(properties, new Point(7, 8));
+
+    var ex =
+        assertThrows(
+            OpencopEventException.class,
+            () -> handler.patch(USER_ID, SOURCE_ID, UUID_OBJECT_ID, request));
+
+    assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -167,7 +207,7 @@ class SourceBroadcastEventHandlerTest {
                     USER_ID, SOURCE_ID, UUID_OBJECT_ID, patchRequest(UUID_OBJECT_ID, 7, 8)));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -183,7 +223,7 @@ class SourceBroadcastEventHandlerTest {
                     USER_ID, SOURCE_ID, UUID_OBJECT_ID, patchRequest(UUID_OBJECT_ID, 7, 8)));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -193,14 +233,12 @@ class SourceBroadcastEventHandlerTest {
 
     handler.delete(USER_ID, SOURCE_ID, NON_UUID_OBJECT_ID);
 
-    var featureCaptor = ArgumentCaptor.forClass(Feature.class);
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer, times(1)).send(featureCaptor.capture(), headersCaptor.capture());
+    var message = publishedMessage();
 
-    var published = OpenCopPropertiesParser.readFromFeature(featureCaptor.getValue());
+    var published = OpenCopPropertiesParser.readFromFeature(message.event());
     assertEquals(NON_UUID_OBJECT_ID, published.getObjectId());
     assertEquals(
-        NON_UUID_OBJECT_ID, headersCaptor.getValue().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
+        NON_UUID_OBJECT_ID, message.headers().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
   }
 
   @Test
@@ -213,7 +251,7 @@ class SourceBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
     verify(postGisService, never()).getLatestFeature(any(), any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verify(jobPublisher, never()).publishNow(any());
   }
 
@@ -230,7 +268,7 @@ class SourceBroadcastEventHandlerTest {
     verify(jobPublisher).publishNow(captor.capture());
     assertEquals(SOURCE_ID, captor.getValue().sourceId());
     assertEquals(UUID_OBJECT_ID, captor.getValue().objectId());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -246,7 +284,46 @@ class SourceBroadcastEventHandlerTest {
             RuntimeException.class, () -> handler.delete(USER_ID, SOURCE_ID, UUID_OBJECT_ID));
 
     assertSame(brokerFailure, thrown);
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
+  }
+
+  /** A corrupt row must never publish one object's state under another's identity. */
+  @Test
+  void delete_whenTheLatestRevisionNamesAnotherSource_isRefusedWithoutPublishing()
+      throws Exception {
+    stubSourceRole(ServerRole.ADMIN);
+    when(postGisService.getLatestFeature(SOURCE_ID, UUID_OBJECT_ID))
+        .thenReturn(storedAs(UUID.randomUUID(), UUID_OBJECT_ID));
+
+    assertCorruptRowRefused();
+  }
+
+  @Test
+  void delete_whenTheLatestRevisionNamesAnotherObject_isRefusedWithoutPublishing()
+      throws Exception {
+    stubSourceRole(ServerRole.ADMIN);
+    when(postGisService.getLatestFeature(SOURCE_ID, UUID_OBJECT_ID))
+        .thenReturn(storedAs(SOURCE_ID, NON_UUID_OBJECT_ID));
+
+    assertCorruptRowRefused();
+  }
+
+  private void assertCorruptRowRefused() {
+    var ex =
+        assertThrows(
+            GlobalOpenCopException.class, () -> handler.delete(USER_ID, SOURCE_ID, UUID_OBJECT_ID));
+
+    assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, ex.getHttpStatus());
+    verify(producer, never()).sendAll(any());
+    verify(jobPublisher, never()).publishNow(any());
+  }
+
+  private Feature storedAs(UUID sourceId, String objectId) {
+    var properties = new OpenCopProperties();
+    properties.setSource(sourceId);
+    properties.setObjectId(objectId);
+    properties.setTimestampz(staleTimestamp());
+    return OpenCopPropertiesParser.writeToFeature(properties, new Point(9, 10));
   }
 
   private void stubSourceRole(ServerRole role) {
@@ -267,6 +344,7 @@ class SourceBroadcastEventHandlerTest {
     properties.setSource(SOURCE_ID);
     properties.setObjectId(objectId);
     properties.setTimestampz(timestampz);
+    properties.setElement(new Element(POINT_ELEMENT));
     return OpenCopPropertiesParser.writeToFeature(properties, geometry);
   }
 
@@ -308,5 +386,15 @@ class SourceBroadcastEventHandlerTest {
     var layer = new Layer();
     layer.setId(id);
     return layer;
+  }
+
+  @SuppressWarnings("unchecked")
+  private BrokerMessage<Feature> publishedMessage() {
+    var batchCaptor =
+        ArgumentCaptor.forClass(
+            (Class<Collection<BrokerMessage<Feature>>>) (Class<?>) Collection.class);
+    verify(producer).sendAll(batchCaptor.capture());
+    assertEquals(1, batchCaptor.getValue().size());
+    return batchCaptor.getValue().iterator().next();
   }
 }

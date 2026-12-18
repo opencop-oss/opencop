@@ -25,3 +25,4 @@ export {
     HistoricalChunkProfile,
 } from "./ts/chunk.js";
 export type { IHistoricalChunkPayload } from "./ts/chunk.js";
+export { objectgroup } from "./ts/object_group.js";

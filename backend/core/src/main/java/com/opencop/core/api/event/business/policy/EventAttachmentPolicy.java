@@ -4,6 +4,7 @@
 package com.opencop.core.api.event.business.policy;
 
 import com.opencop.core.api.general.technical.gateway.authorization.AuthorizationService;
+import com.opencop.core.sdk.model.media.EventAttachmentLimit;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.EventAttachmentRepository;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
@@ -27,7 +28,7 @@ public class EventAttachmentPolicy {
       EventAuthorizationPolicy eventAuth,
       EventAttachmentRepository eventAttachmentRepository,
       AuthorizationService authz,
-      @Value("${opencop.media.max-attachments-per-event:20}") int maxAttachmentsPerEvent) {
+      @Value(EventAttachmentLimit.MAX_PER_EVENT) int maxAttachmentsPerEvent) {
     this.eventAuth = eventAuth;
     this.eventAttachmentRepository = eventAttachmentRepository;
     this.authz = authz;
@@ -39,6 +40,32 @@ public class EventAttachmentPolicy {
         authentication, sourceId, objectId, UPLOAD_ATTACHMENT_OPERATION);
     if (eventAttachmentRepository.countAttachmentsByObjectId(sourceId, objectId)
         >= maxAttachmentsPerEvent) {
+      throw new GlobalOpenCopException(
+          "Event has reached the maximum of " + maxAttachmentsPerEvent + " attachments",
+          HttpStatus.BAD_REQUEST);
+    }
+  }
+
+  /**
+   * Re-checks, for an upload started earlier, that the caller may still edit the event (it may have
+   * been archived since) and that the attachment is on it. Never decides to discard anything.
+   */
+  public void assertCanCompleteUpload(
+      OpenCopPrincipal authentication, UUID sourceId, String objectId, UUID attachmentId) {
+    eventAuth.assertEditorForActiveResource(
+        authentication, sourceId, objectId, UPLOAD_ATTACHMENT_OPERATION);
+    if (!eventAttachmentRepository.exists(sourceId, objectId, attachmentId)) {
+      throw new GlobalOpenCopException("Attachment not found", HttpStatus.NOT_FOUND);
+    }
+  }
+
+  /**
+   * Concurrent uploads can each pass the cap at start; this catches the event going over it. The
+   * started uploads are already counted.
+   */
+  public void assertUploadsWithinCap(UUID sourceId, String objectId) {
+    if (eventAttachmentRepository.countAttachmentsByObjectId(sourceId, objectId)
+        > maxAttachmentsPerEvent) {
       throw new GlobalOpenCopException(
           "Event has reached the maximum of " + maxAttachmentsPerEvent + " attachments",
           HttpStatus.BAD_REQUEST);
@@ -76,9 +103,15 @@ public class EventAttachmentPolicy {
     }
   }
 
-  public void assertOwnerOrAdmin(OpenCopPrincipal authentication, UUID ownerId) {
-    if (authz.isAdmin(authentication)) return;
-    if (ownerId == null || !ownerId.equals(authentication.internalUserId())) {
+  /**
+   * Whether the caller, who {@link #assertCanDelete may change the event's attachments}, may remove
+   * this one. One a user added is theirs to remove, or a global admin's. One no user owns, as a
+   * file its source keeps or a link its integration attached, is the source's: whoever may change
+   * the event's attachments may remove it.
+   */
+  public void assertCanRemoveAttachment(OpenCopPrincipal authentication, UUID ownerId) {
+    if (ownerId == null || authz.isAdmin(authentication)) return;
+    if (!ownerId.equals(authentication.internalUserId())) {
       throw new GlobalOpenCopException(
           "Only the attachment owner or an admin can delete this attachment", HttpStatus.FORBIDDEN);
     }

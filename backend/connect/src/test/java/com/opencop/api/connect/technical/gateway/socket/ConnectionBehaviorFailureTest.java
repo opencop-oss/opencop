@@ -3,11 +3,15 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.opencop.api.connect.business.connector.ConnectorListener;
 import com.opencop.api.connect.ports.gateway.socket.connector.SocketConnector;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
@@ -67,10 +71,21 @@ class ConnectionBehaviorFailureTest {
     var uncaught = new UncaughtFailureRecorder();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(lifecycle);
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(lifecycle);
       var group =
           new ThreadGroup("fatal-on-connect") {
             @Override
@@ -78,7 +93,7 @@ class ConnectionBehaviorFailureTest {
               uncaught.record(thread, failure);
             }
           };
-      var starter = new Thread(group, decorated::start, "fatal-on-connect-starter");
+      var starter = new Thread(group, session::start, "fatal-on-connect-starter");
 
       starter.start();
       starter.join(WAIT);
@@ -87,7 +102,7 @@ class ConnectionBehaviorFailureTest {
       assertThat(uncaught.await()).isTrue();
       assertThat(closed).isTrue();
       assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.FAILED);
+      assertThat(session.state()).isEqualTo(ConnectorState.FAILED);
       assertThat(lifecycle.error()).isSameAs(fatal);
       assertThat(uncaught.failure()).isSameAs(fatal);
       assertThat(lifecycle.states())
@@ -123,15 +138,26 @@ class ConnectionBehaviorFailureTest {
     try (var executor =
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().uncaughtExceptionHandler(uncaught::record).factory())) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(lifecycle);
-      decorated.start();
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(lifecycle);
+      session.start();
 
       scheduler.runNext();
 
-      assertFatalBackgroundFailure(decorated, raw, lifecycle, uncaught, fatal);
+      assertFatalBackgroundFailure(session, raw, lifecycle, uncaught, fatal);
       assertThat(fatal.getSuppressed()).containsExactly(stopFailure);
       assertThat(scheduler.pendingDelays()).isEmpty();
     } finally {
@@ -163,16 +189,27 @@ class ConnectionBehaviorFailureTest {
     try (var executor =
         Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().uncaughtExceptionHandler(uncaught::record).factory())) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(lifecycle);
-      decorated.start();
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.addListener(lifecycle);
+      session.start();
       clock.set(Instant.parse("2026-08-25T12:00:01Z"));
 
       scheduler.runNext();
 
-      assertFatalBackgroundFailure(decorated, raw, lifecycle, uncaught, fatal);
+      assertFatalBackgroundFailure(session, raw, lifecycle, uncaught, fatal);
       assertThat(scheduler.pendingDelays()).isEmpty();
     } finally {
       scheduler.shutdownNow();
@@ -198,11 +235,22 @@ class ConnectionBehaviorFailureTest {
     var raw = new RecordingRawSocketConnector(SOURCE_ID);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
 
-      assertThatThrownBy(decorated::start).isInstanceOf(AssertionError.class).hasMessage("fatal");
+      assertThatThrownBy(session::start).isInstanceOf(AssertionError.class).hasMessage("fatal");
     } finally {
       scheduler.shutdownNow();
     }
@@ -222,7 +270,7 @@ class ConnectionBehaviorFailureTest {
   }
 
   private static void assertFatalBackgroundFailure(
-      SocketConnector decorated,
+      SocketConnector session,
       RecordingRawSocketConnector raw,
       FatalLifecycleRecorder lifecycle,
       UncaughtFailureRecorder uncaught,
@@ -231,7 +279,7 @@ class ConnectionBehaviorFailureTest {
     assertThat(lifecycle.awaitFailed()).isTrue();
     assertThat(uncaught.await()).isTrue();
     assertThat(raw.state()).isEqualTo(ConnectorState.STOPPED);
-    assertThat(decorated.state()).isEqualTo(ConnectorState.FAILED);
+    assertThat(session.state()).isEqualTo(ConnectorState.FAILED);
     assertThat(lifecycle.error()).isSameAs(fatal);
     assertThat(uncaught.failure()).isSameAs(fatal);
     assertThat(lifecycle.states()).containsExactly(ConnectorState.CONNECTED, ConnectorState.FAILED);

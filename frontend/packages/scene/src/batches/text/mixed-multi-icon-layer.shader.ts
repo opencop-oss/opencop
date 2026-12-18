@@ -1,6 +1,6 @@
 /**
- * Derived from deck.gl v9.3.1:
- * https://github.com/visgl/deck.gl/blob/v9.3.1/modules/layers/src/text-layer/multi-icon-layer/multi-icon-layer-vertex.glsl.ts
+ * Derived from deck.gl v9.3.11:
+ * https://github.com/visgl/deck.gl/blob/v9.3.11/modules/layers/src/text-layer/multi-icon-layer/multi-icon-layer-vertex.glsl.ts
  *
  * MIT License
  * Copyright Vis.gl contributors.
@@ -23,11 +23,21 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  *
- * OpenCOP modifications: per-instance `uint instanceBillboards` replaces the `icon.billboard` uniform.
+ * OpenCOP modifications: a per-instance `uint instanceFlags` replaces the `icon.billboard` uniform
+ * (bit 0) and opts an instance into common size units (bit 1).
  */
+
+/** `instanceFlags` bit: the instance faces the camera rather than lying flat. */
+export const FLAG_BILLBOARD = 1;
+/** `instanceFlags` bit: the instance's size is in common units, not the layer's `sizeUnits`. */
+export const FLAG_COMMON_SIZE = 2;
+
 export const vs = /* glsl */ `\
 #version 300 es
 #define SHADER_NAME multi-icon-layer-vertex-shader
+
+const uint FLAG_BILLBOARD = ${FLAG_BILLBOARD}u;
+const uint FLAG_COMMON_SIZE = ${FLAG_COMMON_SIZE}u;
 
 in vec2 positions;
 
@@ -42,7 +52,7 @@ in float instanceColorModes;
 in vec2 instanceOffsets;
 in vec2 instancePixelOffset;
 in vec4 instanceClipRect;
-in uint instanceBillboards;
+in uint instanceFlags;
 
 out float vColorMode;
 out vec4 vColor;
@@ -83,8 +93,9 @@ void main(void) {
   // convert size in meters to pixels, then scaled and clamp
  
   // project meters to pixels and clamp to limits 
+  int sizeUnits = (instanceFlags & FLAG_COMMON_SIZE) != 0u ? UNIT_COMMON : icon.sizeUnits;
   float sizePixels = clamp(
-    project_size_to_pixel(instanceSizes * icon.sizeScale, icon.sizeUnits),
+    project_size_to_pixel(instanceSizes * icon.sizeScale, sizeUnits),
     icon.sizeMinPixels, icon.sizeMaxPixels
   );
 
@@ -97,7 +108,7 @@ void main(void) {
   pixelOffset.y *= -1.0;
 
   vec2 anchorPosScreen;
-  if (instanceBillboards > 0u)  {
+  if ((instanceFlags & FLAG_BILLBOARD) != 0u)  {
     gl_Position = project_position_to_clipspace(instancePositions, instancePositions64Low, vec3(0.0), geometry.position);
     anchorPosScreen = gl_Position.xy / gl_Position.w;
     DECKGL_FILTER_GL_POSITION(gl_Position, geometry);

@@ -12,7 +12,12 @@ import {
 
 function setup(props: Partial<AtlasTextureProps> & { type?: string; pixels?: PixelChange } = {}) {
     const { type = "webgl", pixels = { kind: "none" }, ...rest } = props;
-    const texture = { copyExternalImage: vi.fn(), generateMipmapsWebGL: vi.fn(), destroy: vi.fn() };
+    const texture = {
+        width: 256,
+        copyExternalImage: vi.fn(),
+        generateMipmapsWebGL: vi.fn(),
+        destroy: vi.fn(),
+    };
     const device = {
         type,
         limits: { maxTextureDimension2D: 512 },
@@ -37,6 +42,18 @@ function setup(props: Partial<AtlasTextureProps> & { type?: string; pixels?: Pix
 }
 
 describe("AtlasTexture", () => {
+    it("replaces its texture when the atlas grows, destroying the old one", () => {
+        const { atlasTexture, texture, device, atlas } = setup();
+        const grown = { ...texture, width: 512, copyExternalImage: vi.fn(), destroy: vi.fn() };
+        device.createTexture.mockReturnValueOnce(grown);
+        Object.assign(atlas, { size: 512 });
+
+        expect(atlasTexture.flush()).toBe(true);
+        expect(atlasTexture.gpu).toBe(grown);
+        expect(grown.copyExternalImage).toHaveBeenCalledWith({ image: atlas.canvas });
+        expect(texture.destroy).toHaveBeenCalled();
+    });
+
     it("creates an rgba8 texture the size of the atlas", () => {
         const { atlasTexture, texture, device } = setup({ mipLevels: 3 });
 

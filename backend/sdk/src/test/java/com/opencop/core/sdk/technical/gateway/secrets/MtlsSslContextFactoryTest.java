@@ -20,6 +20,7 @@ import java.net.InetAddress;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +44,14 @@ class MtlsSslContextFactoryTest {
   private static final String CLIENT_ALIAS = "client";
   private static final int HANDSHAKE_TIMEOUT_SECONDS = 10;
 
+  /**
+   * Reaches the loopback server under a name its certificate does not hold, when it presents the
+   * identity naming localhost alone.
+   */
+  private static final String UNNAMED_HOST = TestMtlsPki.LOOPBACK_ADDRESS;
+
+  private static final String HOSTNAME_CHECK = "HTTPS";
+
   private final TestMtlsPki pki = TestMtlsPki.shared();
   private final ConnectionStore connectionStore = mock(ConnectionStore.class);
   private final MtlsSslContextFactory factory = new MtlsSslContextFactory(connectionStore);
@@ -55,6 +64,31 @@ class MtlsSslContextFactoryTest {
     var context = factory.create(mtls(new KeystoreRef(TRUSTSTORE_REF, STORE_TYPE)));
 
     assertThat(handshakeWith(context)).isTrue();
+  }
+
+  /**
+   * A client that asks for the hostname is held to it, even on a connection that turns hostname
+   * verification off: such a connection skips it by not asking, as its sockets do.
+   */
+  @Test
+  void contextChecksTheHostnameForAClientThatAsksForIt() throws Exception {
+    storeClient(pki.clientKeyStoreBase64());
+    storeTruststore(pki.trustStoreBase64());
+
+    var context = factory.create(mtls(new KeystoreRef(TRUSTSTORE_REF, STORE_TYPE)));
+
+    assertThatThrownBy(() -> handshakeAsking(context, UNNAMED_HOST))
+        .hasRootCauseInstanceOf(CertificateException.class);
+  }
+
+  @Test
+  void chainTrustingContextAcceptsAHostTheCertificateDoesNotNameEvenWhenAsked() throws Exception {
+    storeClient(pki.clientKeyStoreBase64());
+    storeTruststore(pki.trustStoreBase64());
+
+    var context = factory.createTrustingChain(mtls(new KeystoreRef(TRUSTSTORE_REF, STORE_TYPE)));
+
+    assertThat(handshakeAsking(context, UNNAMED_HOST)).isTrue();
   }
 
   @Test
@@ -172,7 +206,7 @@ class MtlsSslContextFactoryTest {
   private boolean handshakeWith(SSLContext clientContext) throws Exception {
     try (var server =
         (SSLServerSocket)
-            serverContext()
+            serverContext(pki.serverKeyStore())
                 .getServerSocketFactory()
                 .createServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       server.setNeedClientAuth(true);
@@ -198,10 +232,42 @@ class MtlsSslContextFactoryTest {
     }
   }
 
-  private SSLContext serverContext() throws Exception {
+  /**
+   * Handshakes as {@link #handshakeWith} does, under a host name, with the client asking for the
+   * server's identity to be checked against it, as Java's HTTP client always does.
+   */
+  private boolean handshakeAsking(SSLContext clientContext, String host) throws Exception {
+    try (var server =
+        (SSLServerSocket)
+            serverContext(pki.serverKeyStoreNamingLocalhostAlone())
+                .getServerSocketFactory()
+                .createServerSocket(0)) {
+      server.setNeedClientAuth(true);
+      var accepted =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try (var socket = (SSLSocket) server.accept()) {
+                  socket.startHandshake();
+                  return true;
+                } catch (IOException e) {
+                  return false;
+                }
+              });
+      try (var client =
+          (SSLSocket) clientContext.getSocketFactory().createSocket(host, server.getLocalPort())) {
+        var parameters = client.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm(HOSTNAME_CHECK);
+        client.setSSLParameters(parameters);
+        client.startHandshake();
+      }
+      return accepted.get(HANDSHAKE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+  }
+
+  private SSLContext serverContext(InputStream serverKeyStore) throws Exception {
     var password = pki.password().toCharArray();
     var keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-    keys.init(load(pki.serverKeyStore()), password);
+    keys.init(load(serverKeyStore), password);
     var trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
     trust.init(load(pki.trustStore()));
     var context = SSLContext.getInstance(PROTOCOL);

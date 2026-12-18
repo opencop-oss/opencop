@@ -6,10 +6,11 @@ package com.opencop.core.sdk.model.dataimport;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
- * Kafka message body for blob-referenced layer imports.
+ * Kafka message body for a blob-referenced file import: into a layer, sent by Core, or onto a
+ * connection's source, sent by Connect.
  *
- * <p>Core serializes this as JSON bytes into the Kafka message body. The Processor deserializes it
- * and downloads the file from blob storage using {@code blobKey}.
+ * <p>The sender serializes this as JSON bytes into the Kafka message body. The Processor
+ * deserializes it and downloads the file from blob storage using {@code blobKey}.
  *
  * <p>The {@code filename}, {@code contentType}, and {@code sizeBytes} fields are included for
  * debugging and observability — the Processor's decoder does not strictly need them.

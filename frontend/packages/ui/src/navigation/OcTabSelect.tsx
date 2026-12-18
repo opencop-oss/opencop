@@ -11,7 +11,7 @@ import {
 } from "@chakra-ui/react";
 import { type ReactElement } from "react";
 import { OcInputGroup } from "../forms/OcInputGroup";
-import { Tooltip } from "../overlays/Tooltip";
+import { OcTooltip } from "../overlays/OcTooltip";
 
 export interface OcTabSelectProps {
     label?: string;
@@ -43,11 +43,11 @@ export function OcTabSelect(props: OcTabSelectProps): ReactElement {
     // tabIndex keeps the reason keyboard-reachable, and block full width keeps the `w="full"`
     // Tabs.Root from collapsing.
     return (
-        <Tooltip content={props.disabledReason} uppercase={false}>
+        <OcTooltip content={props.disabledReason} uppercase={false}>
             <Box as="span" tabIndex={0} display="block" w="full">
                 {select}
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 }
 

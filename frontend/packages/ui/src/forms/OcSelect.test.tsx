@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { I18nextProvider } from "react-i18next";
 import { i18n } from "~/i18n/config";
 import { OcThemeProvider } from "../theme/OcThemeProvider";
-import { OcSelect, type SelectGroup, type SelectItem } from "./OcSelect";
+import { OcSelect, type SelectGroup, type OcSelectItem } from "./OcSelect";
 
 const PLACEHOLDER = "Pick one";
 
@@ -14,7 +14,7 @@ const PLACEHOLDER = "Pick one";
 // full props can't be spread here — OcSelectProps is a discriminated union on
 // `multiple`, so a partial loses the discriminant.)
 function renderSelect(
-    props: { groups?: SelectGroup<SelectItem>[]; items?: SelectItem[]; value?: string } = {},
+    props: { groups?: SelectGroup<OcSelectItem>[]; items?: OcSelectItem[]; value?: string } = {},
 ) {
     return render(
         <I18nextProvider i18n={i18n}>
@@ -33,7 +33,7 @@ function trigger() {
 }
 
 describe("OcSelect grouped items", () => {
-    const groups: SelectGroup<SelectItem>[] = [
+    const groups: SelectGroup<OcSelectItem>[] = [
         { label: "Layers", items: [{ value: "layer-1", label: "Op Atlas" }] },
         { label: "Data Sources", items: [{ value: "source-1", label: "TAK Server" }] },
     ];

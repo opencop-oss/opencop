@@ -1,6 +1,7 @@
-// Copyright 2026 NexTech Solutions LLC
-// SPDX-License-Identifier: Apache-2.0
-
+// Derived from deck.gl v9.3.11 modules/layers/src/text-layer/font-atlas-manager.ts
+// SPDX-License-Identifier: MIT
+// Copyright (c) vis.gl contributors
+// OpenCOP modifications: Moved measureText and the TinySDF glyph drawing into a FontRenderer class.
 import { FontRenderer, type FontMeasurement, type LoadedCharacter } from "./FontRenderer";
 import TinySDF from "@mapbox/tiny-sdf";
 

@@ -272,7 +272,9 @@ function MyDataSourcesContent() {
             }),
             columnHelper.accessor("state", {
                 header: () => t("dataSources.status"),
-                cell: (info) => <ConnectionStatusIndicator state={info.getValue()} />,
+                cell: (info) => (
+                    <ConnectionStatusIndicator state={info.getValue()} labelSize="xs" />
+                ),
                 enableSorting: false,
                 size: 130,
                 meta: {
@@ -464,7 +466,7 @@ function MyDataSourcesContent() {
             }
             const allIds = selectedRows.map((row) => row.id);
             actions.push({
-                label: t("common.delete"),
+                label: t("common:delete"),
                 icon: <FaTrash />,
                 onClick: () => handleBulkDelete(allIds),
                 colorPalette: "red",
@@ -477,7 +479,7 @@ function MyDataSourcesContent() {
         }
         if (allSelectedExportable) {
             actions.push({
-                label: t("common.export"),
+                label: t("common:export"),
                 icon: <FaDownload />,
                 showLabel: true,
                 onClick: () =>

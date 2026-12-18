@@ -14,7 +14,6 @@ import static org.mockito.Mockito.mock;
 import com.opencop.core.api.event.business.policy.EventAttachmentPolicy;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachment;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand;
-import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.FilePayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.UrlPayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentType;
 import com.opencop.core.api.general.ports.usecase.media.AttachmentView;
@@ -32,8 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.mock.web.MockMultipartHttpServletRequest;
 import tools.jackson.databind.ObjectMapper;
 
 class EventAttachmentCreateRegistryTest {
@@ -47,11 +44,9 @@ class EventAttachmentCreateRegistryTest {
 
   @Test
   void create_jsonRequestDispatchesUrlPayloadToSupportingUsecase() throws IOException {
-    var urlUsecase = new CapturingCreateAttachment(EventAttachmentType.URL);
-    var fileUsecase = new CapturingCreateAttachment(EventAttachmentType.FILE);
+    var urlUsecase = new CapturingCreateAttachment();
     var registry =
-        new EventAttachmentCreateRegistry(
-            List.of(fileUsecase, urlUsecase), attachmentPolicy, objectMapper);
+        new EventAttachmentCreateRegistry(List.of(urlUsecase), attachmentPolicy, objectMapper);
     var request = jsonRequest("rtsp://camera.local/stream");
     request.setContentType("application/json;charset=UTF-8");
 
@@ -66,7 +61,7 @@ class EventAttachmentCreateRegistryTest {
 
   @Test
   void create_missingStreamKindInfersOnServer() throws IOException {
-    var urlUsecase = new CapturingCreateAttachment(EventAttachmentType.URL);
+    var urlUsecase = new CapturingCreateAttachment();
     var registry =
         new EventAttachmentCreateRegistry(List.of(urlUsecase), attachmentPolicy, objectMapper);
     var request = new MockHttpServletRequest();
@@ -86,9 +81,7 @@ class EventAttachmentCreateRegistryTest {
   void create_unknownStreamKindThrows400() throws IOException {
     var registry =
         new EventAttachmentCreateRegistry(
-            List.of(new CapturingCreateAttachment(EventAttachmentType.URL)),
-            attachmentPolicy,
-            objectMapper);
+            List.of(new CapturingCreateAttachment()), attachmentPolicy, objectMapper);
     var request = new MockHttpServletRequest();
     request.setContentType(MediaType.APPLICATION_JSON_VALUE);
     request.setContent(
@@ -109,9 +102,7 @@ class EventAttachmentCreateRegistryTest {
   void create_unknownStreamKindWithNewlineIsSanitizedInMessage() throws IOException {
     var registry =
         new EventAttachmentCreateRegistry(
-            List.of(new CapturingCreateAttachment(EventAttachmentType.URL)),
-            attachmentPolicy,
-            objectMapper);
+            List.of(new CapturingCreateAttachment()), attachmentPolicy, objectMapper);
     var request = new MockHttpServletRequest();
     request.setContentType(MediaType.APPLICATION_JSON_VALUE);
     request.setContent(
@@ -129,24 +120,6 @@ class EventAttachmentCreateRegistryTest {
     assertFalse(ex.getMessage().contains("\n"));
     assertFalse(ex.getMessage().contains("\r"));
     assertTrue(ex.getMessage().contains("Allowed: "));
-  }
-
-  @Test
-  void create_multipartRequestDispatchesFilePayloadWithThumbnails() throws IOException {
-    var fileUsecase = new CapturingCreateAttachment(EventAttachmentType.FILE);
-    var registry =
-        new EventAttachmentCreateRegistry(List.of(fileUsecase), attachmentPolicy, objectMapper);
-    var request = multipartRequest();
-
-    var result = registry.create(principal(), SOURCE_ID, OBJECT_ID, request);
-
-    assertEquals(fileUsecase.view, result);
-    var payload = assertInstanceOf(FilePayload.class, fileUsecase.command.payload());
-    assertEquals("photo.jpg", payload.original().originalFilename());
-    assertEquals("image/jpeg", payload.original().contentType());
-    assertEquals(3L, payload.original().size());
-    assertEquals(1, payload.thumbnails().size());
-    assertEquals("thumb.webp", payload.thumbnails().getFirst().originalFilename());
   }
 
   @Test
@@ -180,9 +153,7 @@ class EventAttachmentCreateRegistryTest {
   void create_jsonWithBlankUrlThrows400() throws IOException {
     var registry =
         new EventAttachmentCreateRegistry(
-            List.of(new CapturingCreateAttachment(EventAttachmentType.URL)),
-            attachmentPolicy,
-            objectMapper);
+            List.of(new CapturingCreateAttachment()), attachmentPolicy, objectMapper);
     var request = jsonRequest(null);
 
     var ex =
@@ -193,22 +164,21 @@ class EventAttachmentCreateRegistryTest {
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
   }
 
+  /** Files go straight to storage through the upload endpoints, never through here. */
   @Test
-  void create_multipartWithoutOriginalThrows400() {
+  void create_multipartThrows415() {
     var registry =
         new EventAttachmentCreateRegistry(
-            List.of(new CapturingCreateAttachment(EventAttachmentType.FILE)),
-            attachmentPolicy,
-            objectMapper);
-    var request = new MockMultipartHttpServletRequest();
-    request.setContentType(MediaType.MULTIPART_FORM_DATA_VALUE);
+            List.of(new CapturingCreateAttachment()), attachmentPolicy, objectMapper);
+    var request = new MockHttpServletRequest();
+    request.setContentType(MediaType.MULTIPART_FORM_DATA_VALUE + "; boundary=test");
 
     var ex =
         assertThrows(
             GlobalOpenCopException.class,
             () -> registry.create(principal(), SOURCE_ID, OBJECT_ID, request));
 
-    assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ex.getHttpStatus());
   }
 
   private MockHttpServletRequest jsonRequest(String url) throws IOException {
@@ -220,22 +190,11 @@ class EventAttachmentCreateRegistryTest {
     return request;
   }
 
-  private static MockMultipartHttpServletRequest multipartRequest() {
-    var request = new MockMultipartHttpServletRequest();
-    request.setContentType(MediaType.MULTIPART_FORM_DATA_VALUE + "; boundary=test");
-    request.addFile(
-        new MockMultipartFile("original", "photo.jpg", "image/jpeg", new byte[] {1, 2, 3}));
-    request.addFile(
-        new MockMultipartFile("thumbnails", "thumb.webp", "image/webp", new byte[] {4}));
-    return request;
-  }
-
   private static OpenCopPrincipal principal() {
     return com.opencop.core.sdk.component.security.TestPrincipals.oidcPrincipal(USER_ID);
   }
 
   private static final class CapturingCreateAttachment implements CreateEventAttachment {
-    private final EventAttachmentType supportedType;
     private final AttachmentView view =
         new AttachmentView.Url(
             new MediaUrlRecord(
@@ -249,25 +208,14 @@ class EventAttachmentCreateRegistryTest {
                 MediaUsage.EVENT_DETAIL));
     private CreateEventAttachmentCommand command;
 
-    private CapturingCreateAttachment(EventAttachmentType supportedType) {
-      this.supportedType = supportedType;
-    }
-
     @Override
     public boolean supports(
         MediaType contentType,
         EventAttachmentType attachmentType,
         CreateEventAttachmentCommand command) {
-      return switch (supportedType) {
-        case FILE ->
-            MediaType.MULTIPART_FORM_DATA.isCompatibleWith(contentType)
-                && attachmentType == EventAttachmentType.FILE
-                && command.payload() instanceof FilePayload;
-        case URL ->
-            MediaType.APPLICATION_JSON.isCompatibleWith(contentType)
-                && attachmentType == EventAttachmentType.URL
-                && command.payload() instanceof UrlPayload;
-      };
+      return MediaType.APPLICATION_JSON.isCompatibleWith(contentType)
+          && attachmentType == EventAttachmentType.URL
+          && command.payload() instanceof UrlPayload;
     }
 
     @Override

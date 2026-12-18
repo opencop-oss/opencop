@@ -52,7 +52,10 @@ export function ArrowInput({
     return (
         <VStack w="full" gap="3">
             <CoordinateInputField
-                label={t("coordinates.centralLocation")}
+                inline
+                size="panel"
+                variant="flushed"
+                label={t("shapes:coordinates.centralLocation")}
                 error={centerError}
                 readOnly={readOnly}
                 showFormatSelector
@@ -60,14 +63,20 @@ export function ArrowInput({
             />
 
             <CoordinateInputField
-                label={t("coordinates.start")}
+                inline
+                size="panel"
+                variant="flushed"
+                label={t("shapes:coordinates.start")}
                 error={startError}
                 readOnly={readOnly}
                 {...startInputProps}
             />
 
             <CoordinateInputField
-                label={t("coordinates.end")}
+                inline
+                size="panel"
+                variant="flushed"
+                label={t("shapes:coordinates.end")}
                 error={endError}
                 readOnly={readOnly}
                 {...endInputProps}

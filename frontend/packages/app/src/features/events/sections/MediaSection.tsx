@@ -3,13 +3,14 @@
 
 import { Box, Center, Flex, Spinner, Text, VStack } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
-import type { EventDetails } from "@opencop/api";
+import { isPendingFileAttachment, type EventDetails, type ReadyAttachment } from "@opencop/api";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { FaImage } from "react-icons/fa";
 import { AttachmentCard } from "../detail/AttachmentCard";
 import { AttachmentUpload } from "../detail/AttachmentUpload";
 import { AttachmentCarousel } from "../detail/AttachmentCarousel";
+import { PendingAttachmentCard } from "../detail/PendingAttachmentCard";
 import { isSourceOwnedAttachment } from "../detail/attachment.util";
 import { eventQueries } from "../events.queries";
 import { useSpinDelay } from "spin-delay";
@@ -39,6 +40,11 @@ export function MediaSection({ details }: MediaSectionProps) {
         enabled: !isLocalEvent && !isHistorical,
     });
 
+    // Only ready files and streams open in the carousel; uploads still in flight are listed apart.
+    const readyAttachments = attachments.filter(
+        (attachment): attachment is ReadyAttachment => !isPendingFileAttachment(attachment),
+    );
+
     const showSpinner = useSpinDelay(isLoading, { delay: 500, minDuration: 200, ssr: false });
 
     const handleCardClick = (index: number) => {
@@ -47,7 +53,7 @@ export function MediaSection({ details }: MediaSectionProps) {
     };
 
     return (
-        <Flex direction="column" gap={4} py={3}>
+        <Flex direction="column" gap={2} py={1}>
             {canEdit && (
                 <Box flex={1}>
                     <AttachmentUpload
@@ -74,19 +80,32 @@ export function MediaSection({ details }: MediaSectionProps) {
 
             {!isLoading && !isError && attachments.length > 0 && (
                 <VStack gap={2} width="full">
-                    {attachments.map((attachment, index) => (
-                        <AttachmentCard
-                            key={attachment.record.id}
-                            attachment={attachment}
-                            sourceId={sourceId}
-                            objectId={objectId}
-                            canDelete={
-                                canEdit &&
-                                !(attachment.kind === "URL" && isSourceOwnedAttachment(attachment))
-                            }
-                            onOpen={() => handleCardClick(index)}
-                        />
-                    ))}
+                    {attachments.map((attachment) =>
+                        isPendingFileAttachment(attachment) ? (
+                            <PendingAttachmentCard
+                                key={attachment.record.id}
+                                attachment={attachment}
+                                sourceId={sourceId}
+                                objectId={objectId}
+                                canDelete={canEdit}
+                            />
+                        ) : (
+                            <AttachmentCard
+                                key={attachment.record.id}
+                                attachment={attachment}
+                                sourceId={sourceId}
+                                objectId={objectId}
+                                canDelete={
+                                    canEdit &&
+                                    !(
+                                        attachment.kind === "URL" &&
+                                        isSourceOwnedAttachment(attachment)
+                                    )
+                                }
+                                onOpen={() => handleCardClick(readyAttachments.indexOf(attachment))}
+                            />
+                        ),
+                    )}
                 </VStack>
             )}
 
@@ -95,7 +114,7 @@ export function MediaSection({ details }: MediaSectionProps) {
             {isDialogOpen && (
                 <AttachmentCarousel
                     key={startCarouselIndex}
-                    attachments={attachments}
+                    attachments={readyAttachments}
                     sourceId={sourceId}
                     objectId={objectId}
                     startIndex={startCarouselIndex}

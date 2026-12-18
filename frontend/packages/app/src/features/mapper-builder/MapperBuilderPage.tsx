@@ -4,7 +4,7 @@
 import { Splitter } from "@ark-ui/react/splitter";
 import { Badge, Box, Button, Flex, HStack, Input, Link, Spinner, Text } from "@chakra-ui/react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Breadcrumbs, ConfirmDialog, Divider, Tooltip, type BreadcrumbItem } from "@opencop/ui";
+import { Breadcrumbs, ConfirmDialog, Divider, OcTooltip, type OcBreadcrumbItem } from "@opencop/ui";
 import type { MapperProfileFullMetaRequest, MapperProfilePatch } from "@opencop/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -308,7 +308,7 @@ function MapperBuilderContent() {
 
     const panelSizes = [22, 56, 22];
 
-    const breadcrumbs: BreadcrumbItem[] = [
+    const breadcrumbs: OcBreadcrumbItem[] = [
         { label: t("adminPanel.title"), href: "/admin" },
         { label: t("adminNav.mappers"), href: ENTITY_ADMIN_PATH.mapper },
         { label: t("mapperBuilder.pageTitle") },
@@ -369,9 +369,9 @@ function MapperBuilderContent() {
                     />
 
                     <Button variant="subtle" size="sm" onClick={handleCancel}>
-                        {t("common.cancel")}
+                        {t("common:cancel")}
                     </Button>
-                    <Tooltip content={saveDisabledReason} disabled={canSave} uppercase={false}>
+                    <OcTooltip content={saveDisabledReason} disabled={canSave} uppercase={false}>
                         <Box>
                             <Button
                                 colorPalette="brand"
@@ -381,10 +381,10 @@ function MapperBuilderContent() {
                                 onClick={() => void handleSubmit(handleSaveClick)()}
                             >
                                 <FaSave />
-                                {t("common.save")}
+                                {t("common:save")}
                             </Button>
                         </Box>
-                    </Tooltip>
+                    </OcTooltip>
                 </HStack>
 
                 {/* Breadcrumbs */}
@@ -455,7 +455,7 @@ function MapperBuilderContent() {
                     onConfirm={handleSaveConfirm}
                     title={t("mapperBuilder.saveConfirmTitle")}
                     message={t("mapperBuilder.savePayloadConfirm")}
-                    confirmLabel={t("common.save")}
+                    confirmLabel={t("common:save")}
                     isDestructive={false}
                 />
 
@@ -465,7 +465,7 @@ function MapperBuilderContent() {
                     onConfirm={handleCancelConfirm}
                     title={t("mapperBuilder.discardConfirmTitle")}
                     message={t("mapperBuilder.discardConfirm")}
-                    confirmLabel={t("common.discard")}
+                    confirmLabel={t("common:discard")}
                     isDestructive
                 />
             </Flex>

@@ -7,7 +7,7 @@ import { useImageryOverlayStore } from "./imagery-overlay.store";
 const DEFAULT_OVERLAY_OPACITY = 50;
 
 function resetStore() {
-    useImageryOverlayStore.setState({ overlays: [] });
+    useImageryOverlayStore.setState({ overlays: [], listOrder: [] });
 }
 
 beforeEach(resetStore);
@@ -171,14 +171,21 @@ describe("reorderOverlays", () => {
         expect(useImageryOverlayStore.getState().overlays).toBe(before);
     });
 
-    it("is a no-op when there are no active overlays", () => {
+    it("leaves overlays alone but records the row order when none are active", () => {
         const before = useImageryOverlayStore.getState().overlays;
-        useImageryOverlayStore.getState().actions.reorderOverlays(["tile-a", "tile-b"]);
+        useImageryOverlayStore.getState().actions.reorderOverlays(["tile-b", "tile-a"]);
         expect(useImageryOverlayStore.getState().overlays).toBe(before);
+        expect(useImageryOverlayStore.getState().listOrder).toEqual(["tile-b", "tile-a"]);
     });
 });
 
 describe("reconcile", () => {
+    it("drops deleted tiles from the row order", () => {
+        useImageryOverlayStore.setState({ listOrder: ["tile-a", "gone", "tile-b"] });
+        useImageryOverlayStore.getState().actions.reconcile(["tile-a", "tile-b"]);
+        expect(useImageryOverlayStore.getState().listOrder).toEqual(["tile-a", "tile-b"]);
+    });
+
     it("removes entries for tile IDs that are no longer valid", () => {
         useImageryOverlayStore.setState({
             overlays: [
@@ -212,5 +219,20 @@ describe("reconcile", () => {
     it("does not add tiles that are not already active", () => {
         useImageryOverlayStore.getState().actions.reconcile(["tile-a", "tile-b"]);
         expect(useImageryOverlayStore.getState().overlays).toEqual([]);
+    });
+});
+
+describe("persistence", () => {
+    it("restores overlays and row order after a reload", async () => {
+        const overlays = [{ id: "tile-a", opacity: 70, time: null, visible: true }];
+        localStorage.setItem(
+            "opencop:imagery-overlays",
+            JSON.stringify({ state: { overlays, listOrder: ["tile-b", "tile-a"] }, version: 1 }),
+        );
+
+        await useImageryOverlayStore.persist.rehydrate();
+
+        expect(useImageryOverlayStore.getState().overlays).toEqual(overlays);
+        expect(useImageryOverlayStore.getState().listOrder).toEqual(["tile-b", "tile-a"]);
     });
 });

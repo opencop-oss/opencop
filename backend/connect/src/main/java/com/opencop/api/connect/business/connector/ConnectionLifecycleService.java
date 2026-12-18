@@ -53,21 +53,27 @@ public class ConnectionLifecycleService {
   }
 
   /**
-   * Applies the source's desired integration settings to its running connector; the socket stays
-   * open.
+   * Applies the source's desired integration behavior, its settings and extension records, to its
+   * running connector; the socket stays open.
    *
-   * @return whether the behavior plan was swapped
+   * @return whether the connector's behavior changed: its plan was swapped, which happens only when
+   *     its effective settings changed, or its actions took changed extension records
    */
-  public boolean applyDesiredSettings(DesiredSocketSource desired) {
-    return connectionManager.applyDesiredSettings(creationContext(desired));
+  public boolean applyDesiredBehavior(DesiredSocketSource desired) {
+    return connectionManager.applyDesiredBehavior(creationContext(desired));
   }
 
   private static ConnectorCreationContext creationContext(DesiredSocketSource desired) {
     var source = desired.source();
     return new ConnectorCreationContext(
-        source.id(), source.spec(), source.integration(), desired.overrides());
+        source.id(), source.spec(), source.integration(), desired.overrides(), desired.records());
   }
 
+  /**
+   * Stops the connection for good on this instance, as it is no longer desired here: its running
+   * tasks stop too, and go back to wait for whichever instance runs it next. A restart stops the
+   * connector alone, and its tasks run on.
+   */
   public boolean ensureStopped(UUID sourceId) {
     return connectionManager.ensureStopped(sourceId);
   }
@@ -132,7 +138,7 @@ public class ConnectionLifecycleService {
   private Optional<ConnectionManager.StartOutcome> applyRestartEpoch(
       DesiredSocketSource desired, UUID sourceId, long epoch) {
     if (desired == null || !isDesiredHere(desired.source())) {
-      var stopped = connectionManager.ensureStopped(sourceId);
+      var stopped = ensureStopped(sourceId);
       markRestartEpochApplied(sourceId, epoch);
       log.info(
           "Applied restart epoch {} for source {} as stop-only because DB no longer desires it here; stopped={}",
@@ -149,7 +155,7 @@ public class ConnectionLifecycleService {
       return Optional.of(ConnectionManager.StartOutcome.INCOMPATIBLE);
     }
 
-    connectionManager.ensureStopped(sourceId);
+    connectionManager.stopToRestart(sourceId);
     var outcome = ensureStarted(desired);
     markRestartEpochApplied(sourceId, epoch);
     log.info("Applied restart epoch {} for source {} with outcome {}", epoch, sourceId, outcome);
@@ -164,7 +170,7 @@ public class ConnectionLifecycleService {
   private Optional<ConnectionManager.StartOutcome> applyNonEpochRestart(
       DesiredSocketSource desired, UUID sourceId, String reason) {
     if (desired == null || !isDesiredHere(desired.source())) {
-      var stopped = connectionManager.ensureStopped(sourceId);
+      var stopped = ensureStopped(sourceId);
       log.info(
           "Applied {} for source {} as stop-only because DB no longer desires it here; stopped={}",
           reason,
@@ -179,7 +185,7 @@ public class ConnectionLifecycleService {
       return Optional.of(ConnectionManager.StartOutcome.INCOMPATIBLE);
     }
 
-    connectionManager.ensureStopped(sourceId);
+    connectionManager.stopToRestart(sourceId);
     var outcome = ensureStarted(desired);
     log.info("Applied {} for source {} with outcome {}", reason, sourceId, outcome);
     return Optional.of(outcome);

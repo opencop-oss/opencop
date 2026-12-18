@@ -52,12 +52,12 @@ public class HistoricalTracksConsumer {
       id = CONSUMER_ID,
       topics = HISTORY_TOPIC_PROPERTY,
       containerFactory = HISTORY_CONTAINER_FACTORY)
-  public void consume(ConsumerRecord<String, byte[]> record) {
-    byte[] payload = record.value();
+  public void consume(ConsumerRecord<String, byte[]> consumerRecord) {
+    byte[] payload = consumerRecord.value();
     Span span =
         tracer
             .spanBuilder(PROCESSOR_CONSUME_SPAN)
-            .setParent(HistoricalTraceContext.parentContext(traceHeaders(record)))
+            .setParent(HistoricalTraceContext.parentContext(traceHeaders(consumerRecord)))
             .startSpan();
     try {
       try (Scope ignored = span.makeCurrent()) {
@@ -90,21 +90,21 @@ public class HistoricalTracksConsumer {
     }
   }
 
-  private static Map<String, String> traceHeaders(ConsumerRecord<String, byte[]> record) {
+  private static Map<String, String> traceHeaders(ConsumerRecord<String, byte[]> consumerRecord) {
     Map<String, String> headers = new LinkedHashMap<>();
-    String traceparent = headerValue(record, HistoricalTraceContext.TRACEPARENT);
+    String traceparent = headerValue(consumerRecord, HistoricalTraceContext.TRACEPARENT);
     if (traceparent != null) {
       headers.put(HistoricalTraceContext.TRACEPARENT, traceparent);
     }
-    String tracestate = headerValue(record, HistoricalTraceContext.TRACESTATE);
+    String tracestate = headerValue(consumerRecord, HistoricalTraceContext.TRACESTATE);
     if (tracestate != null) {
       headers.put(HistoricalTraceContext.TRACESTATE, tracestate);
     }
     return headers;
   }
 
-  private static String headerValue(ConsumerRecord<String, byte[]> record, String key) {
-    var header = record.headers().lastHeader(key);
+  private static String headerValue(ConsumerRecord<String, byte[]> consumerRecord, String key) {
+    var header = consumerRecord.headers().lastHeader(key);
     if (header == null || header.value() == null) {
       return null;
     }

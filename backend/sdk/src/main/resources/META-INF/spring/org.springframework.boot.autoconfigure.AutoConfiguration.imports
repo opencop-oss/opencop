@@ -3,3 +3,4 @@
 
 com.opencop.core.sdk.technical.gateway.cache.redis.RedisConnectionAutoConfiguration
 com.opencop.core.sdk.technical.gateway.cache.redis.RedisGeoCacheAutoConfiguration
+com.opencop.core.sdk.technical.leadership.LeadershipAutoConfiguration

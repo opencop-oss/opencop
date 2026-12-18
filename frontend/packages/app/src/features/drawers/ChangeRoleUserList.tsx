@@ -7,7 +7,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { FaExclamationCircle, FaExclamationTriangle, FaMinus, FaPlus } from "react-icons/fa";
 import { TbUser } from "react-icons/tb";
-import { Tooltip, scrollbarStyles } from "@opencop/ui";
+import { OcTooltip, scrollbarStyles } from "@opencop/ui";
 import type { ChangeRoleRow } from "./change-role.model";
 
 /**
@@ -116,7 +116,7 @@ export function ChangeRoleUserList({
                             >
                                 <Flex align="center" gap={2} minW={0} flex="1">
                                     {flagged && blockedTooltip ? (
-                                        <Tooltip content={blockedTooltip}>
+                                        <OcTooltip content={blockedTooltip}>
                                             {/* tabIndex so keyboard/AT users can focus the flag
                                                 and hear why the row is blocked (Ark only sets
                                                 aria-describedby once the trigger is focused). */}
@@ -128,7 +128,7 @@ export function ChangeRoleUserList({
                                             >
                                                 {icon}
                                             </Box>
-                                        </Tooltip>
+                                        </OcTooltip>
                                     ) : (
                                         icon
                                     )}

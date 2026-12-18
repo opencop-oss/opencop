@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Button, Flex, Icon, Text } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { assertNever } from "assert-never";
 import { type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -202,7 +202,7 @@ export function HistoricalStatusBar({
                     </Text>
                 )}
                 {detail && (
-                    <Tooltip content={detail} uppercase={false} openDelay={150}>
+                    <OcTooltip content={detail} uppercase={false} openDelay={150}>
                         <Text
                             as="span"
                             lineHeight="1"
@@ -213,7 +213,7 @@ export function HistoricalStatusBar({
                         >
                             {t("historical.more")}
                         </Text>
-                    </Tooltip>
+                    </OcTooltip>
                 )}
                 {!isActionable && primary && zoomDepth > 0 && (
                     <Text as="span" lineHeight="1" color="inherit">

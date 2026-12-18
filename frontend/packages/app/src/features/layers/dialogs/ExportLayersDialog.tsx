@@ -134,7 +134,7 @@ export function ExportLayersDialog({ isOpen, onClose, subjects, title }: ExportL
             secondaryText={t("adminLayers.exportSelectedLayers")}
             onSubmit={handleSubmit}
             submitLabel={t("adminLayers.exportCsv")}
-            cancelLabel={t("common.cancel")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={isSubmitting}
             submitDisabled={subjects.length === 0}
             size="sm"

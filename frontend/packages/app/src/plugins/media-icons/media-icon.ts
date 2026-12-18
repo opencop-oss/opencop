@@ -13,7 +13,7 @@
  * dimensions — so it needs no catalog and nothing else to interpret it. The
  * resolution lives here, in the subject that draws media icons: not in
  * `@opencop/elements` (a data model that stores the `href` without reading it)
- * and not in the generic `IconElementLayer` (scheme-agnostic).
+ * and not in the scene's generic icon batch (scheme-agnostic).
  */
 
 const CORE_API_URL = String(import.meta.env.VITE_OPENCOP_CORE_API_URL ?? "").replace(/\/$/, "");
@@ -87,8 +87,6 @@ function isExternal(href: string): boolean {
     return /^(https?:\/\/|data:)/i.test(href);
 }
 
-const cache = new Map<string, MediaIcon>();
-
 /**
  * On an HTTPS page a plain `http://` href is *blockable* mixed content: the
  * @loaders.gl `fetch()` call that loads map icons is never auto-upgraded, so
@@ -117,32 +115,18 @@ function toFetchableUrl(href: string): string {
  *  - Anything else — a relative path that matched no imported image — has
  *    nothing to fetch and resolves to {@link UNRESOLVED_MEDIA_ICON}.
  *
- * Results are memoized so repeated lookups skip reparsing and reallocating.
+ * A pure function: {@link createMediaIconResolver} memoizes it.
  */
 export function resolveMediaIcon(href: string): MediaIcon {
     const external = isExternal(href);
     if (!external && !isManaged(href)) return UNRESOLVED_MEDIA_ICON;
-    // Core-stored paths are generated identifiers and case-insensitive. A
-    // remote URL is opaque: path, query, and fragment may all be case-sensitive.
-    const cacheKey = external ? href : href.toLowerCase();
-    const hit = cache.get(cacheKey);
-    if (hit) {
-        cache.delete(cacheKey);
-        cache.set(cacheKey, hit);
-        return hit;
-    }
-
-    if (external) {
-        const src: MediaIcon = {
+    if (external)
+        return {
             url: toFetchableUrl(href),
             width: DEFAULT_ICON_DIMENSION,
             height: DEFAULT_ICON_DIMENSION,
             id: href,
         };
-        cache.set(cacheKey, src);
-        evictOldest();
-        return src;
-    }
 
     const raw = href.slice(MANAGED_PREFIX.length);
     const hashIdx = raw.indexOf("#");
@@ -160,23 +144,34 @@ export function resolveMediaIcon(href: string): MediaIcon {
         }
     }
 
-    const src: MediaIcon = {
-        url: CORE_API_URL + path,
-        width,
-        height,
-        id: cacheKey,
-    };
-    cache.set(cacheKey, src);
-    evictOldest();
-    return src;
+    return { url: CORE_API_URL + path, width, height, id: href.toLowerCase() };
 }
 
-function evictOldest(): void {
-    if (cache.size > CACHE_SIZE) {
-        // Evict the least-recently-used (first-inserted) entry. Guard on `.done`
-        // rather than casting `.value` — the Map is non-empty here, but the guard
-        // keeps the type honest without an `as string`.
-        const oldest = cache.keys().next();
-        if (!oldest.done) cache.delete(oldest.value);
-    }
+/**
+ * {@link resolveMediaIcon}, memoized in a least-recently-used cache of its own, so repeated
+ * lookups skip reparsing and reallocating and return the same object. Made by the subject's
+ * install, so its cache lives as long as the registrations that read it.
+ */
+export function createMediaIconResolver(): (href: string) => MediaIcon {
+    const cache = new Map<string, MediaIcon>();
+    return (href) => {
+        // Core-stored paths are generated identifiers and case-insensitive. A
+        // remote URL is opaque: path, query, and fragment may all be case-sensitive.
+        const key = isExternal(href) ? href : href.toLowerCase();
+        const hit = cache.get(key);
+        if (hit) {
+            cache.delete(key);
+            cache.set(key, hit);
+            return hit;
+        }
+        const resolved = resolveMediaIcon(href);
+        if (resolved === UNRESOLVED_MEDIA_ICON) return resolved;
+        cache.set(key, resolved);
+        if (cache.size > CACHE_SIZE) {
+            // Evict the least-recently-used (first-inserted) entry.
+            const oldest = cache.keys().next();
+            if (!oldest.done) cache.delete(oldest.value);
+        }
+        return resolved;
+    };
 }

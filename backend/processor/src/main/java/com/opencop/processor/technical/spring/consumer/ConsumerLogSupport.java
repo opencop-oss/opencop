@@ -31,12 +31,17 @@ final class ConsumerLogSupport {
     return featureIds(features, Integer.MAX_VALUE);
   }
 
+  /** The ids of the features, counting those without one. */
   static String featureIds(List<Feature> features, int maxRendered) {
     Set<String> ids = new LinkedHashSet<>();
     int missingIds = 0;
 
     for (var feature : features) {
-      var id = feature == null ? null : feature.getId();
+      if (feature == null) {
+        missingIds++;
+        continue;
+      }
+      var id = feature.getId();
       if (id == null || id.isBlank()) {
         missingIds++;
         continue;

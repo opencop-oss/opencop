@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand;
-import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.FilePayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.UrlPayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentType;
 import com.opencop.core.api.general.ports.usecase.media.AttachmentView;
@@ -24,7 +23,6 @@ import com.opencop.core.sdk.ports.gateway.media.EventAttachmentRepository;
 import com.opencop.core.sdk.ports.usecase.media.RegisterMediaUrl;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,18 +51,11 @@ class CreateUrlEventAttachmentUsecaseTest {
   @Test
   void supportsOnlyJsonUrlPayloads() {
     var urlPayload = new UrlPayload("rtsp://camera.local/stream", StreamKind.RTSP);
-    var filePayload = new FilePayload(null, List.of());
     assertTrue(
         usecase.supports(MediaType.APPLICATION_JSON, EventAttachmentType.URL, command(urlPayload)));
     assertFalse(
         usecase.supports(
             MediaType.MULTIPART_FORM_DATA, EventAttachmentType.URL, command(urlPayload)));
-    assertFalse(
-        usecase.supports(
-            MediaType.APPLICATION_JSON, EventAttachmentType.FILE, command(urlPayload)));
-    assertFalse(
-        usecase.supports(
-            MediaType.APPLICATION_JSON, EventAttachmentType.URL, command(filePayload)));
   }
 
   @Test
@@ -83,7 +74,7 @@ class CreateUrlEventAttachmentUsecaseTest {
     var result = usecase.create(command);
 
     var urlView = assertInstanceOf(AttachmentView.Url.class, result);
-    assertEquals(mediaUrl, urlView.record());
+    assertEquals(mediaUrl, urlView.mediaUrlRecord());
     verify(eventAttachmentRepository).save(SOURCE_ID, OBJECT_ID, urlId);
   }
 

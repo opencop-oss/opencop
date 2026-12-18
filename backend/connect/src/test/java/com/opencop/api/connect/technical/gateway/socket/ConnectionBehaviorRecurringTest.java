@@ -3,8 +3,12 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.testing.integration.connection.behavior.ConnectionBehaviorRegistryFixture;
 import com.opencop.core.sdk.testing.integration.connection.behavior.LifecycleEventRecorder;
@@ -47,10 +51,21 @@ class ConnectionBehaviorRecurringTest {
     var raw = new RecordingRawSocketConnector(SOURCE_ID);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, clock)
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.start();
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  clock)
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.start();
 
       assertThat(scheduler.delays()).containsExactly(Duration.ofSeconds(7));
       assertThat(messages.invocations()).isEmpty();
@@ -105,8 +120,19 @@ class ConnectionBehaviorRecurringTest {
     var executor = Executors.newVirtualThreadPerTaskExecutor();
 
     try {
-      new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-          .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE)
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              Clock.systemUTC())
+          .openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE)
           .start();
 
       scheduler.runNext();
@@ -152,8 +178,19 @@ class ConnectionBehaviorRecurringTest {
     raw.failSendsWith(new IOException("socket unavailable"));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-          .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE)
+      new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              Clock.systemUTC())
+          .openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE)
           .start();
 
       scheduler.runNext();

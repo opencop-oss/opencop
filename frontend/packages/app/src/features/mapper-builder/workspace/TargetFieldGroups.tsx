@@ -3,7 +3,7 @@
 
 import { Box, Button, Flex, Icon, Text } from "@chakra-ui/react";
 import type { MappingRule, OnMissing, TargetField } from "@opencop/api";
-import { OcSelect, Tooltip } from "@opencop/ui";
+import { OcSelect, OcTooltip } from "@opencop/ui";
 import { type DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import { LuArrowDownToLine } from "react-icons/lu";
 import scrollIntoView from "scroll-into-view-if-needed";
@@ -357,7 +357,7 @@ function AttrDropZone({
     };
 
     return (
-        <Tooltip content={tooltipContent} uppercase={false}>
+        <OcTooltip content={tooltipContent} uppercase={false}>
             <Flex
                 align="center"
                 px="3"
@@ -402,7 +402,7 @@ function AttrDropZone({
                     <Box w="130px" flexShrink={0} />
                 )}
             </Flex>
-        </Tooltip>
+        </OcTooltip>
     );
 }
 
@@ -747,7 +747,7 @@ function LabeledDropZone({
 
     return (
         <Flex direction="column">
-            <Tooltip content={tooltipContent} uppercase={false}>
+            <OcTooltip content={tooltipContent} uppercase={false}>
                 <Flex
                     ref={ref}
                     align="center"
@@ -824,7 +824,7 @@ function LabeledDropZone({
                         <Box w="130px" flexShrink={0} />
                     )}
                 </Flex>
-            </Tooltip>
+            </OcTooltip>
             {warning && (
                 <Text fontSize="xs" color="fg.warning" mt="1" px="3">
                     {t(warning as never)}

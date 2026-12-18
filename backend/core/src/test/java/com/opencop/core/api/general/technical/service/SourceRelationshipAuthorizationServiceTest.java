@@ -4,9 +4,12 @@
 package com.opencop.core.api.general.technical.service;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -183,5 +186,19 @@ class SourceRelationshipAuthorizationServiceTest {
     when(principal.internalUserId()).thenReturn(USER_ID);
     when(principal.isGlobalAdmin()).thenReturn(globalAdmin);
     return principal;
+  }
+
+  /** Several sources are decided from one read of the user's sources, as one source is. */
+  @Test
+  void canReadAnySource_readsTheUsersSourcesOnceForAllOfThem() {
+    var unseen = UUID.fromString("550e8400-e29b-41d4-a716-446655448090");
+    when(userManager.getUserServers(USER_ID))
+        .thenReturn(List.of(new SourceRole(SOURCE_ID, ServerRole.VIEWER, AccessVia.INDIRECT)));
+
+    assertTrue(service.canReadAnySource(USER_ID, List.of(unseen, SOURCE_ID), false));
+    assertFalse(service.canReadAnySource(USER_ID, List.of(unseen), false));
+    assertFalse(service.canReadAnySource(USER_ID, List.of(), true));
+    assertTrue(service.canReadAnySource(USER_ID, List.of(unseen), true));
+    verify(userManager, times(2)).getUserServers(USER_ID);
   }
 }

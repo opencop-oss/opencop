@@ -78,7 +78,7 @@ class GeoValidationConsumerComponentIT extends AbstractProcessorKafkaComponentIT
   class HappyPath {
 
     @Test
-    void consumesMappedFeaturesWithoutProtocolSpecificFiltering() throws Exception {
+    void consumesMappedFeaturesAndPublishesOnlyValidOnes() throws Exception {
       var validFeature = feature("valid-feature", 39.9526d, -75.1652d, "25");
       var unknownPositionFeature = feature("unknown-position", 0.0d, 0.0d, "9999999");
 
@@ -88,7 +88,6 @@ class GeoValidationConsumerComponentIT extends AbstractProcessorKafkaComponentIT
 
       assertPublishedFeature(
           "valid-feature", 39.9526d, -75.1652d, validatedProducer.awaitPublished());
-      assertPublishedFeature("unknown-position", 0.0d, 0.0d, validatedProducer.awaitPublished());
       assertNull(validatedProducer.pollPublished(Duration.ofMillis(500)));
     }
   }

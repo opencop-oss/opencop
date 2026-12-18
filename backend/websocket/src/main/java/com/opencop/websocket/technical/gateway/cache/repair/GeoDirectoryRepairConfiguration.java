@@ -4,6 +4,7 @@
 package com.opencop.websocket.technical.gateway.cache.repair;
 
 import com.opencop.core.sdk.technical.gateway.cache.redis.RedisGeoDirectoryRepair;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -11,27 +12,17 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration(proxyBeanMethods = false)
 // The early Redis topology bridge republishes its parsed Cluster mode before conditions run.
 // Repair follows that canonical selector, the same one that creates Boot's Cluster connection.
 @ConditionalOnProperty(name = "redis.mode", havingValue = "CLUSTER")
-@EnableConfigurationProperties({
-  GeoDirectoryRepairProperties.class,
-  WebSocketStartupLeaderProperties.class
-})
+@EnableConfigurationProperties(GeoDirectoryRepairProperties.class)
 public class GeoDirectoryRepairConfiguration {
   @Bean
   RedisGeoDirectoryRepair redisGeoDirectoryRepair(LettuceConnectionFactory factory) {
     return new RedisGeoDirectoryRepair(factory);
-  }
-
-  @Bean
-  WebSocketStartupLeader webSocketStartupLeader(
-      StringRedisTemplate redis, WebSocketStartupLeaderProperties properties) {
-    return new WebSocketStartupLeader(redis, properties);
   }
 
   @Bean("geoDirectoryRepairScheduler")
@@ -47,9 +38,14 @@ public class GeoDirectoryRepairConfiguration {
   GeoDirectoryRepairJob geoDirectoryRepairJob(
       RedisGeoDirectoryRepair repair,
       GeoDirectoryRepairProperties properties,
-      WebSocketStartupLeader leader,
+      LeadershipCoordinator leadershipCoordinator,
       @Qualifier("geoDirectoryRepairScheduler") ThreadPoolTaskScheduler scheduler,
       MeterRegistry metrics) {
-    return new GeoDirectoryRepairJob(repair, properties, leader, scheduler, metrics);
+    var job =
+        new GeoDirectoryRepairJob(repair, properties, leadershipCoordinator, scheduler, metrics);
+    // Registered while the context is still being built, so the job sees every revoke, including
+    // one that must cancel a pass in progress.
+    leadershipCoordinator.addListener(job);
+    return job;
   }
 }

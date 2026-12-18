@@ -10,9 +10,9 @@ import { i18n } from "~/i18n/config";
 import { OcThemeProvider } from "../theme/OcThemeProvider";
 import { ConfirmDialog } from "./ConfirmDialog";
 
-const DELETE_LABEL = i18n.t("common.delete");
-const DONE_LABEL = i18n.t("common.done");
-const SAVING_LABEL = i18n.t("common.saving");
+const DELETE_LABEL = i18n.t("common:delete");
+const DONE_LABEL = i18n.t("common:done");
+const SAVING_LABEL = i18n.t("common:saving");
 
 function renderDialog(ui: ReactNode) {
     return render(
@@ -60,7 +60,7 @@ describe("ConfirmDialog", () => {
             />,
         );
 
-        const cancel = screen.getByRole("button", { name: i18n.t("common.cancel") });
+        const cancel = screen.getByRole("button", { name: i18n.t("common:cancel") });
         expect(cancel).not.toBeDisabled();
         await user.click(cancel);
         expect(onClose).toHaveBeenCalledTimes(1);
@@ -82,7 +82,7 @@ describe("ConfirmDialog", () => {
             />,
         );
 
-        expect(screen.getByRole("button", { name: i18n.t("common.cancel") })).toBeDisabled();
+        expect(screen.getByRole("button", { name: i18n.t("common:cancel") })).toBeDisabled();
         await user.keyboard("{Escape}");
         expect(onClose).not.toHaveBeenCalled();
     });
@@ -109,7 +109,7 @@ describe("ConfirmDialog", () => {
         }
 
         renderDialog(<Harness />);
-        await user.click(screen.getByRole("button", { name: i18n.t("common.cancel") }));
+        await user.click(screen.getByRole("button", { name: i18n.t("common:cancel") }));
 
         await waitFor(() => expect(screen.getByRole("button", { name: DONE_LABEL })).toHaveFocus());
     });

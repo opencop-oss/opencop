@@ -17,6 +17,12 @@ import type { ToolParams } from "./tool";
 export type ToolPhase = "idle" | "draw" | "edit";
 
 /**
+ * Why starting a scoped tool now would be refused: the map shows history, or a session
+ * runs that the scope may not end. `null` when it may start.
+ */
+export type ToolActivationBlock = "historical" | "session" | null;
+
+/**
  * Everything a tool's editor needs, and nothing else.
  *
  * The **editor contract**: a `ToolDescriptor.editor` renders against this instead of
@@ -30,9 +36,8 @@ export type ToolPhase = "idle" | "draw" | "edit";
  * tool. Each command checks ownership when it runs, so one kept in a closure
  * cannot reach a later session.
  *
- * The scope is a plain provider, so a later surface can open one for its owner's
- * tool outside the editor outlet, and a `save()` member waits for its first
- * consumer.
+ * The scope is a plain provider: the host opens one around a tool's editor, and
+ * around a panel that declares the tool whose controls it holds.
  *
  * A hook-shaped contract rather than pushed props because editors already subscribe:
  * pushing props would discard that and force re-inventing a change signal for the
@@ -50,6 +55,13 @@ export interface ToolSession {
     readonly params: ToolParams;
     /** Editors branch on this rather than on the host's internal mode enum. */
     readonly phase: ToolPhase;
+    /**
+     * Why `activate` would not start this tool right now, or `null`: historical mode, or
+     * any session but this tool's own idle-ready one (another tool's, an edit, a draft in
+     * flight). A control that starts this tool disables on it; while this tool's own draw
+     * runs it reads `"session"`, so a control that also cancels that draw checks `phase`.
+     */
+    readonly activationBlocked: ToolActivationBlock;
     /** Replace the tool's params (e.g. a modifier changed). Does nothing while idle. */
     setParams(params: ToolParams): void;
     /**
@@ -65,4 +77,9 @@ export interface ToolSession {
     activate(params?: ToolParams): void;
     /** Abandon this tool's draw or edit. Does nothing while idle. */
     cancel(): void;
+    /**
+     * Finish this tool's edit as saved, after the tool's owner has stored the product.
+     * Does nothing unless this tool's session is in `edit`.
+     */
+    save(): void;
 }

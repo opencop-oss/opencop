@@ -6,7 +6,7 @@ import { TbCheck } from "react-icons/tb";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MapTile } from "@opencop/api";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { TilePreviewImage } from "./TilePreviewImage";
 
 interface BasemapCardProps {
@@ -60,7 +60,7 @@ export function BasemapCard({
     }
 
     return (
-        <Tooltip
+        <OcTooltip
             content={
                 <VStack align="start" gap="0.5" maxW="xs">
                     <Text fontSize="xs" fontWeight="semibold">
@@ -135,6 +135,6 @@ export function BasemapCard({
                     </Box>
                 )}
             </Card.Root>
-        </Tooltip>
+        </OcTooltip>
     );
 }

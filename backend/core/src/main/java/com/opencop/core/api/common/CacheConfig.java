@@ -32,7 +32,7 @@ public class CacheConfig {
         Caffeine.newBuilder().expireAfterWrite(1, TimeUnit.MINUTES).maximumSize(10_000).build());
 
     manager.registerCustomCache(
-        "layerIcons",
+        "iconImages",
         Caffeine.newBuilder()
             .expireAfterAccess(30, TimeUnit.MINUTES)
             .maximumWeight(200_000_000)

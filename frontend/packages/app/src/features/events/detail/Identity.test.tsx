@@ -28,7 +28,14 @@ describe("Identity", () => {
 
         expect(screen.getByRole("button", { name: "Copy to clipboard: ID" })).toBeInTheDocument();
         expect(
-            screen.getByRole("button", { name: "Copy to clipboard: OBJECT ID" }),
+            screen.getByRole("button", { name: "Copy to clipboard: Object ID" }),
         ).toBeInTheDocument();
+    });
+
+    it("puts each copy button right after the value it copies", () => {
+        render(<Identity identity={IDENTITY} />);
+
+        const copy = screen.getByRole("button", { name: "Copy to clipboard: Object ID" });
+        expect(copy.previousElementSibling).toHaveTextContent(IDENTITY.objectId);
     });
 });

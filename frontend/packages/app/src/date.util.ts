@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { formatDateMilitary } from "@opencop/utils";
 import { DateTime } from "luxon";
 
 /**
@@ -25,15 +26,6 @@ export function fromDateTimeLocal(dateTimeLocal: string): string {
 
 export function formatToGMT(dateString: string): string {
     return DateTime.fromISO(dateString, { zone: "utc" }).toHTTP() ?? "";
-}
-
-/** "2025-09-23 12:56:03 GMT" — sortable timestamp. Displays in `timezone` if provided, UTC otherwise. */
-export function formatDateMilitary(dateString: string, timezone?: string): string {
-    if (!dateString) return "";
-    const zone = timezone ?? "utc";
-    const dt = DateTime.fromISO(dateString, { zone: "utc" }).setZone(zone);
-    const suffix = zone === "utc" ? "GMT" : dt.toFormat("z") || dt.toFormat("ZZ");
-    return dt.toFormat("yyyy-MM-dd HH:mm:ss") + ` ${suffix}`;
 }
 
 /** "5s ago" / "5m ago" / "2h ago" / "3d ago", then falls back to formatDateMilitary. */

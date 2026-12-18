@@ -24,11 +24,12 @@ import com.opencop.core.api.general.business.orchestrator.ConnectorRestart.Pendi
 import com.opencop.core.api.general.business.orchestrator.ConnectorRestart.RestartBaseline;
 import com.opencop.core.api.general.business.service.AmbiguousPersistenceOutcomeHandler;
 import com.opencop.core.api.general.business.service.SelectedMapperLock;
-import com.opencop.core.api.general.business.usecase.connection.extension.ExtensionSecretEntries;
+import com.opencop.core.api.general.business.usecase.connection.extension.secret.ExtensionSecretEntries;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilitiesFixture;
 import com.opencop.core.api.general.business.usecase.connection.integration.ConnectionIntegrationSelection;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionIntegrationSettingsGateway;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.extension.ConnectionRecordGateway;
+import com.opencop.core.api.general.ports.gateway.objectgroup.ObjectGroupGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceListenPortConflictException;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.usecase.connection.ConnectionExceptionCodes;
@@ -46,7 +47,10 @@ import com.opencop.core.sdk.model.connection.spec.transport.UdpConfig;
 import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.connection.task.ConnectionTaskStore;
+import com.opencop.core.sdk.ports.gateway.record.ConnectionRecordGateway;
 import com.opencop.core.sdk.ports.gateway.secrets.ConnectionStore;
+import com.opencop.core.sdk.ports.gateway.storage.ConnectionFileStorage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +78,9 @@ class ConnectionSetupPersistenceTest {
   private static final IntegrationConnectionSchemaReference NATIVE =
       NativeConnectionSchema.V1_REFERENCE;
   private static final IntegrationConnectionSchemaReference TAK = new com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference(java.util.UUID.fromString("714e8096-8832-4486-ad47-5422f86f918a"), 1);
+  private static final IntegrationConnectionSchemaReference OTHER_INTEGRATION =
+      new IntegrationConnectionSchemaReference(
+          UUID.fromString("00000000-0000-4000-8000-0000000000c1"), 1);
   private static final ConnectionSpec TCP_SPEC =
       new ConnectionSpec(
           new TcpConfig("relay.example.test", 9090, null, null, null, null, new NoSecurity()));
@@ -94,7 +101,10 @@ class ConnectionSetupPersistenceTest {
   private final ConnectorRestart connectorRestart = mock(ConnectorRestart.class);
   private final ConnectionStore connectionStore = mock(ConnectionStore.class);
   private final ConnectionRecordGateway records = mock(ConnectionRecordGateway.class);
+  private final ObjectGroupGateway objectGroups = mock(ObjectGroupGateway.class);
   private final ExtensionSecretEntries extensionSecretEntries = mock(ExtensionSecretEntries.class);
+  private final ConnectionTaskStore tasks = mock(ConnectionTaskStore.class);
+  private final ConnectionFileStorage files = mock(ConnectionFileStorage.class);
   private final AmbiguousPersistenceOutcomeHandler ambiguousOutcomeHandler =
       mock(AmbiguousPersistenceOutcomeHandler.class);
   private final PlatformTransactionManager transactionManager =
@@ -105,10 +115,10 @@ class ConnectionSetupPersistenceTest {
           dataSources,
           new ConnectionSetupRechecks(integrationSelection, selectedMapperLock, dataSources),
           settingsGateway,
-          records,
+          ConnectionFacilitiesFixture.facilities(
+              records, objectGroups, extensionSecretEntries, tasks, files),
           connectorRestart,
           connectionStore,
-          extensionSecretEntries,
           new CompensatedTransaction(
               new TransactionTemplate(transactionManager), ambiguousOutcomeHandler));
 
@@ -241,6 +251,71 @@ class ConnectionSetupPersistenceTest {
   }
 
   /**
+   * The left integration's mapper reported the source's Memberships, under keys the new one may
+   * reuse for groups of its own: they go with the move, under the lock and before it commits, with
+   * what the processor recorded gone upstream.
+   */
+  @Test
+  void clearsTheSourcesMembershipsAndGroupObservationsWhenItMovesToAnotherIntegration() {
+    givenStored(TCP_SPEC, true);
+    var setup = setup(TAK, TCP_SPEC, bravo(), Optional.empty());
+
+    persistence.replaceAndRestart(SOURCE_ID, setup, USER_ID);
+
+    var order = inOrder(connections, objectGroups, transactionManager);
+    order.verify(connections).lockById(SOURCE_ID);
+    order.verify(objectGroups).deleteMemberships(SOURCE_ID);
+    order.verify(objectGroups).deleteObservations(SOURCE_ID);
+    order.verify(transactionManager).commit(any());
+  }
+
+  /**
+   * Only the integration that asked runs its tasks, and its files are of no use to another: the
+   * tasks go before the setup binds the new integration, the left integration's files once the move
+   * commits.
+   */
+  @Test
+  void deletesTheLeftIntegrationsTasksWithTheMoveAndItsFilesOnceItCommits() {
+    givenStored(TCP_SPEC, true);
+    var setup = setup(TAK, TCP_SPEC, bravo(), Optional.empty());
+
+    persistence.replaceAndRestart(SOURCE_ID, setup, USER_ID);
+
+    var order = inOrder(tasks, dataSources, transactionManager, files);
+    order.verify(tasks).deleteAll(SOURCE_ID);
+    order.verify(dataSources).updateSetup(SOURCE_ID, setup.stored(), USER_ID);
+    order.verify(transactionManager).commit(any());
+    order.verify(files).deleteAll(SOURCE_ID, NATIVE.integrationId());
+  }
+
+  @Test
+  void keepsTheSourcesTasksAndFilesWithinItsIntegration() {
+    givenStored(TCP_SPEC, true);
+    var nextVersion = new IntegrationConnectionSchemaReference(NATIVE.integrationId(), 2);
+
+    persistence.replaceAndRestart(
+        SOURCE_ID,
+        setup(nextVersion, TCP_SPEC, SettingsDocument.empty(), Optional.empty()),
+        USER_ID);
+
+    verifyNoInteractions(tasks, files);
+  }
+
+  @Test
+  void keepsTheSourcesMembershipsAndGroupObservationsWithinItsIntegration() {
+    givenStored(TCP_SPEC, true);
+    var nextVersion = new IntegrationConnectionSchemaReference(NATIVE.integrationId(), 2);
+
+    persistence.replaceAndRestart(
+        SOURCE_ID,
+        setup(nextVersion, TCP_SPEC, SettingsDocument.empty(), Optional.empty()),
+        USER_ID);
+
+    verify(objectGroups, never()).deleteMemberships(any());
+    verify(objectGroups, never()).deleteObservations(any());
+  }
+
+  /**
    * The secret entries the left integration's extensions wrote are no longer reachable by any
    * extension, so they are deleted once the move commits.
    */
@@ -290,6 +365,41 @@ class ConnectionSetupPersistenceTest {
 
     verify(dataSources).updateSetup(eq(SOURCE_ID), any(), eq(USER_ID));
     verifyNoInteractions(extensionSecretEntries);
+  }
+
+  /**
+   * Object Groups were created by the connection's integration, under keys only it knows the
+   * meaning of: moving the connection to another one is refused before anything is stored.
+   */
+  @Test
+  void refusesToMoveAConnectionWithObjectGroupsToAnotherIntegrationBeforeStoringAnything() {
+    givenStored(TCP_SPEC, true);
+    when(objectGroups.existsFor(SOURCE_ID)).thenReturn(true);
+    var cleanup = mock(Runnable.class);
+
+    assertRejected(
+        setup(OTHER_INTEGRATION, TCP_SPEC, SettingsDocument.empty(), Optional.of(cleanup)),
+        ConnectionExceptionCodes.CONNECTION_OBJECT_GROUPS_PRESENT);
+    verify(settingsGateway, never()).delete(any());
+    verify(dataSources, never()).updateSetup(any(), any(), any());
+    verify(objectGroups, never()).deleteMemberships(any());
+    verify(objectGroups, never()).deleteObservations(any());
+    verify(cleanup).run();
+    verifyNoRestart();
+  }
+
+  @Test
+  void keepsTheObjectGroupsOfAConnectionUpgradedWithinItsIntegration() {
+    givenStored(TCP_SPEC, true);
+    when(objectGroups.existsFor(SOURCE_ID)).thenReturn(true);
+    var nextVersion = new IntegrationConnectionSchemaReference(NATIVE.integrationId(), 2);
+
+    persistence.replaceAndRestart(
+        SOURCE_ID,
+        setup(nextVersion, TCP_SPEC, SettingsDocument.empty(), Optional.empty()),
+        USER_ID);
+
+    verify(dataSources).updateSetup(eq(SOURCE_ID), any(), eq(USER_ID));
   }
 
   /** A connection whose integration can no longer be used can still be moved off it. */

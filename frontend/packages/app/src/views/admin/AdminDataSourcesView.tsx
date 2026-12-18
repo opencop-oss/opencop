@@ -118,14 +118,14 @@ function useSelectionActions(
             onClick: actions.onDisconnect,
         },
         {
-            label: t("common.export"),
+            label: t("common:export"),
             icon: <FaDownload />,
             showLabel: true,
             disabled: !hasSelection,
             onClick: actions.onExport,
         },
         {
-            label: t("common.archive"),
+            label: t("common:archive"),
             icon: <FaArchive />,
             disabled: !allEditable,
             onClick: actions.onDelete,
@@ -339,6 +339,7 @@ function AdminDataSourcesViewContent() {
                             <ConnectionStatusIndicator
                                 state={row.connectionState as ConnectionState}
                                 reason={row.stateReason}
+                                labelSize="xs"
                             />
                         );
                     }

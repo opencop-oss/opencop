@@ -32,7 +32,7 @@ export function UserDataSourcesSection({ userId }: { userId: string }): ReactEle
     const assignedColumns = useMemo(
         () => [
             assignedCols.accessor("serverName", {
-                header: t("common.name"),
+                header: t("common:name"),
                 enableSorting: true,
                 cell: (info) => info.getValue() ?? "-",
             }),
@@ -57,7 +57,7 @@ export function UserDataSourcesSection({ userId }: { userId: string }): ReactEle
     const unassignedColumns = useMemo(
         () => [
             unassignedCols.accessor("name", {
-                header: t("common.name"),
+                header: t("common:name"),
                 enableSorting: true,
                 cell: (info) => info.getValue() || info.row.original.id,
             }),

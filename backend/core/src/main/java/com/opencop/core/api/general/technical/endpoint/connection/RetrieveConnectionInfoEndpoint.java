@@ -51,8 +51,12 @@ public class RetrieveConnectionInfoEndpoint {
           when the connection has no integration, when this runtime does not register its schema \
           version, or when its stored overrides no longer resolve; empty when its schema declares \
           no settings. `settingsStatus` is NONE when there is nothing to resolve, RESOLVED, or \
-          REJECTED with the reasons in `settingsViolations` as {code, message, target}. The \
-          connection list and creation responses carry the same fields.""")
+          REJECTED with the reasons in `settingsViolations` as {code, message, target}. \
+          `objectGroups` lists the connection's Object Groups, in key order, as {id, \
+          key, name, state, locked}: `id` is the group's own, new if the group is deleted and \
+          created again, `state` is ACTIVE, or RETIRED once the group is gone upstream, and a \
+          locked group is renamed or deleted only by its integration. The connection list and \
+          creation responses carry the same fields.""")
   public ResponseEntity<ConnectionInfo> retrieveSourceInfo(
       @AuthenticationPrincipal OpenCopPrincipal authentication, @PathVariable UUID sourceId) {
     // Knowing a source id is not authorization to read it: without this, any authenticated caller

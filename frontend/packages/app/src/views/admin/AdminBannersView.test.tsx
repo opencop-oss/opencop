@@ -77,7 +77,7 @@ describe("AdminBannersView selection", () => {
         await userEvent.click(rowCheckbox(0));
         expect(await screen.findByText("1 selected")).toBeVisible();
 
-        const search = screen.getByRole("textbox", { name: "Filter for any field..." });
+        const search = screen.getByRole("searchbox", { name: "Filter for any field..." });
         await userEvent.type(search, "Winter");
         await waitFor(() =>
             expect(screen.queryByText("Maintenance window")).not.toBeInTheDocument(),

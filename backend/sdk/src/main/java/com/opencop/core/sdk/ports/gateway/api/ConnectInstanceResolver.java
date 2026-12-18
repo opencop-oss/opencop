@@ -28,18 +28,23 @@ public interface ConnectInstanceResolver {
   List<ConnectInstanceInfo> getRoutableInstances(Duration freshnessWait);
 
   /**
-   * Get Connect worker health records, waiting until at least {@code minimumCount} workers are
-   * route-fresh when supported.
-   */
-  List<ConnectInstanceInfo> getRoutableInstances(Duration freshnessWait, int minimumCount);
-
-  /**
    * Get route-fresh Connect worker health records for the currently fresh registry.
    *
    * <p>Implementations should derive the expected worker count and route-fresh baseline from the
    * same registry snapshot, then return all route-fresh workers available by the timeout.
    */
   List<ConnectInstanceInfo> getRoutableInstancesForCurrentRegistry(Duration freshnessWait);
+
+  /**
+   * Discover route-fresh workers for Core startup while preserving workers that are already live.
+   *
+   * <p>Implementations capture active registrations before waiting, count a registration as fresh
+   * when it is new or its heartbeat sequence advances, then expire only captured registrations that
+   * remain unchanged. The minimum count is a soft target: timeout may return a partial list.
+   * Snapshot failures propagate; interrupted discovery skips cleanup.
+   */
+  List<ConnectInstanceInfo> getRoutableInstancesForStartup(
+      Duration freshnessWait, int minimumCount);
 
   /** Get all routable instance IDs. */
   default List<String> getRoutableInstanceIds(Duration freshnessWait) {
@@ -59,7 +64,4 @@ public interface ConnectInstanceResolver {
         .map(ConnectInstanceInfo::instanceId)
         .orElseThrow(() -> new IllegalStateException("No routable Connect instances registered"));
   }
-
-  /** Clear the Connect instance health registry so only new heartbeats satisfy readiness. */
-  default void clearInstanceRegistry() {}
 }

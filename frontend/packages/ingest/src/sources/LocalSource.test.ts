@@ -10,6 +10,7 @@ vi.mock("js-logger", () => ({
 }));
 
 import { LocalSource, db } from "./LocalSource";
+import { testElementTypes } from "../test-support/element-types";
 
 function makeCircle(objectId = "event-1", revId = "rev-1") {
     return Circle.create({
@@ -29,7 +30,7 @@ describe("LocalSource", () => {
         const put = vi.spyOn(db.elements, "put").mockResolvedValue("local\0event-1");
         const element = makeCircle();
 
-        new LocalSource(localEventSource).persist(element);
+        new LocalSource(localEventSource, testElementTypes()).persist(element);
 
         expect(put).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -50,7 +51,7 @@ describe("LocalSource", () => {
 
         // persist() is fire-and-forget but the internal promise should resolve.
         // Flush the microtask queue so the .then() branch runs.
-        new LocalSource(localEventSource).persist(element);
+        new LocalSource(localEventSource, testElementTypes()).persist(element);
         await Promise.resolve();
         // No assertion needed beyond "did not throw / did not warn" —
         // if put rejects, logger.warn fires; we just confirm the happy path.
@@ -66,7 +67,7 @@ describe("LocalSource", () => {
         vi.spyOn(db.elements, "where").mockReturnValue({ equals } as never);
 
         const handler = vi.fn();
-        const source = new LocalSource(localEventSource).bind(handler);
+        const source = new LocalSource(localEventSource, testElementTypes()).bind(handler);
         source.enable();
 
         await Promise.resolve();
@@ -101,7 +102,7 @@ describe("LocalSource", () => {
         const where = vi.spyOn(db.elements, "where").mockReturnValue({ equals } as never);
         const handler = vi.fn();
 
-        const source = new LocalSource(localEventSource).bind(handler);
+        const source = new LocalSource(localEventSource, testElementTypes()).bind(handler);
         source.enable();
 
         await Promise.resolve();
@@ -123,6 +124,36 @@ describe("LocalSource", () => {
         expect(source.state).toBe("enabled");
     });
 
+    it("leaves a row of a type no owner registered in IndexedDB, off the map", async () => {
+        const circle = makeCircle("event-off", "rev-off");
+        const feature = circle.toFeature();
+        const row = {
+            ...feature,
+            properties: {
+                opencop: {
+                    ...feature.properties.opencop,
+                    element: { ...feature.properties.opencop.element, type: "acme.off:zone" },
+                },
+            },
+            key: circle.key,
+            source: localEventSource,
+        };
+        const toArray = vi.fn().mockResolvedValue([row]);
+        const equals = vi.fn().mockReturnValue({ toArray });
+        vi.spyOn(db.elements, "where").mockReturnValue({ equals } as never);
+        const put = vi.spyOn(db.elements, "put");
+        const remove = vi.spyOn(db.elements, "delete");
+        const handler = vi.fn();
+
+        const source = new LocalSource(localEventSource, testElementTypes()).bind(handler);
+        source.enable();
+        await vi.waitFor(() => expect(source.state).toBe("enabled"));
+
+        expect(handler).not.toHaveBeenCalled();
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+    });
+
     it("returns to enabled when persisted element hydration fails", async () => {
         const failure = new Error("indexeddb unavailable");
         const toArray = vi.fn().mockRejectedValue(failure);
@@ -130,7 +161,7 @@ describe("LocalSource", () => {
         vi.spyOn(db.elements, "where").mockReturnValue({ equals } as never);
 
         const handler = vi.fn();
-        const source = new LocalSource(localEventSource).bind(handler);
+        const source = new LocalSource(localEventSource, testElementTypes()).bind(handler);
         source.enable();
 
         await Promise.resolve();
@@ -152,7 +183,7 @@ describe("LocalSource", () => {
         const equals = vi.fn().mockReturnValue({ toArray });
         vi.spyOn(db.elements, "where").mockReturnValue({ equals } as never);
 
-        const source = new LocalSource(localEventSource);
+        const source = new LocalSource(localEventSource, testElementTypes());
         source.enable();
         source.disable();
         rejectLoad(failure);

@@ -4,7 +4,7 @@
 import { nativeOwner } from "~/features/contributions/contribution-guard";
 import { act, render, screen } from "~/test";
 import { withPlugins } from "~/test/plugins";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     CircleGeometry,
     Element,
@@ -18,9 +18,9 @@ import {
     PolylineGeometry,
     type PartialOCFeature,
 } from "@opencop/elements";
-import { registerDetailsHeader } from "~/features/contributions/details-registry";
+
 import { resolveMediaIcon } from "~/plugins/media-icons/media-icon";
-import { registerElementMapper } from "~/features/contributions/element-mapper-registry";
+import { ownElementTypes } from "~/test/element-types";
 import type { ReactNode } from "react";
 import { cachedImage } from "@opencop/ui";
 
@@ -34,6 +34,7 @@ import { cachedImage } from "@opencop/ui";
 const fallbackPreview = vi.fn((): CanvasImageSource | null => null);
 import { i18n } from "~/i18n/config";
 import { EventsHeader } from "./EventsHeader";
+import { registerDetailsHeader, registerElementMapper } from "~/test/registries";
 
 vi.mock("./detail/LayerIndicator", () => ({
     LayerIndicator: () => null,
@@ -99,18 +100,24 @@ function renderHeader(element: Element) {
 // The header resolves its thumbnail through the renderer registry and its glyph
 // and frame through the details-header registry, so the subjects must be
 // registered: the real shapes subject, and stand-ins for what media icons and
-// symbology register (the symbol renderers and the graphic's frameless header).
+// the symbol and graphic plugins register (the symbol renderers and the graphic's
+// frameless header).
 const disposers: Array<() => void> = [];
 
-beforeAll(() => {
+beforeEach(() => {
     disposers.push(
-        registerElementMapper(nativeOwner("opencop.test"), {
+        ownElementTypes({
+            "media-icon": "opencop.media-icons",
+            symbol: "opencop.mil-symbols",
+            graphic: "acme.graphics",
+        }),
+        registerElementMapper(nativeOwner("opencop.media-icons"), {
             type: "media-icon",
             map: () => [],
             preview: (element: Element) =>
                 cachedImage(resolveMediaIcon((element.getStyle() as MediaIconStyle).getHref()).url),
         }),
-        registerElementMapper(nativeOwner("opencop.test"), {
+        registerElementMapper(nativeOwner("opencop.mil-symbols"), {
             type: "symbol",
             map: () => [],
             preview: fallbackPreview,
@@ -119,8 +126,8 @@ beforeAll(() => {
     );
 });
 
-afterAll(() => {
-    for (const dispose of disposers.splice(0)) dispose();
+afterEach(() => {
+    for (const dispose of disposers.splice(0).reverse()) dispose();
 });
 
 // happy-dom reports an image it never loads as complete with no width, which

@@ -8,17 +8,19 @@ import {
 } from "./ConnectionIntegrationStatus";
 import { useConnectionIntegration } from "./use-connection-integration.hook";
 import type { ConnectionState, DataSourceRole, MapperProfile, MyDataSource } from "@opencop/api";
-import {
-    DetailTable,
-    DrawerSideNavLayout,
-    ResourceTypeBadge,
-    useDefaultVisibleRow,
-} from "@opencop/ui";
+import { DrawerSideNavLayout, ResourceTypeBadge } from "@opencop/ui";
 import type { DrawerSideNavSection } from "@opencop/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { FaArchive, FaLayerGroup, FaPencilAlt, FaPlay, FaStop } from "react-icons/fa";
+import {
+    FaArchive,
+    FaLayerGroup,
+    FaObjectGroup,
+    FaPencilAlt,
+    FaPlay,
+    FaStop,
+} from "react-icons/fa";
 import { TbUserFilled } from "react-icons/tb";
 import { useIsAdmin } from "~/features/auth/use-is-admin.hook";
 import { ConnectionStatusIndicator } from "~/features/websocket/ConnectionStatusIndicator";
@@ -40,9 +42,14 @@ import { profileQueries } from "../data-source-profiles.queries";
 import { DataSourceAccessModeStatus } from "../DataSourceAccessModeStatus";
 import { DATA_SOURCE_ROLE_CONFIG, isConnected } from "../data-sources.util";
 import type { MyDataSourceModalState } from "../MyDataSourceDrawer";
-import { MyDataSourceEditContent } from "./MyDataSourceEditContent";
+import { useConnectionSettingsSection } from "./use-connection-settings-section.hook";
+import { useDataSourceExtensionSections } from "./use-data-source-extension-sections.hook";
+import { ConnectionOverview } from "./ConnectionOverview";
+import { useMapVisibilityRow } from "~/features/drawers/use-map-visibility-row.hook";
+import { OVERVIEW_EDIT_KEYS } from "./connection-overview.util";
 import { DataSourceUsersSection } from "./DataSourceUsersSection";
 import { DataSourceLayersSection } from "./DataSourceLayersSection";
+import { DataSourceObjectGroupsSection } from "./DataSourceObjectGroupsSection";
 import { resolveCapabilityCheck } from "../data-source-access.policy";
 
 const SOURCE_BADGE_CONFIG = ENTITY_BADGE_CONFIG.source;
@@ -89,6 +96,7 @@ export function MyDataSourceDrawerContent({
     const queryClient = useQueryClient();
     const { mode, toView, toEdit } = useViewMode();
     const editing = mode === "edit";
+    const [settingsLocked, setSettingsLocked] = useState(false);
     const {
         data: connection,
         isLoadingError: connectionFailed,
@@ -123,7 +131,6 @@ export function MyDataSourceDrawerContent({
     const { mutateAsync: reconnect, isPending: isReconnecting } = useMutation(
         dataSourceMutations.reconnect(queryClient),
     );
-    const { mutate: update } = useMutation(dataSourceMutations.update(queryClient));
     const roleConfig = DATA_SOURCE_ROLE_CONFIG[dataSource.role as DataSourceRole] ?? {
         colorPalette: "gray",
     };
@@ -137,21 +144,18 @@ export function MyDataSourceDrawerContent({
         loadFailed: connectionFailed,
     });
 
-    const defaultVisibleRow = useDefaultVisibleRow({
-        checked: dataSource.defaultVisible,
-        disabled: !canEditMetadata || isArchived,
-        onCheckedChange: (checked) =>
-            update({ id: dataSource.serverId, data: { defaultVisible: checked } }),
-    });
+    const defaultVisibleRow = useMapVisibilityRow(
+        connection?.defaultVisible ?? dataSource.defaultVisible,
+    );
 
     // The connection detail is fresher than the list row once it has loaded.
     const auditRows = useAuditRows(connection ?? dataSource, timezone, "dataSource");
 
     const rows = [
-        { key: "name", label: t("common.name"), value: dataSource.serverName },
+        { key: OVERVIEW_EDIT_KEYS.name, label: t("common:name"), value: dataSource.serverName },
         {
             key: "status",
-            label: t("common.status"),
+            label: t("common:status"),
             value: (
                 <ConnectionStatusIndicator
                     // State and reason from one payload, so a stale list state can't pair with a fresh reason.
@@ -175,7 +179,7 @@ export function MyDataSourceDrawerContent({
             value: transportType,
         },
         {
-            key: "accessMode",
+            key: OVERVIEW_EDIT_KEYS.access,
             label: t("admin.accessMode"),
             value: (
                 <DataSourceAccessModeStatus
@@ -187,14 +191,14 @@ export function MyDataSourceDrawerContent({
             ),
         },
         {
-            key: "mapper",
+            key: OVERVIEW_EDIT_KEYS.mapper,
             label: t("admin.mapper"),
             value: mapperRowValue(mapper),
         },
         ...(egressMapperId
             ? [
                   {
-                      key: "egressMapper",
+                      key: OVERVIEW_EDIT_KEYS.egressMapper,
                       label: t("connectionSetup.egressMapper"),
                       value: mapperRowValue(egressMapper),
                   },
@@ -230,12 +234,40 @@ export function MyDataSourceDrawerContent({
                 integration={integration}
                 unavailable={integrationUnavailable}
             />
-            <DetailTable rows={rows} compact />
+            <ConnectionOverview
+                id={dataSource.serverId}
+                name={connection?.name ?? dataSource.serverName}
+                access={access}
+                defaultVisible={connection?.defaultVisible ?? dataSource.defaultVisible}
+                transportType={transportType}
+                setup={connection ? (connection.setup ?? null) : undefined}
+                mapperName={mapper.name}
+                egressMapperName={egressMapper.name}
+                rows={rows}
+                editing={editing}
+                onDone={toView}
+            />
         </>
     );
 
+    const settingsSection = useConnectionSettingsSection({
+        connection,
+        canEdit: canEditMetadata,
+        archived: isArchived,
+        onLockedChange: setSettingsLocked,
+    });
+    const extensionSections = useDataSourceExtensionSections({
+        connection,
+        archived: isArchived,
+    });
+
+    const overviewSection = createOverviewSection(
+        t,
+        essentials,
+        t("drawerSections.entity.dataSource"),
+    );
     const sections: DrawerSideNavSection[] = [
-        createOverviewSection(t, essentials, t("drawerSections.entity.dataSource")),
+        overviewSection,
         {
             key: "users",
             label: t("dataSources.users"),
@@ -260,6 +292,14 @@ export function MyDataSourceDrawerContent({
             ),
         },
     ];
+    sections.push({
+        key: "objectGroups",
+        label: t("dataSources.objectGroups.label"),
+        icon: <FaObjectGroup />,
+        content: <DataSourceObjectGroupsSection sourceId={dataSource.serverId} />,
+    });
+    if (settingsSection) sections.push(settingsSection);
+    sections.push(...extensionSections);
 
     return (
         <DrawerSideNavLayout
@@ -268,7 +308,7 @@ export function MyDataSourceDrawerContent({
             navLabel={t("adminNav.dataSource")}
             icon={<ResourceTypeIcon type="source" />}
             actions={
-                !isArchived && !editing ? (
+                !isArchived && !editing && !settingsLocked ? (
                     <>
                         <PanelExclusionDrawerButton id={dataSource.serverId} kind="dataSource" />
                         <DrawerToolbarButton
@@ -287,7 +327,7 @@ export function MyDataSourceDrawerContent({
                             onClick={toEdit}
                         />
                         <DrawerToolbarButton
-                            label={t("common.archive")}
+                            label={t("common:archive")}
                             icon={<FaArchive />}
                             disabled={!isOwner}
                             disabledReason={t("dataSources.ownerOnlyDelete")}
@@ -297,17 +337,10 @@ export function MyDataSourceDrawerContent({
                 ) : undefined
             }
             sections={sections}
-            editContent={
-                editing ? (
-                    <MyDataSourceEditContent
-                        dataSource={dataSource}
-                        connection={connection}
-                        mapperName={mapper.name}
-                        egressMapperName={egressMapper.name}
-                        onDone={toView}
-                    />
-                ) : undefined
-            }
+            // The Overview edits in place, and its Save and Cancel live inside it, so editing
+            // shows it whatever section the pencil was pressed from.
+            editContent={editing ? overviewSection.content : undefined}
+            locked={settingsLocked}
         />
     );
 }

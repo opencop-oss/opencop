@@ -65,7 +65,7 @@ export function AdminGroupEditContent({ group, onDone }: AdminGroupEditContentPr
                         <Field.RequiredIndicator />
                     </Field.Label>
                     <Input {...register("name")} placeholder={t("adminGroups.enterGroupName")} />
-                    <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                    <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                 </Field.Root>
 
                 <Field.Root>

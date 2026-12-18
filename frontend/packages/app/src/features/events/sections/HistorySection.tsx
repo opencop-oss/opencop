@@ -9,12 +9,19 @@ import { LuSettings2 } from "react-icons/lu";
 import { useQuery } from "@tanstack/react-query";
 import { eventQueries } from "../events.queries";
 import { ApiError } from "@opencop/api";
-import { AccentHeading, SettingsPopover, Tooltip } from "@opencop/ui";
+import {
+    COLLAPSIBLE_SECTION_LIST_CSS,
+    CollapsibleSections,
+    Section,
+    SettingsPopover,
+    OcTooltip,
+} from "@opencop/ui";
 import {
     transformFeaturesToHistory,
     extractTripWaypoints,
     calculateAdaptiveGapThresholds,
 } from "./history.util";
+import { EmptyHistoryState } from "./EmptyHistoryState";
 import { HistoryControls } from "./HistoryControls";
 import { HistoryTimeline } from "./HistoryTimeline";
 import { TripControlsContent, GapDetectionSettings } from "./TripControls";
@@ -99,62 +106,45 @@ export function HistorySection() {
     function renderContent() {
         if (isLoading) {
             return (
-                <VStack align="center" justify="center" py={8} flex={1}>
-                    <Spinner size="md" />
-                    <Text fontSize="sm" opacity={0.6} mt={2}>
+                <VStack align="center" justify="center" gap="1" py={4} flex={1}>
+                    <Spinner size="sm" />
+                    <Text fontSize="xs" opacity={0.6}>
                         {t("timeline.loadingHistory")}
                     </Text>
                 </VStack>
             );
         }
 
-        if (error) {
-            const isNoData = error instanceof ApiError && error.status === 404;
+        // A 404 means the event has no recorded history, which reads the same as an empty one.
+        const isNoData = error instanceof ApiError && error.status === 404;
+        if (error && !isNoData) {
             return (
-                <VStack align="center" justify="center" py={8} flex={1}>
-                    <Text
-                        fontSize="sm"
-                        opacity={isNoData ? 0.6 : undefined}
-                        color={isNoData ? undefined : "red.400"}
-                    >
-                        {isNoData ? t("timeline.noHistory") : t("timeline.failedToLoad")}
+                <VStack align="center" justify="center" gap="1" py={4} flex={1}>
+                    <Text fontSize="xs" color="red.400">
+                        {t("timeline.failedToLoad")}
                     </Text>
-                    <Text fontSize="xs" opacity={0.6}>
-                        {isNoData
-                            ? t("timeline.noHistoryDescription")
-                            : error instanceof Error
-                              ? error.message
-                              : t("errors.unknownError")}
+                    <Text fontSize="2xs" opacity={0.6}>
+                        {error instanceof Error ? error.message : t("errors.unknownError")}
                     </Text>
                 </VStack>
             );
         }
 
-        if (sortedHistory.length === 0) {
-            return (
-                <VStack align="center" justify="center" py={8} flex={1}>
-                    <Text fontSize="sm" opacity={0.6}>
-                        {t("timeline.noHistory")}
-                    </Text>
-                    <Text fontSize="xs" opacity={0.6}>
-                        {t("timeline.noHistoryDescription")}
-                    </Text>
-                </VStack>
-            );
-        }
+        if (isNoData || sortedHistory.length === 0) return <EmptyHistoryState />;
 
         return (
             <>
                 {rawData?.sampling && (
                     <Flex
-                        gap={3}
-                        fontSize="xs"
-                        opacity={0.6}
+                        gap={2}
+                        fontSize="2xs"
+                        color="fg.muted"
                         flexWrap="wrap"
                         align="center"
                         justify="space-between"
+                        mb={1}
                     >
-                        <Flex gap={3} flexWrap="wrap" align="center">
+                        <Flex gap={1.5} flexWrap="wrap" align="center">
                             <Text>
                                 {t("timeline.samplingInfo", {
                                     used: rawData.sampling.usedPointsReturned,
@@ -177,10 +167,10 @@ export function HistorySection() {
                         <Flex
                             as="button"
                             align="center"
-                            gap={2}
-                            px={2}
-                            py={1}
-                            borderRadius="md"
+                            gap={1}
+                            h="6"
+                            px={1.5}
+                            borderRadius="sm"
                             bg="glass.subtle"
                             cursor="pointer"
                             transition="all 0.2s ease-out"
@@ -191,9 +181,9 @@ export function HistorySection() {
                         >
                             <Icon
                                 as={sortOrder === "newest" ? FaSortAmountDown : FaSortAmountUp}
-                                boxSize={3}
+                                boxSize={2.5}
                             />
-                            <Text fontSize="xs" fontWeight={500}>
+                            <Text fontSize="2xs" fontWeight={500}>
                                 {sortOrder === "newest"
                                     ? t("timeline.newestFirst")
                                     : t("timeline.oldestFirst")}
@@ -207,57 +197,61 @@ export function HistorySection() {
     }
 
     return (
-        <VStack gap="4" paddingBottom={3} height="100%" align="stretch">
-            {/* Timeline Settings */}
-            <HistoryControls
-                maxPoints={params.maxPoints}
-                onApply={(fromDate, toDate, maxPoints) => {
-                    deactivateTrip();
-                    setParams({ fromDate, toDate, maxPoints });
-                }}
-            />
+        <CollapsibleSections>
+            <VStack
+                gap="0"
+                paddingBottom={2}
+                height="100%"
+                align="stretch"
+                css={COLLAPSIBLE_SECTION_LIST_CSS}
+            >
+                {/* Timeline Settings */}
+                <HistoryControls
+                    maxPoints={params.maxPoints}
+                    onApply={(fromDate, toDate, maxPoints) => {
+                        deactivateTrip();
+                        setParams({ fromDate, toDate, maxPoints });
+                    }}
+                />
 
-            {/* Trip Playback Controls */}
-            {tripWaypoints.length >= 2 && (
-                <VStack gap={3} align="stretch">
-                    <AccentHeading>
-                        <Flex align="center" gap={2}>
-                            {t("timeline.tripPlayback")}
-                            {trip.active && (
+                {/* Trip Playback Controls */}
+                {tripWaypoints.length >= 2 && (
+                    <Section
+                        heading={t("timeline.tripPlayback")}
+                        actions={
+                            trip.active && (
                                 <SettingsPopover
                                     title={t("timeline.gapDetection")}
                                     placement="bottom-start"
                                     content={<GapDetectionSettings />}
                                 >
-                                    <Tooltip content={t("timeline.gapDetection")}>
+                                    <OcTooltip content={t("timeline.gapDetection")}>
                                         <Box as="span" display="inline-flex">
                                             <Popover.Trigger asChild>
                                                 <IconButton
                                                     aria-label={t("timeline.gapDetection")}
-                                                    size="xs"
-                                                    variant="ghost"
+                                                    size="panelIcon"
+                                                    variant="toolbar"
                                                 >
                                                     <LuSettings2 />
                                                 </IconButton>
                                             </Popover.Trigger>
                                         </Box>
-                                    </Tooltip>
+                                    </OcTooltip>
                                 </SettingsPopover>
-                            )}
-                        </Flex>
-                    </AccentHeading>
-                    <TripControlsContent
-                        waypoints={tripWaypoints}
-                        displayName={details?.displayName || "Trip"}
-                    />
-                </VStack>
-            )}
+                            )
+                        }
+                    >
+                        <TripControlsContent
+                            waypoints={tripWaypoints}
+                            displayName={details?.displayName || "Trip"}
+                        />
+                    </Section>
+                )}
 
-            {/* History Log */}
-            <VStack gap={3} align="stretch">
-                <AccentHeading>{t("timeline.historyLog")}</AccentHeading>
-                {renderContent()}
+                {/* History Log */}
+                <Section heading={t("timeline.historyLog")}>{renderContent()}</Section>
             </VStack>
-        </VStack>
+        </CollapsibleSections>
     );
 }

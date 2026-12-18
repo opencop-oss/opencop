@@ -3,8 +3,6 @@
 
 package com.opencop.core.api.event.business.usecase.event;
 
-import static com.opencop.core.api.event.ports.business.usecase.EventExceptionCodes.INTERNAL_ERROR;
-
 import com.opencop.core.api.event.business.policy.BroadcastEventValidation;
 import com.opencop.core.api.event.business.policy.SourceBroadcastPolicy;
 import com.opencop.core.api.event.ports.business.usecase.EventBroadcaster;
@@ -15,7 +13,6 @@ import com.opencop.core.sdk.model.job.JobIssuer;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance.FeatureSourceKind;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
-import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import java.util.UUID;
 import org.geojson.Feature;
 import org.springframework.http.HttpStatus;
@@ -83,15 +80,6 @@ public class SourceBroadcastEventHandler implements EventBroadcaster<String> {
       throw e;
     }
 
-    OpenCopProperties properties = OpenCopPropertiesParser.readFromFeature(latestFeature);
-    if (properties == null) {
-      throw new GlobalOpenCopException(
-          INTERNAL_ERROR.code(), "Could not parse properties", HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    BroadcastEventValidation.assertSourceMatching(sourceId, "target source", properties);
-    publisher.assertObjectIdMatching(objectId, properties);
-
-    publisher.markStaleAndPublish(
-        sourceId, objectId, latestFeature, properties, FeatureSourceKind.DATA_SOURCE);
+    publisher.markStaleAndPublish(sourceId, objectId, latestFeature, FeatureSourceKind.DATA_SOURCE);
   }
 }

@@ -686,6 +686,7 @@ class XmlDynamicMapperEngineTest {
 
   private MappingResponse map(String xml, DynamicMapper profile) {
     return facade.map(
-        new MappingRequest(TEST_PROPERTIES, profile, xml.getBytes(StandardCharsets.UTF_8)));
+        new MappingRequest(
+            UUID.randomUUID(), TEST_PROPERTIES, profile, xml.getBytes(StandardCharsets.UTF_8)));
   }
 }

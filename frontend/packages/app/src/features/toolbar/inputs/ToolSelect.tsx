@@ -5,17 +5,17 @@ import type { ReactElement } from "react";
 import type { SelectStyleSpec } from "../specs";
 import { OcTabSelect } from "@opencop/ui";
 import { Box } from "@chakra-ui/react";
-import { useStyleValue, createStyleChangeHandler } from "../tool.hooks";
+import { useStyleValue, useStyleChangeHandler } from "../tool.hooks";
 
 export function ToolSelect({
     spec,
-    toolKey,
+    elementType,
 }: {
     spec: SelectStyleSpec;
-    toolKey: string;
+    elementType: string;
 }): ReactElement {
-    const value = useStyleValue(toolKey, spec.label, spec.input.defaultValue);
-    const onChange = createStyleChangeHandler(spec.input, toolKey, spec.label);
+    const value = useStyleValue(elementType, spec.label, spec.input.defaultValue);
+    const onChange = useStyleChangeHandler(spec.input, elementType, spec.label);
 
     return (
         <Box w="2xs">

@@ -61,8 +61,13 @@ public final class ResourceLifecyclePolicy {
 
   public static void assertDataSourceActive(Instant archivedAt, String operation) {
     if (archivedAt != null) {
-      throw new GlobalOpenCopException(
-          ARCHIVED_DATA_SOURCE_MESSAGE + OPERATION_PREFIX + operation, LIFECYCLE_CONFLICT_STATUS);
+      throw archivedDataSource(operation);
     }
+  }
+
+  /** How an operation on an archived data source is refused. */
+  public static GlobalOpenCopException archivedDataSource(String operation) {
+    return new GlobalOpenCopException(
+        ARCHIVED_DATA_SOURCE_MESSAGE + OPERATION_PREFIX + operation, LIFECYCLE_CONFLICT_STATUS);
   }
 }

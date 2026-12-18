@@ -4,10 +4,38 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { API_BASE, HttpResponse, http, server } from "~/test";
 import {
+    configureConnection,
     createConnectionV2,
     patchDataSource,
     type CreateTcpConnectionRequest,
 } from "./data-sources";
+
+describe("configureConnection", () => {
+    it("patches the v2 configuration endpoint with the access change", async () => {
+        const updated = {
+            id: "source-1",
+            name: "Source",
+            state: "CONNECTED",
+            access: "RW",
+            transportType: "TCP",
+            defaultVisible: true,
+        };
+        let requestBody: unknown;
+        server.use(
+            http.patch(
+                `${API_BASE.replace(/\/v1$/, "/v2")}/connections/source-1/configuration`,
+                async ({ request }) => {
+                    requestBody = await request.json();
+                    return HttpResponse.json(updated);
+                },
+            ),
+        );
+        const change = { access: "RW", mapperId: "mapper-1", egressMapperId: "egress-1" } as const;
+
+        await expect(configureConnection("source-1", change)).resolves.toEqual(updated);
+        expect(requestBody).toEqual(change);
+    });
+});
 
 describe("patchDataSource", () => {
     it("sends access metadata and ignores a successful response body", async () => {

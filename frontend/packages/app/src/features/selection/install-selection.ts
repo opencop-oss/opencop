@@ -3,6 +3,7 @@
 
 import { registerEscapeClaimant } from "~/features/map/interaction-runtime/arbitration/escape-claimants";
 import { clearAreaSelection, hasAreaSelection } from "./area-selection.store";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 /**
  * The selection feature's install-time act: the area selection as an Escape
@@ -20,8 +21,8 @@ import { clearAreaSelection, hasAreaSelection } from "./area-selection.store";
  * installers live for the app's lifetime), but the shape is the one an
  * HMR-safe root will need.
  */
-export function installSelection(): () => void {
-    return registerEscapeClaimant("area-selection", {
+export function installSelection(interaction: InteractionRuntime): () => void {
+    return registerEscapeClaimant(interaction, "area-selection", {
         isActive: hasAreaSelection,
         dismiss: clearAreaSelection,
     });

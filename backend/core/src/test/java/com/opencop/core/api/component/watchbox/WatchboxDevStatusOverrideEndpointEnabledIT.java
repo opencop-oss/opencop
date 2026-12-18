@@ -288,6 +288,8 @@ class WatchboxDevStatusOverrideEndpointEnabledIT extends AbstractWebIT {
   @AfterEach
   void tearDown() {
     resetWatchboxes();
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   private UUID createWatchbox() throws Exception {

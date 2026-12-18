@@ -36,7 +36,7 @@ import { HlsPlayer } from "./HlsPlayer";
 
 const RTSP_URL = "rtsp://host/stream";
 const RTSPS_URL = "rtsps://host/stream";
-const SRT_URL = "srt://host:9000?streamid=compass";
+const SRT_URL = "srt://host:9000?streamid=feed1";
 const HLS_URL = "https://cdn.example.com/stream.m3u8";
 
 // POST /events/:sourceId/:objectId/attachments/:attachmentId/stream/prepare

@@ -21,9 +21,11 @@ import com.opencop.websocket.ports.business.usecase.watchbox.WatchboxSubscribeAu
 import com.opencop.websocket.ports.gateway.websocket.SocketProducer;
 import com.opencop.websocket.technical.spring.listener.HistoryEventsListener;
 import com.opencop.websocket.technical.spring.listener.NotificationsListener;
+import com.opencop.websocket.technical.spring.listener.OrderedRedisListenerRegistration;
 import com.opencop.websocket.technical.spring.listener.RealTimeEventsListener;
 import com.opencop.websocket.technical.spring.listener.RedisListenerRegistration;
 import com.opencop.websocket.technical.spring.listener.WatchboxAlertsListener;
+import com.opencop.websocket.technical.spring.websocket.SessionSubscriptionRevoker;
 import com.opencop.websocket.technical.spring.websocket.WatchboxSubscriptionReauthorizer;
 import com.opencop.websocket.technical.spring.websocket.WsSessionRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -33,6 +35,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
@@ -97,6 +100,23 @@ public class CacheConfig {
     return container;
   }
 
+  /**
+   * Calls the ordered registrations' listeners on the subscription's own thread, so each receives
+   * its channel's messages one at a time, in the order they arrive.
+   */
+  @Bean
+  RedisMessageListenerContainer orderedRedisMessageListenerContainer(
+      RedisConnectionFactory connectionFactory,
+      List<OrderedRedisListenerRegistration> registrations) {
+    var container = new RedisMessageListenerContainer();
+    container.setConnectionFactory(connectionFactory);
+    container.setTaskExecutor(new SyncTaskExecutor());
+    for (var registration : registrations) {
+      container.addMessageListener(registration.listener(), registration.topic());
+    }
+    return container;
+  }
+
   @Bean
   public RedisListenerRegistration realTimeEventsListener(
       ObjectMapper om, EventHandler<List<String>> handler) {
@@ -125,12 +145,14 @@ public class CacheConfig {
   WatchboxSubscriptionReauthorizer watchboxSubscriptionReauthorizer(
       WsSessionRegistry sessionRegistry,
       WatchboxSubscribeAuthorizer watchboxSubscribeAuthorizer,
+      SessionSubscriptionRevoker subscriptionRevoker,
       MeterRegistry meterRegistry,
       Clock clock,
       @Value("${opencop.watchbox.subscription-reauth-interval}") Duration reauthInterval) {
     return new WatchboxSubscriptionReauthorizer(
         sessionRegistry,
         watchboxSubscribeAuthorizer,
+        subscriptionRevoker,
         meterRegistry,
         clock,
         reauthInterval,

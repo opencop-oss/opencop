@@ -1,8 +1,16 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { dismissEscapeSlot, isEscapeSlotActive, registerEscapeClaimant } from "./escape-claimants";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 /**
  * The Escape channel's registry: claiming is open, ordering is closed. A party
@@ -16,8 +24,11 @@ const claimant = (active: boolean) => ({
 });
 
 const disposers: Array<() => void> = [];
-const register = (...args: Parameters<typeof registerEscapeClaimant>) => {
-    const dispose = registerEscapeClaimant(...args);
+const register = (
+    slot: Parameters<typeof registerEscapeClaimant>[1],
+    claimant: Parameters<typeof registerEscapeClaimant>[2],
+) => {
+    const dispose = registerEscapeClaimant(rt, slot, claimant);
     disposers.push(dispose);
     return dispose;
 };
@@ -28,28 +39,28 @@ afterEach(() => {
 
 describe("registerEscapeClaimant", () => {
     it("an empty slot holds nothing and dismisses nothing", () => {
-        expect(isEscapeSlotActive("map-selection")).toBe(false);
-        expect(dismissEscapeSlot("map-selection")).toBe(false);
+        expect(isEscapeSlotActive(rt, "map-selection")).toBe(false);
+        expect(dismissEscapeSlot(rt, "map-selection")).toBe(false);
     });
 
     it("reports the claimant's activity and runs its dismissal — knowing nothing else about it", () => {
         const c = claimant(true);
         register("map-selection", c);
 
-        expect(isEscapeSlotActive("map-selection")).toBe(true);
-        expect(dismissEscapeSlot("map-selection")).toBe(true);
+        expect(isEscapeSlotActive(rt, "map-selection")).toBe(true);
+        expect(dismissEscapeSlot(rt, "map-selection")).toBe(true);
         expect(c.dismiss).toHaveBeenCalledTimes(1);
     });
 
     it("an inactive claimant leaves its slot inactive", () => {
         register("area-selection", claimant(false));
-        expect(isEscapeSlotActive("area-selection")).toBe(false);
+        expect(isEscapeSlotActive(rt, "area-selection")).toBe(false);
     });
 
     it("the disposer withdraws the claimant", () => {
         const dispose = register("session", claimant(true));
         dispose();
-        expect(isEscapeSlotActive("session")).toBe(false);
+        expect(isEscapeSlotActive(rt, "session")).toBe(false);
     });
 
     it("a second registration replaces the first, and the first's stale disposer cannot evict it", () => {
@@ -60,8 +71,8 @@ describe("registerEscapeClaimant", () => {
 
         disposeFirst();
 
-        expect(isEscapeSlotActive("surface")).toBe(true);
-        dismissEscapeSlot("surface");
+        expect(isEscapeSlotActive(rt, "surface")).toBe(true);
+        dismissEscapeSlot(rt, "surface");
         expect(second.dismiss).toHaveBeenCalledTimes(1);
         expect(first.dismiss).not.toHaveBeenCalled();
     });
@@ -69,8 +80,8 @@ describe("registerEscapeClaimant", () => {
     it("slots are independent", () => {
         register("session", claimant(true));
         register("area-selection", claimant(false));
-        expect(isEscapeSlotActive("session")).toBe(true);
-        expect(isEscapeSlotActive("area-selection")).toBe(false);
-        expect(isEscapeSlotActive("map-selection")).toBe(false);
+        expect(isEscapeSlotActive(rt, "session")).toBe(true);
+        expect(isEscapeSlotActive(rt, "area-selection")).toBe(false);
+        expect(isEscapeSlotActive(rt, "map-selection")).toBe(false);
     });
 });

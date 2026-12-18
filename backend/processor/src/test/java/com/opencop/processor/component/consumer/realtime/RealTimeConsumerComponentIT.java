@@ -297,9 +297,9 @@ class RealTimeConsumerComponentIT extends AbstractProcessorKafkaComponentIT {
       long deadlineNanos = System.nanoTime() + ASYNC_TIMEOUT.toNanos();
       while (System.nanoTime() < deadlineNanos) {
         var records = consumer.poll(Duration.ofMillis(250));
-        for (var record : records) {
-          if (expectedKey.equals(record.key())) {
-            return record;
+        for (var consumerRecord : records) {
+          if (expectedKey.equals(consumerRecord.key())) {
+            return consumerRecord;
           }
         }
       }

@@ -76,7 +76,7 @@ export function DescriptorField({ field }: DescriptorFieldProps) {
                             flex={1}
                         />
                         <IconButton
-                            aria-label={showSecret ? t("common.hide") : t("common.show")}
+                            aria-label={showSecret ? t("common:hide") : t("common:show")}
                             variant="outline"
                             size="md"
                             onClick={() => setShowSecret(!showSecret)}

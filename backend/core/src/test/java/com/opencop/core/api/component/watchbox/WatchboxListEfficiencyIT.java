@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.opencop.core.api.component.support.AbstractWebIT;
 import com.opencop.core.api.component.support.JdbcStatementCounter;
+import com.opencop.core.api.component.support.fixture.ConnectionFixtures;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.component.ComponentWebIT;
 import com.opencop.core.sdk.component.security.TestAuthentications;
@@ -86,6 +87,8 @@ class WatchboxListEfficiencyIT extends AbstractWebIT {
     // The seeded boxes reference layers and later suites reset layers with a bare DELETE, so clear
     // them before the next suite runs.
     resetAll();
+    // Other component suites share this database without resetting connection fixtures.
+    new ConnectionFixtures(jdbcTemplate, dataSourceRepository, objectMapper).reset();
   }
 
   @Test

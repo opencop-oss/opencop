@@ -15,7 +15,13 @@ import {
     API_BASE,
 } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Element as OcElement, getElementKey, IconStyle, PointGeometry } from "@opencop/elements";
+import {
+    Element as OcElement,
+    getElementKey,
+    IconStyle,
+    localEventSource,
+    PointGeometry,
+} from "@opencop/elements";
 import * as opencopApi from "@opencop/api";
 import type { MyDataSource, MyLayerInfo } from "@opencop/api";
 import { useMapStore } from "~/features/map/core/map.store";
@@ -814,6 +820,40 @@ describe("SelectionPanel", () => {
             expect(calls).toEqual([]);
         });
 
+        it("moves focus to the selected tab when Copy becomes disabled while the dialog is open and it is cancelled", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeCopyable("Alpha")], []);
+            });
+            const { queryClient } = renderComponent({
+                myLayers: [...OWNER_OF_TEST_LAYER, EDITOR_LAYER],
+            });
+
+            const dialog = await openCopyDialog(user);
+            await user.click(within(dialog).getByRole("combobox", { name: "Destination layer" }));
+            await user.click(await screen.findByRole("option", { name: /Editor Layer/ }));
+
+            // A membership refetch demotes the user; Alpha stays ticked on the All tab.
+            act(() => {
+                queryClient.setQueryData(layerQueries.myList().queryKey, [EDITOR_LAYER]);
+            });
+            // The dialog is modal, so the toolbar button outside it is only reachable as hidden.
+            await waitFor(() => {
+                expect(
+                    screen.getByRole("button", { name: "Copy to layer", hidden: true }),
+                ).toBeDisabled();
+            });
+            await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Copy to layer" })).toBeNull();
+            });
+            // Returning to the disabled Copy button would leave focus on the body.
+            await waitFor(() => {
+                expect(screen.getByRole("tab", { name: /^All/ })).toHaveFocus();
+            });
+        });
+
         it("tells the user how many stale events will be skipped when some of the selection is fresh", async () => {
             const user = userEvent.setup();
             const calls = stubLayerCreate();
@@ -959,6 +999,585 @@ describe("SelectionPanel", () => {
                 }),
             );
             expect(calls).toEqual([]);
+        });
+    });
+    describe("Send to data source", () => {
+        const SEND_SOURCE: MyDataSource = {
+            ...OWNER_OF_TEST_DATA_SOURCE[0],
+            serverId: "send-source",
+            serverName: "Send Source",
+            access: "W",
+            role: "ADMIN",
+        };
+        const READ_ONLY_SOURCE: MyDataSource = {
+            ...SEND_SOURCE,
+            serverId: "read-source",
+            serverName: "Read Source",
+            access: "R",
+        };
+        const OTHER_SOURCE: MyDataSource = {
+            ...SEND_SOURCE,
+            serverId: "other-source",
+            serverName: "Other Source",
+        };
+        const EDITOR_SOURCE: MyDataSource = {
+            ...SEND_SOURCE,
+            serverId: "editor-source",
+            serverName: "Editor Source",
+            role: "EDITOR",
+        };
+
+        /** A real element: sending serializes it with `toFeature()`, which the plain-object `makeElement` lacks. */
+        function makeSendable(name: string, source = "test"): Element {
+            return new OcElement({
+                type: "symbol",
+                objectId: `${name.toLowerCase()}-object`,
+                source,
+                displayName: name,
+                geometry: new PointGeometry([5, 6]),
+                style: new IconStyle({ size: 1, angle: 0 }),
+            });
+        }
+
+        function stubPush() {
+            const calls: { sourceId: string; count: number }[] = [];
+            server.use(
+                http.post(
+                    `${API_BASE}/connections/:sourceId/events/push`,
+                    async ({ request, params }) => {
+                        const body = (await request.json()) as { features: unknown[] };
+                        calls.push({
+                            sourceId: String(params.sourceId),
+                            count: body.features.length,
+                        });
+                        return new HttpResponse(null, { status: 202 });
+                    },
+                ),
+            );
+            return calls;
+        }
+
+        async function openSendDialog(user: ReturnType<typeof userEvent.setup>) {
+            await user.click(screen.getByRole("button", { name: "Send to data source" }));
+            return screen.findByRole("dialog", { name: "Send to data source" });
+        }
+
+        it("disables the button and says why when the user can't write to any data source", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+
+            renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [READ_ONLY_SOURCE, EDITOR_SOURCE],
+            });
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            expect(sendButton).toBeDisabled();
+            const tooltipTrigger = sendButton.parentElement as HTMLElement;
+            const reason = "You don't have write access to any data source to send to";
+            expect(tooltipTrigger).toHaveAccessibleName(reason);
+            await user.hover(tooltipTrigger);
+            expect(await screen.findByText(reason)).toBeVisible();
+        });
+
+        it("is blocked, with the reason, while a checked event is on a layer or data source the user can't edit", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+
+            // No layer or data-source access to the event's own source, as for Copy.
+            renderComponent({ myDataSources: [SEND_SOURCE] });
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            expect(sendButton).toBeDisabled();
+            const reason =
+                "1 selected event is on a layer or data source you can't edit. Use the Can edit tab or deselect it to send.";
+            expect(sendButton.parentElement).toHaveAccessibleName(reason);
+            await user.hover(sendButton.parentElement as HTMLElement);
+            expect(await screen.findByText(reason)).toBeVisible();
+        });
+
+        it("is available on the Can edit tab of a mixed selection", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore
+                    .getState()
+                    .select([makeSendable("Alpha"), makeSendable("Bravo", "elsewhere")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            expect(screen.getByRole("button", { name: "Send to data source" })).toBeDisabled();
+            await user.click(screen.getByRole("tab", { name: /Can edit/ }));
+            expect(screen.getByRole("button", { name: "Send to data source" })).toBeEnabled();
+        });
+
+        it("lists only writable data sources the user administers", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [SEND_SOURCE, READ_ONLY_SOURCE, EDITOR_SOURCE],
+            });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+
+            expect(await screen.findByRole("option", { name: "Send Source" })).toBeVisible();
+            expect(screen.queryByRole("option", { name: "Read Source" })).toBeNull();
+            expect(screen.queryByRole("option", { name: "Editor Source" })).toBeNull();
+        });
+
+        it("keeps Send disabled until a destination is chosen, then sends to it and closes", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore
+                    .getState()
+                    .select([makeSendable("Alpha"), makeSendable("Bravo")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const dialog = await openSendDialog(user);
+            expect(
+                within(dialog).getByText(
+                    "Send 2 selected items to the data source below? The originals stay where they are.",
+                ),
+            ).toBeVisible();
+            expect(within(dialog).getByRole("button", { name: "Send" })).toBeDisabled();
+
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+            await waitFor(() => {
+                expect(calls).toEqual([{ sourceId: "send-source", count: 2 }]);
+            });
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            expect(mockShowToast).toHaveBeenCalledWith(
+                expect.objectContaining({ type: "success", title: "Sent to Send Source" }),
+            );
+            // Sending is additive: the originals stay in the panel.
+            expect(useAreaSelectionStore.getState().elements).toHaveLength(2);
+        });
+
+        it("opens with no destination chosen after a previous choice was cancelled", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const first = await openSendDialog(user);
+            await user.click(
+                within(first).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            expect(within(first).getByRole("button", { name: "Send" })).toBeEnabled();
+            await user.click(within(first).getByRole("button", { name: "Cancel" }));
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+
+            const second = await openSendDialog(user);
+            expect(within(second).getByRole("button", { name: "Send" })).toBeDisabled();
+            expect(calls).toEqual([]);
+        });
+
+        it("closes with a warning toast, not silently, when the checked items vanish before Send runs", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            const alpha = makeSendable("Alpha");
+            act(() => {
+                useAreaSelectionStore.getState().select([alpha], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            // Something unticks the selection while the dialog is open.
+            act(() => {
+                useAreaSelectionStore.getState().setChecked([getElementKey(alpha)], false);
+            });
+            await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            expect(mockShowToast).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "warning",
+                    title: "Nothing was sent",
+                    description: "The selection changed before the send could start.",
+                }),
+            );
+            expect(calls).toEqual([]);
+        });
+
+        it("disables Send and says why when the chosen data source is no longer available", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            const { queryClient } = renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [SEND_SOURCE],
+            });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            const send = within(dialog).getByRole("button", { name: "Send" });
+            expect(send).toBeEnabled();
+            // The live region is mounted before the reason arrives, so the change is announced.
+            const status = within(dialog).getByRole("status");
+            expect(status).toBeEmptyDOMElement();
+
+            act(() => {
+                queryClient.setQueryData(dataSourceQueries.myList().queryKey, [OTHER_SOURCE]);
+            });
+
+            const reason = "The data source you chose is no longer available to send to.";
+            await waitFor(() => expect(send).toBeDisabled());
+            expect(status).toHaveTextContent(reason);
+            expect(within(dialog).getByText(reason, { selector: "p" })).toBeVisible();
+            expect(calls).toEqual([]);
+        });
+
+        it("says the data sources are still loading while they load", async () => {
+            const user = userEvent.setup();
+            let releaseRequests!: () => void;
+            const requestGate = new Promise<void>((resolve) => {
+                releaseRequests = resolve;
+            });
+            server.use(
+                http.get(`${API_BASE}/me/layers`, () => HttpResponse.json([])),
+                http.get(`${API_BASE}/me/sources`, async () => {
+                    await requestGate;
+                    return HttpResponse.json([SEND_SOURCE]);
+                }),
+            );
+            // A local element, so permissions are ready before the data sources load.
+            act(() => {
+                useAreaSelectionStore
+                    .getState()
+                    .select([makeSendable("Alpha", localEventSource)], []);
+            });
+
+            render(<SelectionPanel onFocus={mockOnFocus} onClose={mockOnClose} />);
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            expect(sendButton).toBeDisabled();
+            await user.hover(sendButton.parentElement as HTMLElement);
+            expect(await screen.findByText("Checking data sources…")).toBeVisible();
+
+            releaseRequests();
+            await waitFor(() => expect(sendButton).toBeEnabled());
+        });
+
+        it("reports a data-source lookup failure instead of treating it as no access", async () => {
+            const user = userEvent.setup();
+            server.use(
+                http.get(`${API_BASE}/me/layers`, () => HttpResponse.json([])),
+                http.get(`${API_BASE}/me/sources`, () => new HttpResponse(null, { status: 500 })),
+            );
+            act(() => {
+                useAreaSelectionStore
+                    .getState()
+                    .select([makeSendable("Alpha", localEventSource)], []);
+            });
+
+            render(<SelectionPanel onFocus={mockOnFocus} onClose={mockOnClose} />);
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            await user.hover(sendButton.parentElement as HTMLElement);
+            expect(await screen.findByText("Unable to load your data sources")).toBeVisible();
+            expect(
+                screen.queryByText("You don't have write access to any data source to send to"),
+            ).not.toBeInTheDocument();
+        });
+
+        it("keeps Send enabled when a background refetch of the data sources fails", async () => {
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            const { queryClient } = renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [SEND_SOURCE],
+            });
+            server.use(
+                http.get(`${API_BASE}/me/sources`, () => new HttpResponse(null, { status: 500 })),
+            );
+
+            await act(async () => {
+                await queryClient.refetchQueries({ queryKey: dataSourceQueries.myList().queryKey });
+                // Query observers are notified on a zero-delay timer, so let it run before asserting.
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+
+            // The refetch failed, but the list from before it is still there to offer.
+            const state = queryClient.getQueryState(dataSourceQueries.myList().queryKey);
+            expect(state?.status).toBe("error");
+            expect(state?.data).toEqual([SEND_SOURCE]);
+            expect(screen.getByRole("button", { name: "Send to data source" })).toBeEnabled();
+            expect(screen.queryByText("Unable to load your data sources")).not.toBeInTheDocument();
+        });
+
+        it("says permissions are being checked while memberships load", async () => {
+            const user = userEvent.setup();
+            server.use(
+                http.get(`${API_BASE}/me/layers`, () => new Promise<never>(() => {})),
+                http.get(`${API_BASE}/me/sources`, () => new Promise<never>(() => {})),
+            );
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+
+            render(<SelectionPanel onFocus={mockOnFocus} onClose={mockOnClose} />);
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            await user.hover(sendButton.parentElement as HTMLElement);
+            expect(await screen.findByText("Checking send permissions…")).toBeVisible();
+        });
+
+        it("warns, but still allows the send, when selected items came from the chosen data source", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore
+                    .getState()
+                    .select(
+                        [makeSendable("Alpha", "send-source"), makeSendable("Bravo", "test")],
+                        [],
+                    );
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const dialog = await openSendDialog(user);
+            expect(within(dialog).queryByText(/came from/)).toBeNull();
+            // Mounted and empty before a destination is picked, so the note is announced when it appears.
+            const status = within(dialog).getByRole("status");
+            expect(status).toBeEmptyDOMElement();
+
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+
+            const note =
+                "1 of these came from Send Source. Sending it back may create a duplicate there.";
+            expect(within(dialog).getByText(note, { selector: "p" })).toBeVisible();
+            expect(status).toHaveTextContent(note);
+            const send = within(dialog).getByRole("button", { name: "Send" });
+            expect(send).toBeEnabled();
+
+            await user.click(send);
+            await waitFor(() => {
+                expect(calls).toEqual([{ sourceId: "send-source", count: 2 }]);
+            });
+        });
+
+        it("disables Send and says why when a checked item turns read-only while the dialog is open", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            const { queryClient } = renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [SEND_SOURCE],
+            });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            const send = within(dialog).getByRole("button", { name: "Send" });
+            expect(send).toBeEnabled();
+
+            act(() => {
+                queryClient.setQueryData(layerQueries.myList().queryKey, []);
+            });
+
+            const reason =
+                "1 selected event is on a layer or data source you can't edit. Use the Can edit tab or deselect it to send.";
+            await waitFor(() => expect(send).toBeDisabled());
+            expect(within(dialog).getByText(reason, { selector: "p" })).toBeVisible();
+            expect(within(dialog).getByRole("status")).toHaveTextContent(reason);
+            expect(calls).toEqual([]);
+        });
+
+        it("moves focus to the selected tab when Send becomes disabled while the dialog is open and it is cancelled", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            const { queryClient } = renderComponent({
+                myLayers: OWNER_OF_TEST_LAYER,
+                myDataSources: [SEND_SOURCE],
+            });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+
+            // A membership refetch demotes the user; Alpha stays ticked on the All tab.
+            act(() => {
+                queryClient.setQueryData(layerQueries.myList().queryKey, []);
+            });
+            // The dialog is modal, so the toolbar button outside it is only reachable as hidden.
+            await waitFor(() => {
+                expect(
+                    screen.getByRole("button", { name: "Send to data source", hidden: true }),
+                ).toBeDisabled();
+            });
+            await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            // Returning to the disabled Send button would leave focus on the body.
+            await waitFor(() => {
+                expect(screen.getByRole("tab", { name: /^All/ })).toHaveFocus();
+            });
+        });
+
+        it("returns focus to Send to data source when the dialog is cancelled", async () => {
+            const user = userEvent.setup();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            const dialog = await openSendDialog(user);
+            await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            await waitFor(() => {
+                expect(sendButton).toHaveFocus();
+            });
+        });
+
+        it("moves focus to the selected tab after a send that unchecks everything", async () => {
+            const user = userEvent.setup();
+            const calls = stubPush();
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            expect(calls).toEqual([{ sourceId: "send-source", count: 1 }]);
+            // The trigger disables with nothing left checked, so focus can't return to it.
+            expect(screen.getByRole("button", { name: "Send to data source" })).toBeDisabled();
+            await waitFor(() => {
+                expect(screen.getByRole("tab", { name: /^All/ })).toHaveFocus();
+            });
+        });
+
+        it("returns focus to Send to data source when the send fails and the items stay checked", async () => {
+            const user = userEvent.setup();
+            server.use(
+                http.post(
+                    `${API_BASE}/connections/:sourceId/events/push`,
+                    () => new HttpResponse(null, { status: 500 }),
+                ),
+            );
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const sendButton = screen.getByRole("button", { name: "Send to data source" });
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
+            expect(useAreaSelectionStore.getState().checkedKeys.size).toBe(1);
+            expect(mockShowToast).toHaveBeenCalledWith(
+                expect.objectContaining({ type: "error", title: "Send failed" }),
+            );
+            await waitFor(() => {
+                expect(sendButton).toHaveFocus();
+            });
+        });
+
+        it("disables Cancel and ignores Escape while a send is in flight", async () => {
+            const user = userEvent.setup();
+            let releasePush!: () => void;
+            const pushGate = new Promise<void>((resolve) => {
+                releasePush = resolve;
+            });
+            server.use(
+                http.post(`${API_BASE}/connections/:sourceId/events/push`, async () => {
+                    await pushGate;
+                    return new HttpResponse(null, { status: 202 });
+                }),
+            );
+            act(() => {
+                useAreaSelectionStore.getState().select([makeSendable("Alpha")], []);
+            });
+            renderComponent({ myLayers: OWNER_OF_TEST_LAYER, myDataSources: [SEND_SOURCE] });
+
+            const dialog = await openSendDialog(user);
+            await user.click(
+                within(dialog).getByRole("combobox", { name: "Destination data source" }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Send Source" }));
+            await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+            const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+            await waitFor(() => {
+                expect(cancel).toBeDisabled();
+            });
+            // Focus is on the Send button, which is disabled while sending and gets no key events.
+            await user.click(dialog);
+            await user.keyboard("{Escape}");
+            // A closing dialog stays mounted for a tick, so check its state rather than presence.
+            expect(dialog).toHaveAttribute("data-state", "open");
+
+            releasePush();
+            await waitFor(() => {
+                expect(screen.queryByRole("dialog", { name: "Send to data source" })).toBeNull();
+            });
         });
     });
 
@@ -1423,6 +2042,12 @@ describe("SelectionPanel", () => {
                 }
 
                 expect(badges[0]).toHaveFocus();
+                // jsdom quirk: tabbing straight from the row's Copy ID tooltip trigger leaves this
+                // one closed, so focus it afresh to read its tooltip.
+                act(() => {
+                    badges[0].blur();
+                    badges[0].focus();
+                });
                 expect(
                     await screen.findByText(/Requires Editor, Admin, or Owner role on this layer/, {
                         selector: '[data-part="content"] *, [role="tooltip"], [role="tooltip"] *',

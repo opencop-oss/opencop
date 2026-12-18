@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +25,9 @@ class ConnectionBehaviorPlanTest {
         new ArrayList<>(
             List.of(new ConnectionBehaviorPlan.RecurringAction(message, Duration.ofSeconds(20))));
 
-    var plan = new ConnectionBehaviorPlan(onConnect, recurring, Optional.empty(), Optional.empty());
+    var plan =
+        new ConnectionBehaviorPlan(
+            onConnect, List.of(), recurring, Optional.empty(), Optional.empty(), Map.of());
     onConnect.clear();
     recurring.clear();
 
@@ -59,7 +62,12 @@ class ConnectionBehaviorPlanTest {
         .isThrownBy(
             () ->
                 new ConnectionBehaviorPlan(
-                    List.of(), List.of(), Optional.empty(), Optional.of(Duration.ZERO)))
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    Optional.empty(),
+                    Optional.of(Duration.ZERO),
+                    Map.of()))
         .withMessage("reconnectAfterIdle must be positive");
   }
 }

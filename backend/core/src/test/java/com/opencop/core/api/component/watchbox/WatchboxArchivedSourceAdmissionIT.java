@@ -43,12 +43,12 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * Watchbox admission when a layer carries archived or stopped sources (opencop-java #217). Source A
- * has an eligible (stable-id) mapper; source B has a user-owned mapper without rules, which
- * admission rejects. Both are attached to one layer. Archiving is performed through the
- * repository's own archive method, the same write the delete endpoint performs; the endpoint's
- * lifecycle side effects are covered by the connection tests and are not part of this proof.
- * Re-enabling after an archive is covered in {@link WatchboxesEndpointIT}.
+ * Watchbox admission when a layer carries archived or stopped sources. Source A has an eligible
+ * (stable-id) mapper; source B has a user-owned mapper without rules, which admission rejects. Both
+ * are attached to one layer. Archiving is performed through the repository's own archive method,
+ * the same write the delete endpoint performs; the endpoint's lifecycle side effects are covered by
+ * the connection tests and are not part of this proof. Re-enabling after an archive is covered in
+ * {@link WatchboxesEndpointIT}.
  */
 @ComponentWebIT(classes = WatchboxWebTestApplication.class)
 @ContextConfiguration(initializers = FullyQualifiedConfigurationContextInitializer.class)
@@ -125,6 +125,8 @@ class WatchboxArchivedSourceAdmissionIT extends AbstractWebIT {
   @AfterEach
   void tearDown() {
     resetWatchboxes();
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   @Test

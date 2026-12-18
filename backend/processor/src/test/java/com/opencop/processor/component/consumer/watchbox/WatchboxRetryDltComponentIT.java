@@ -72,7 +72,7 @@ class WatchboxRetryDltComponentIT {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(60);
 
-  @Autowired private KafkaTemplate<String, Feature> featureKafkaTemplate;
+  @Autowired private KafkaTemplate<String, Object> featureKafkaTemplate;
   @Autowired private KafkaListenerEndpointRegistry registry;
   @Autowired private EmbeddedKafkaBroker broker;
   @Autowired private AtomicInteger watchboxHandlerAttempts;

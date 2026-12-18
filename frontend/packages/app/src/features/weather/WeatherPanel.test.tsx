@@ -9,9 +9,6 @@ import { useWeatherStore } from "./weather.store";
 import { WeatherPanel } from "./WeatherPanel";
 import type { MapTile } from "@opencop/api";
 
-const MOVE_LAYER_UP_LABEL = "Move layer up";
-const MOVE_LAYER_DOWN_LABEL = "Move layer down";
-
 const TILES_URL = `${API_BASE}/map/tiles`;
 
 /** Serve the weather tile list from MSW so real React Query resolves it. */
@@ -48,61 +45,16 @@ vi.mock("@dnd-kit/sortable", () => ({
 vi.mock("./SortableWeatherEntry", () => ({
     SortableWeatherEntry: ({
         children,
-        onMoveUp,
-        onMoveDown,
-        canMoveUp,
-        canMoveDown,
         id,
     }: {
-        children?: ReactNode;
-        onMoveUp?: () => void;
-        onMoveDown?: () => void;
-        canMoveUp?: boolean;
-        canMoveDown?: boolean;
+        children?: ReactNode | ((handle: ReactNode) => ReactNode);
         id?: string;
     }) => (
         <div data-testid={`sortable-entry-${id}`}>
-            <button
-                type="button"
-                aria-label={MOVE_LAYER_UP_LABEL}
-                onClick={onMoveUp}
-                disabled={!canMoveUp}
-            />
-            <button
-                type="button"
-                aria-label={MOVE_LAYER_DOWN_LABEL}
-                onClick={onMoveDown}
-                disabled={!canMoveDown}
-            />
-            {children}
+            {typeof children === "function" ? children(null) : children}
         </div>
     ),
 }));
-
-const windSource: MapTile = {
-    id: "weather-wind",
-    name: "Wind",
-    description: "",
-    url: "https://example.com/wind/{z}/{x}/{y}.png",
-    token: null,
-    attribution: null,
-    primary: false,
-    enabled: true,
-    accessScope: "GLOBAL",
-    config: {
-        type: "WEATHER",
-        extension: {
-            extensionType: "WEATHER",
-            features: [{ feature: "WIND_10M", url: "https://example.com/wind/{z}/{x}/{y}.png" }],
-        },
-        tile: {
-            kind: "RASTER",
-            tileSize: 256,
-            minZoom: null,
-            maxZoom: null,
-        },
-    },
-};
 
 const precipSource: MapTile = {
     id: "weather-precip",
@@ -177,6 +129,9 @@ describe("WeatherPanel", () => {
         stubTiles([precipSource]);
         render(<WeatherPanel />);
 
+        await userEvent.click(
+            await screen.findByRole("button", { name: "Toggle Precipitation details" }),
+        );
         const slider = await screen.findByRole("slider", { name: "Precipitation opacity value" });
         expect(slider.getAttribute("aria-valuenow")).toBe("50");
 
@@ -215,11 +170,9 @@ describe("WeatherPanel", () => {
         // Wait for the failing refetch to surface the error banner.
         await screen.findByText("Could not load weather sources.");
 
-        const toggle = screen.getByRole("switch", { name: "Precipitation" });
-        expect((toggle as HTMLInputElement).disabled).toBe(false);
+        const toggle = screen.getByRole("button", { name: "Hide Precipitation" });
+        expect(toggle).toBeEnabled();
 
-        // Real Chakra Switch toggles on a full user click (Ark UI listens on the
-        // control), not a raw fireEvent on the hidden input.
         await userEvent.click(toggle);
 
         expect(
@@ -227,20 +180,12 @@ describe("WeatherPanel", () => {
         ).toBe(false);
     });
 
-    it("renders the section label as an h3 heading", async () => {
-        render(<WeatherPanel />);
-
-        expect(await screen.findByRole("heading", { level: 3, name: "Layers" })).toBeTruthy();
-        // Let the (empty) tile query settle so no post-test state update leaks.
-        await screen.findByText("No weather sources are available.");
-    });
-
     it("shows only configured weather toggles when sources are available", async () => {
         stubTiles([precipSource]);
 
         render(<WeatherPanel />);
 
-        expect(await screen.findByRole("switch", { name: "Precipitation" })).toBeTruthy();
+        expect(await screen.findByRole("button", { name: "Show Precipitation" })).toBeTruthy();
         expect(screen.queryByText("No weather sources are available.")).toBeNull();
     });
 
@@ -252,67 +197,6 @@ describe("WeatherPanel", () => {
 
         // WMS tiles are filtered out, so the panel falls back to the empty-state copy.
         await screen.findByText("No weather sources are available.");
-        expect(screen.queryByRole("switch", { name: "Legacy WMS" })).toBeNull();
-    });
-
-    it("clicking move-up updates layerOrder in the store", async () => {
-        stubTiles([precipSource, windSource]);
-        useWeatherStore.setState({
-            layers: [
-                { id: "weather-precip", active: false, opacity: 50 },
-                { id: "weather-wind", active: false, opacity: 50 },
-            ],
-        });
-
-        render(<WeatherPanel />);
-
-        const windEntry = await screen.findByTestId("sortable-entry-weather-wind");
-        const moveUpBtn = windEntry.querySelector<HTMLButtonElement>(
-            `button[aria-label="${MOVE_LAYER_UP_LABEL}"]`,
-        )!;
-        act(() => {
-            moveUpBtn.click();
-        });
-
-        expect(useWeatherStore.getState().layers.map((l) => l.id)).toEqual([
-            "weather-wind",
-            "weather-precip",
-        ]);
-    });
-
-    it("move-up is disabled for the first item in layerOrder", async () => {
-        stubTiles([precipSource, windSource]);
-        useWeatherStore.setState({
-            layers: [
-                { id: "weather-precip", active: false, opacity: 50 },
-                { id: "weather-wind", active: false, opacity: 50 },
-            ],
-        });
-
-        render(<WeatherPanel />);
-
-        const precipEntry = await screen.findByTestId("sortable-entry-weather-precip");
-        const moveUpBtn = precipEntry.querySelector<HTMLButtonElement>(
-            `button[aria-label="${MOVE_LAYER_UP_LABEL}"]`,
-        )!;
-        expect(moveUpBtn.disabled).toBe(true);
-    });
-
-    it("move-down is disabled for the last item in layerOrder", async () => {
-        stubTiles([precipSource, windSource]);
-        useWeatherStore.setState({
-            layers: [
-                { id: "weather-precip", active: false, opacity: 50 },
-                { id: "weather-wind", active: false, opacity: 50 },
-            ],
-        });
-
-        render(<WeatherPanel />);
-
-        const windEntry = await screen.findByTestId("sortable-entry-weather-wind");
-        const moveDownBtn = windEntry.querySelector<HTMLButtonElement>(
-            `button[aria-label="${MOVE_LAYER_DOWN_LABEL}"]`,
-        )!;
-        expect(moveDownBtn.disabled).toBe(true);
+        expect(screen.queryByRole("button", { name: /Legacy WMS/ })).toBeNull();
     });
 });

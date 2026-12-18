@@ -77,7 +77,7 @@ export function BasemapToggleBar({
                         size="xs"
                         value={search}
                         onChange={onSearchChange}
-                        placeholder={t("common.search")}
+                        placeholder={t("common:search")}
                     />
                 </Box>
             </Center>

@@ -21,6 +21,11 @@ import { appMetadataQueries } from "~/features/admin/app-metadata.queries";
 import { DrawerContextProvider } from "~/features/drawers/DrawerContext";
 import { buildRuntimeFeatureRows } from "../runtime-features.rows";
 import { RuntimeFeatureDrawerContent } from "./RuntimeFeatureDrawerContent";
+import { withTranslations } from "~/test/plugins";
+import { watchboxTranslations } from "~/plugins/watchbox/watchbox-translations";
+
+// Watchbox declares its feature's copy in its own namespace, which the app installs at start.
+withTranslations(watchboxTranslations, "opencop.watchbox");
 
 // Three narrow doubles for jsdom, in the spirit of LayerLayerGroupsSection.test.tsx: OcSelect and
 // OcCombobox are Chakra v3 (zag.js) widgets that do not drive here, and DrawerSideNavLayout requires

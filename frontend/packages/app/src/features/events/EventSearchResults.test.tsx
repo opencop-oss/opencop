@@ -9,6 +9,9 @@ import { useEventsNavigationStore } from "./events-navigation.store";
 import { useEventsNavigationSync } from "./use-events-navigation.hook";
 import { EventSearchResults } from "./EventSearchResults";
 import type { SearchResult } from "./event-search.util";
+import type { MyLayerInfo } from "@opencop/api";
+import { dataSourceQueries } from "~/features/data-sources/data-sources.queries";
+import { layerQueries } from "~/features/layers/layers.queries";
 
 const { mockSelectElement, mockFlyTo, mockFitBounds } = vi.hoisted(() => ({
     mockSelectElement: vi.fn(),
@@ -48,6 +51,15 @@ function makeResult(name: string): SearchResult {
     return { element: makeElement(name), matchedFields: [] };
 }
 
+function renderResults(ui: React.ReactElement, options: { myLayers?: MyLayerInfo[] } = {}) {
+    return render(ui, {
+        queryData: {
+            [JSON.stringify(layerQueries.myList().queryKey)]: options.myLayers ?? [],
+            [JSON.stringify(dataSourceQueries.myList().queryKey)]: [],
+        },
+    });
+}
+
 function EventSearchResultsWithSync(props: {
     results: SearchResult[];
     hasQuery: boolean;
@@ -79,14 +91,13 @@ describe("EventSearchResults", () => {
         const alpha = makeResult("Alpha");
         const bravo = makeResult("Bravo");
 
-        render(<EventSearchResultsWithSync results={[alpha, bravo]} hasQuery query="test" />);
+        renderResults(
+            <EventSearchResultsWithSync results={[alpha, bravo]} hasQuery query="test" />,
+        );
 
         // The pin is a sibling of the row button within the same card, not nested inside it.
-        const bravoCard = screen
-            .getByRole("button", { name: "Bravo" })
-            .closest<HTMLElement>("[data-panel-item]");
-        expect(bravoCard).not.toBeNull();
-        await user.click(within(bravoCard!).getByRole("button", { name: "Show on map" }));
+        const bravoCard = screen.getByRole("group", { name: "Bravo" });
+        await user.click(within(bravoCard).getByRole("button", { name: "Show on map" }));
 
         expect(mockSelectElement).toHaveBeenCalledOnce();
         expect(mockSelectElement).toHaveBeenCalledWith(bravo.element);
@@ -105,7 +116,7 @@ describe("EventSearchResults", () => {
         const user = userEvent.setup();
         const alpha = makeResult("Alpha");
 
-        render(<EventSearchResultsWithSync results={[alpha]} hasQuery query="test" />);
+        renderResults(<EventSearchResultsWithSync results={[alpha]} hasQuery query="test" />);
 
         await user.click(screen.getByRole("button", { name: "Alpha" }));
 
@@ -113,5 +124,31 @@ describe("EventSearchResults", () => {
         const { mode, listOrigin } = useEventsNavigationStore.getState();
         expect(mode).toBe("detail");
         expect(listOrigin).toBe("search");
+    });
+
+    it("shows the source's name in gray, falling back to its id", () => {
+        const alpha = makeResult("Alpha");
+        const { unmount } = renderResults(
+            <EventSearchResultsWithSync results={[alpha]} hasQuery query="test" />,
+        );
+        expect(
+            within(screen.getByRole("group", { name: "Alpha" })).getByText("test"),
+        ).toBeVisible();
+        unmount();
+
+        renderResults(<EventSearchResultsWithSync results={[alpha]} hasQuery query="test" />, {
+            myLayers: [
+                {
+                    layerId: "test",
+                    layerName: "Ops layer",
+                    role: "OWNER",
+                    accessScope: "PRIVATE",
+                    defaultVisible: true,
+                },
+            ],
+        });
+        expect(
+            within(screen.getByRole("group", { name: "Alpha" })).getByText("Ops layer"),
+        ).toBeVisible();
     });
 });

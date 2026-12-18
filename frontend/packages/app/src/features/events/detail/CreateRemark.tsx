@@ -4,7 +4,7 @@
 import { Box, Button, Textarea, VStack } from "@chakra-ui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { useToast } from "~/features/notifications/use-toast.hook";
 
 export function CreateRemark({
@@ -17,15 +17,18 @@ export function CreateRemark({
     const [text, setText] = useState("");
 
     return (
-        <VStack align="end" w="full">
+        <VStack align="end" w="full" gap="1" px="1.5" pt="1">
             <Textarea
-                borderRadius="4px"
+                size="panel"
+                fontSize="xs"
+                rows={2}
+                borderRadius="sm"
                 placeholder={t("events.addRemarkPlaceholder")}
                 minLength={1}
                 value={text}
                 onChange={(v) => setText(v.currentTarget.value)}
             />
-            <Tooltip
+            <OcTooltip
                 content={t("events.addRemarkDisabledTooltip", {
                     defaultValue: "enter text to add a remark",
                 })}
@@ -33,7 +36,9 @@ export function CreateRemark({
             >
                 <Box as="span" display="inline-block">
                     <Button
-                        active={"full"}
+                        size="panel"
+                        variant="solid"
+                        colorPalette="brand"
                         onClick={async () => {
                             try {
                                 await addRemark({ content: text });
@@ -52,10 +57,10 @@ export function CreateRemark({
                         w="fit-content"
                         disabled={text.length === 0}
                     >
-                        {t("events.addRemark").toUpperCase()}
+                        {t("events.addRemark")}
                     </Button>
                 </Box>
-            </Tooltip>
+            </OcTooltip>
         </VStack>
     );
 }

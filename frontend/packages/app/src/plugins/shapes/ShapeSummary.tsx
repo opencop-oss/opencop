@@ -63,11 +63,15 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
         rows.push(
             {
                 key: "radius",
-                label: t("events.fieldRadius"),
+                label: t("shapes:events.fieldRadius"),
                 value: valueText(formatDistance(radius, system).display),
             },
-            { key: "perimeter", label: t("events.fieldPerimeter"), value: valueText(perimeter) },
-            { key: "area", label: t("events.fieldArea"), value: valueText(area) },
+            {
+                key: "perimeter",
+                label: t("shapes:events.fieldPerimeter"),
+                value: valueText(perimeter),
+            },
+            { key: "area", label: t("shapes:events.fieldArea"), value: valueText(area) },
         );
     }
 
@@ -78,12 +82,12 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
             rows.push(
                 {
                     key: "area",
-                    label: t("events.fieldArea"),
+                    label: t("shapes:events.fieldArea"),
                     value: valueText(formatArea(Math.PI * major * minor, system).display),
                 },
                 {
                     key: "perimeter",
-                    label: t("events.fieldPerimeter"),
+                    label: t("shapes:events.fieldPerimeter"),
                     value: valueText(
                         formatDistance(
                             ellipsePerimeter(geo.getOrigin() as Position2D, major, minor),
@@ -100,10 +104,10 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
         if (summary) {
             const [area, perimeter] = summary;
             rows.push(
-                { key: "area", label: t("events.fieldArea"), value: valueText(area) },
+                { key: "area", label: t("shapes:events.fieldArea"), value: valueText(area) },
                 {
                     key: "perimeter",
-                    label: t("events.fieldPerimeter"),
+                    label: t("shapes:events.fieldPerimeter"),
                     value: valueText(perimeter),
                 },
             );
@@ -124,17 +128,17 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
                 rows.push(
                     {
                         key: "segment1",
-                        label: t("events.fieldSegment1"),
+                        label: t("shapes:events.fieldSegment1"),
                         value: valueText(formatDistance(leg0Meters, system).display),
                     },
                     {
                         key: "segment2",
-                        label: t("events.fieldSegment2"),
+                        label: t("shapes:events.fieldSegment2"),
                         value: valueText(formatDistance(leg1Meters, system).display),
                     },
                     {
                         key: "angle",
-                        label: t("events.fieldAngle"),
+                        label: t("shapes:events.fieldAngle"),
                         value: valueText(formatAngleValue(angleDegrees, angleUnit, t)),
                     },
                 );
@@ -144,7 +148,7 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
             if (summary) {
                 rows.push({
                     key: "length",
-                    label: t("events.fieldLength"),
+                    label: t("shapes:events.fieldLength"),
                     value: valueText(summary[0]),
                 });
             }
@@ -154,8 +158,8 @@ export function ShapeSummary({ element }: DetailsInfoSectionProps) {
     if (rows.length === 0) return null;
 
     return (
-        <Section heading={t("events.shapeDetails")}>
-            <DetailTable rows={rows} />
+        <Section heading={t("shapes:events.shapeDetails")}>
+            <DetailTable rows={rows} dense />
         </Section>
     );
 }

@@ -1,10 +1,10 @@
-# @deck.gl/extensions@9.3.1 — terrain internals re-export patch
+# @deck.gl/extensions@9.3.11 — terrain internals re-export patch
 
-- **Patch file:** `patches/@deck.gl+extensions+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+extensions+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/extensions/src/index.ts` (+ built `dist/index.js`, `dist/index.d.ts`)
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 6/30/2026
-- **Last reviewed against upstream:** 6/30/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** Not filed
 
 ## Status
@@ -28,7 +28,7 @@ adds three `export`s to the barrel. The patch itself is a one-line-per-symbol re
 real work is the set of subclassing workarounds in
 `packages/layers/src/terrain-outline-extension/` that the re-exports unlock, documented below.
 
-> Shares the `@deck.gl+extensions+9.3.1.patch` file with
+> Shares the `@deck.gl+extensions+9.3.11.patch` file with
 > [`collision-filter-extension-patch.md`](./collision-filter-extension-patch.md). That patch
 > fixes `collision-filter-effect.ts`; this one only adds exports to `index.ts`. They are
 > independent hunks in the same generated `.patch`.

@@ -19,6 +19,7 @@ import type { ObservedLocation } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "~/i18n/config";
 import { MyDataSources } from "./MyDataSources";
+import { dataSourceQueries } from "./data-sources.queries";
 
 vi.mock("~/features/notifications/use-toast.hook", () => ({
     useToast: () => ({ showToast: vi.fn() }),
@@ -85,15 +86,17 @@ describe("MyDataSources", () => {
         await i18n.changeLanguage("en");
     });
 
-    it("renders exact protocol and access labels from the source summary response", async () => {
-        server.use(http.get(`${API_BASE}/me/sources`, () => HttpResponse.json(SOURCES)));
+    it("renders exact protocol and access labels from the source summary response", () => {
+        // Seeded so the rows paint inside render(): a cold first render on a loaded CI runner
+        // overran findBy's 1s window when the rows arrived over MSW.
+        render(<MyDataSources />, {
+            queryData: { [JSON.stringify(dataSourceQueries.myList().queryKey)]: SOURCES },
+        });
 
-        render(<MyDataSources />);
-
-        expect(await screen.findByRole("columnheader", { name: "Protocol" })).toBeVisible();
+        expect(screen.getByRole("columnheader", { name: "Protocol" })).toBeVisible();
         expect(screen.getByRole("columnheader", { name: "Access Mode" })).toBeVisible();
 
-        const tcpRow = (await screen.findByText("TCP Read & Write")).closest("tr");
+        const tcpRow = screen.getByText("TCP Read & Write").closest("tr");
         expect(tcpRow).not.toBeNull();
         expect(within(tcpRow!).getByText("TCP")).toBeVisible();
         expect(within(tcpRow!).getByText("Read & Write")).toBeVisible();
@@ -128,10 +131,10 @@ describe("MyDataSources", () => {
 
         const tcpRow = (await screen.findByText("TCP Read & Write")).closest("tr")!;
         expect(
-            screen.getByRole("columnheader", { name: i18n.t("common.createdAt") }),
+            screen.getByRole("columnheader", { name: i18n.t("common:createdAt") }),
         ).toBeVisible();
         expect(
-            screen.getByRole("columnheader", { name: i18n.t("common.updatedAt") }),
+            screen.getByRole("columnheader", { name: i18n.t("common:updatedAt") }),
         ).toBeVisible();
         // Pattern, not values: the cells render in the viewer's own timezone.
         expect(within(tcpRow).getAllByText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /)).toHaveLength(
@@ -180,9 +183,11 @@ describe("MyDataSources", () => {
         await user.click(await screen.findByText("TCP Read & Write"));
 
         const drawer = await screen.findByRole("dialog");
-        expect(await within(drawer).findByText(i18n.t("common.createdBy"))).toBeVisible();
+        // Activity starts folded.
+        await user.click(await within(drawer).findByRole("button", { name: "Activity" }));
+        expect(await within(drawer).findByText(i18n.t("common:createdBy"))).toBeVisible();
         expect(await within(drawer).findByText("ada")).toBeVisible();
-        expect(within(drawer).getByText(i18n.t("common.updatedAt"))).toBeVisible();
+        expect(within(drawer).getByText(i18n.t("common:updatedAt"))).toBeVisible();
     });
 
     it("warns only when transport summary data proves incompatibility without detail fan-out", async () => {
@@ -341,7 +346,10 @@ describe("MyDataSources", () => {
             within(drawer).queryByRole("button", { name: "Edit Data Source" }),
         ).not.toBeInTheDocument();
         expect(within(drawer).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
-        expect(within(drawer).getByRole("checkbox", { name: "Visible by default" })).toBeDisabled();
+        // Map visibility reads as a word: nothing a click could change.
+        expect(within(drawer).getByText("Map visibility")).toBeVisible();
+        expect(within(drawer).getByText("Visible", { exact: true })).toBeVisible();
+        expect(within(drawer).queryByRole("checkbox")).not.toBeInTheDocument();
         expect(mutatingRequests).toEqual([]);
     });
 
@@ -439,25 +447,19 @@ describe("MyDataSources", () => {
 
             const drawer = await screen.findByRole("dialog");
             const edit = within(drawer).getByRole("button", { name: "Edit Data Source" });
-            const defaultVisible = within(drawer).getByRole("checkbox", {
-                name: "Visible by default",
-            });
             const disconnect = within(drawer).getByRole("button", { name: "Disconnect" });
             if (!canEdit) {
                 expect(edit).toBeDisabled();
-                expect(defaultVisible).toBeDisabled();
                 expect(disconnect).toBeDisabled();
                 return;
             }
 
             expect(edit).toBeEnabled();
-            expect(defaultVisible).toBeEnabled();
             expect(disconnect).toBeEnabled();
             await user.click(edit);
-            expect(within(drawer).getByRole("radio", { name: "Read & Write" })).toBeChecked();
-            expect(within(drawer).getByRole("textbox", { name: "Mapper" })).toHaveValue(
-                "Bidirectional Mapper",
-            );
+            expect(within(drawer).getByRole("textbox", { name: "Name" })).toBeVisible();
+            expect(within(drawer).getByRole("combobox", { name: "Map visibility" })).toBeVisible();
+            expect(within(drawer).getByText("Bidirectional Mapper")).toBeVisible();
         },
     );
 

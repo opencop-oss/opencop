@@ -4,6 +4,7 @@
 package com.opencop.processor.simulation;
 
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaProducer;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
@@ -59,7 +60,7 @@ class SimulationTest {
   private static final BBox BBOX = new BBox(-90.0, -90.0, 90.0, 90.0);
 
   // topic + source
-  private static final String TOPIC = "opencop.event.external.raw";
+  private static final String TOPIC = KafkaNaming.RAW_TOPIC;
   private static final UUID SOURCE_ID = UUID.fromString("00000000-0000-0000-0000-000000000000");
 
   private static final Map<UUID, Entry> entries = Collections.synchronizedMap(new HashMap<>());

@@ -3,19 +3,22 @@
 
 package com.opencop.core.api.general.ports.usecase.connection.extension;
 
-/**
- * What an extension operation answered.
- *
- * @param body the response body's value, null when the operation returns none
- * @param hasBody whether the operation declares a response body, which decides between 200 and 204
- */
-public record ExtensionResult(Object body, boolean hasBody) {
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
+import java.util.Objects;
 
-  public static ExtensionResult none() {
-    return new ExtensionResult(null, false);
+/**
+ * What an extension operation answered: the response it declares, which gives the status, and the
+ * handler's value.
+ *
+ * @param body the handler's value, which a response without a body leaves unwritten
+ */
+public record ExtensionResult(ExtensionResponse<?> response, Object body) {
+
+  public ExtensionResult {
+    Objects.requireNonNull(response, "response");
   }
 
-  public static ExtensionResult of(Object body) {
-    return new ExtensionResult(body, true);
+  public int status() {
+    return response.status();
   }
 }

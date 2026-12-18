@@ -8,7 +8,7 @@ import { ACCESS_SCOPE_DESCRIPTIONS } from "~/features/layer-groups/layer-groups.
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuUpload } from "react-icons/lu";
-import { FormDialog, OcSelect, OcTabSelect, type SelectItem } from "@opencop/ui";
+import { FormDialog, OcSelect, OcTabSelect, type OcSelectItem } from "@opencop/ui";
 import { useToast } from "~/features/notifications/use-toast.hook";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { layerMutations } from "~/features/layers/layers.queries";
@@ -38,7 +38,7 @@ interface CreateLayerModalProps {
 export function AddLayerDialog({ isOpen, onClose, onCreate }: CreateLayerModalProps) {
     const { t } = useTranslation();
 
-    const accessScopes: SelectItem[] = [
+    const accessScopes: OcSelectItem[] = [
         { label: t("adminLayers.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayers.scopeGlobal"), value: "GLOBAL" },
     ];
@@ -135,8 +135,8 @@ export function AddLayerDialog({ isOpen, onClose, onCreate }: CreateLayerModalPr
             title={t("adminLayers.title")}
             secondaryText={t("adminLayers.newLayer")}
             onSubmit={handleSubmit}
-            submitLabel={t("common.create")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:create")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={isSubmitting}
             size="sm"
         >

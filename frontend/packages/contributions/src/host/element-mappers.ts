@@ -8,9 +8,9 @@ import {
     type Containment,
     type ContributionOwner,
 } from "../containment/index.ts";
-import { validateElementMapper } from "../validation/index.ts";
-import { refuseProblems } from "./refusal.ts";
-import { Registry } from "./registry.ts";
+import { validateElementMapper, type ValidationEnvironment } from "../validation/index.ts";
+import { storedElementType } from "./element-types.ts";
+import { createSurfaceRegistry, type SurfaceDescriptor } from "./surface.ts";
 
 /** A registration, with its owner and its mapper contained. */
 export interface ElementMapperEntry extends ContributionOwner {
@@ -19,51 +19,100 @@ export interface ElementMapperEntry extends ContributionOwner {
 
 export interface ElementMapperRegistry {
     /**
-     * Register how `mapper.type` is drawn, owned by `owner`. Refuses a malformed mapper,
-     * and a type another registration holds.
+     * Register how `mapper.type` is drawn, owned by `owner`. The type is a reference: short,
+     * the owner's own type; with `:`, full; a legacy name as it is. Refuses a malformed mapper,
+     * a type another mapper draws, and a type another owner registered.
      */
     register<E extends Element, S>(
         owner: ContributionOwner,
         mapper: ElementMapper<E, S>,
     ): () => void;
+    /**
+     * A type just registered to `ownerId`: turn off every mapper of that type another owner
+     * registered before it, reporting each against its owner. Only the type's owner draws it.
+     */
+    retireForeignMappers(type: string, ownerId: string): void;
     /** Every registration, with its owner. A fresh array on each change. */
     readonly getEntries: () => readonly ElementMapperEntry[];
     readonly subscribe: (listener: () => void) => () => void;
 }
 
 /**
+ * The element-mapper kind: shared rules, one mapper per element type (a reference by the one
+ * rule), only from the type's owner, every member contained.
+ */
+export function elementMapperSurface({
+    containment,
+    environment,
+    typeOwner = () => undefined,
+}: {
+    readonly containment: Containment;
+    readonly environment: ValidationEnvironment;
+    readonly typeOwner?: (type: string) => string | undefined;
+}): SurfaceDescriptor<ElementMapper<Element, unknown>, ElementMapper<Element, unknown>, "mapper"> {
+    return {
+        kind: "element-mapper",
+        entryKey: "mapper",
+        collision: "refuse",
+        validate: (mapper) => validateElementMapper(mapper, environment),
+        scope: (owner, mapper) => {
+            const type = storedElementType(owner.ownerId, mapper.type);
+            return type === mapper.type ? mapper : { ...mapper, type };
+        },
+        identity: (mapper) => mapper.type,
+        references(owner, mapper) {
+            const typeHolder = typeOwner(mapper.type);
+            return typeHolder !== undefined && typeHolder !== owner.ownerId
+                ? [
+                      `"${mapper.type}" is an element type of "${typeHolder}"; only its owner draws it.`,
+                  ]
+                : [];
+        },
+        contain: (owner, mapper) => containElementMapper(containment, owner, mapper),
+        origin: (mapper) => `element-mapper/${mapper.type}`,
+    };
+}
+
+/**
  * The registry of element mappers: how each element type is drawn in the scene. One
- * mapper per type; a type another owner holds is refused. Each mapper is checked against
+ * mapper per type, and only from the type's owner: a mapper for a type another owner
+ * registered is refused, and one registered before its type is active until the type
+ * registers to another owner, then turned off and reported. Each mapper is checked against
  * the shared rules and contained once, at registration — which also hands its selector
  * only the state a mapper may read. One instance per host.
  */
 export function createElementMapperRegistry({
     containment,
+    environment,
+    typeOwner = () => undefined,
 }: {
     readonly containment: Containment;
+    /** What the rules ask the host: whether a mapper's text-setting label resolves. */
+    readonly environment: ValidationEnvironment;
+    /** Who registered an element type, if anyone: the element-type registry's `ownerOf`. */
+    readonly typeOwner?: (type: string) => string | undefined;
 }): ElementMapperRegistry {
-    const registry = new Registry<ElementMapperEntry>();
+    const surface = createSurfaceRegistry(
+        elementMapperSurface({ containment, environment, typeOwner }),
+        { containment },
+    );
     return {
-        register(owner, mapper) {
+        register: (owner, mapper) =>
             // Sound to widen: the scene pipeline hands a mapper only elements of its type.
-            const widened = mapper as unknown as ElementMapper<Element, unknown>;
-            refuseProblems("element-mapper", validateElementMapper(widened));
-            const holder = registry.getAll().find((entry) => entry.mapper.type === mapper.type);
-            if (holder)
-                throw new Error(
-                    `[element-mapper]: refused: "${mapper.type}" is already held by "${holder.ownerId}".`,
+            surface.register(owner, mapper as unknown as ElementMapper<Element, unknown>),
+        retireForeignMappers(type, ownerId) {
+            for (const entry of surface.getEntries()) {
+                if (entry.mapper.type !== type || entry.ownerId === ownerId) continue;
+                surface.evict(
+                    entry,
+                    "type-owner",
+                    new Error(
+                        `"${type}" registered as an element type of "${ownerId}"; this mapper is turned off, since only the type's owner draws it.`,
+                    ),
                 );
-            const entry: ElementMapperEntry = {
-                ...owner,
-                mapper: containElementMapper(containment, owner, widened),
-            };
-            registry.add(entry);
-            return () => {
-                registry.remove((candidate) => candidate === entry);
-                containment.rearmContributions(`element-mapper/${mapper.type}`);
-            };
+            }
         },
-        getEntries: registry.getAll,
-        subscribe: registry.subscribe,
+        getEntries: surface.getEntries,
+        subscribe: surface.subscribe,
     };
 }

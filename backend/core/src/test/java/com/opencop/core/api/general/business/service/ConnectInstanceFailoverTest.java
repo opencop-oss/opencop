@@ -5,6 +5,7 @@ package com.opencop.core.api.general.business.service;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -12,10 +13,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.model.datasource.DataSourceRuntime;
 import com.opencop.core.sdk.model.datasource.RuntimeStatus;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
 import java.util.UUID;
@@ -28,7 +30,7 @@ class ConnectInstanceFailoverTest {
 
   @Test
   void startWithFailover_persistsDesiredStateThenPublishesStartNudge() {
-    var publisher = mock(SocketReconciliationNudgePublisher.class);
+    var publisher = mock(NudgePublisher.class);
     var targetResolver = mock(ConnectRoutingTargetResolver.class);
     var repository = mock(DataSourceRepository.class);
     var failover =
@@ -43,13 +45,13 @@ class ConnectInstanceFailoverTest {
     var order = inOrder(repository, publisher);
     order.verify(repository).setAssignedInstance(SOURCE_ID, "connect-new", ACTOR_ID);
     order.verify(repository).setEnabled(SOURCE_ID, true, ACTOR_ID);
-    order.verify(publisher).requestReconciliation();
+    order.verify(publisher).publish(SocketReconciliationNudge.current());
   }
 
   @Test
   void publishAndAwaitSettled_whenPublisherFailsIsNonFatal() {
-    var publisher = mock(SocketReconciliationNudgePublisher.class);
-    doThrow(new IllegalStateException("notify failed")).when(publisher).requestReconciliation();
+    var publisher = mock(NudgePublisher.class);
+    doThrow(new IllegalStateException("notify failed")).when(publisher).publish(any());
     var failover =
         new ConnectInstanceFailover(
             publisher,
@@ -59,13 +61,13 @@ class ConnectInstanceFailoverTest {
 
     assertThatCode(() -> failover.publishAndAwaitSettled(SOURCE_ID)).doesNotThrowAnyException();
 
-    verify(publisher).requestReconciliation();
+    verify(publisher).publish(SocketReconciliationNudge.current());
   }
 
   /** What a creation does once committed: wake Connect, then wait for the connection to settle. */
   @Test
   void publishAndAwaitSettled_wakesConnectThenWaitsUntilNotConnecting() {
-    var publisher = mock(SocketReconciliationNudgePublisher.class);
+    var publisher = mock(NudgePublisher.class);
     var runtimeService = mock(DataSourceRuntimeService.class);
     when(runtimeService.getWithRuntime(SOURCE_ID))
         .thenReturn(
@@ -81,7 +83,7 @@ class ConnectInstanceFailoverTest {
     failover.publishAndAwaitSettled(SOURCE_ID);
 
     var order = inOrder(publisher, runtimeService);
-    order.verify(publisher).requestReconciliation();
+    order.verify(publisher).publish(SocketReconciliationNudge.current());
     order.verify(runtimeService, times(2)).getWithRuntime(SOURCE_ID);
   }
 
@@ -113,7 +115,7 @@ class ConnectInstanceFailoverTest {
 
   private static ConnectInstanceFailover failover(DataSourceRuntimeService runtimeService) {
     return new ConnectInstanceFailover(
-        mock(SocketReconciliationNudgePublisher.class),
+        mock(NudgePublisher.class),
         mock(ConnectRoutingTargetResolver.class),
         mock(DataSourceRepository.class),
         runtimeService);

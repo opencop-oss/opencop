@@ -7,13 +7,11 @@ import { Reactive } from "../Reactive.ts";
 
 /**
  * Vertex count a parametric geometry rasterizes its curve to, both for the
- * `bbox` it serializes and for the ring its layer draws.
+ * `bbox` it serializes and for the ring its mapper draws.
  *
  * The two must agree for a box to bound what the user sees, so this is the one
- * value both sides read: `@opencop/layers` cannot import it (the packages are
- * deliberately independent), so the app passes it to `CircleLayer` and
- * `EllipseLayer` as their `steps` prop. It matches turf's own default, which is
- * why the layers' fallback default is the same number.
+ * value both sides read: the shape mappers pass it as the ring's `steps`. It
+ * matches turf's own default.
  */
 export const BBOX_STEPS = 64;
 

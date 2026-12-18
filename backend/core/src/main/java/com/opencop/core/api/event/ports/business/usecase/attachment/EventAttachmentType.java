@@ -4,6 +4,5 @@
 package com.opencop.core.api.event.ports.business.usecase.attachment;
 
 public enum EventAttachmentType {
-  FILE,
   URL
 }

@@ -14,13 +14,17 @@ export interface LayerOpacityControlProps {
     onChange: (value: number) => void;
     label: string;
     inputAriaLabel?: string;
+    /** Dims and locks the control, e.g. while its layer is hidden and opacity has no effect. */
+    disabled?: boolean;
 }
 
+/** A compact opacity row: label, a short slider, then the numeric value and "%". */
 export function LayerOpacityControl({
     value,
     onChange,
     label,
     inputAriaLabel,
+    disabled = false,
 }: LayerOpacityControlProps) {
     const [draftOpacity, setDraftOpacity] = useState(String(value));
     const [focused, setFocused] = useState(false);
@@ -45,8 +49,8 @@ export function LayerOpacityControl({
     }
 
     return (
-        <HStack w="full" align="center" gap="3">
-            <Text textStyle="sm" fontWeight="500" color="fg.muted" minW="14">
+        <HStack w="full" align="center" gap="2" opacity={disabled ? 0.5 : 1}>
+            <Text fontSize="xs" fontWeight="500" color="fg.muted" minW="12" flexShrink={0}>
                 {label}
             </Text>
             <OcSlider
@@ -56,16 +60,18 @@ export function LayerOpacityControl({
                 value={value}
                 onChange={(v) => onChange(clampOpacity(v))}
                 ariaLabel={inputAriaLabel ?? label}
-                rootProps={{ flex: "1" }}
+                // Capped so the value sits beside the track instead of at the row's far end.
+                rootProps={{ flex: "0 1 160px", minW: "16", h: "6", disabled }}
             />
-            <HStack gap="1.5" flexShrink={0}>
+            <HStack gap="1" flexShrink={0}>
                 <NumberInput.Root
                     size="xs"
                     value={displayValue}
                     min={0}
                     max={100}
                     step={1}
-                    w="16"
+                    w="12"
+                    disabled={disabled}
                     onValueChange={(details) => {
                         setDraftOpacity(details.value);
                         if (Number.isFinite(details.valueAsNumber)) {
@@ -76,7 +82,7 @@ export function LayerOpacityControl({
                     onBlur={handleBlur}
                 >
                     <NumberInput.Input
-                        h="7"
+                        h="6"
                         textAlign="center"
                         fontSize="xs"
                         aria-label={inputAriaLabel ?? label}

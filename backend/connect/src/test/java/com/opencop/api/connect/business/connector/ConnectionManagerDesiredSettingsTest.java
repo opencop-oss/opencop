@@ -5,8 +5,10 @@ package com.opencop.api.connect.business.connector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,7 @@ import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationWriter;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,7 +43,8 @@ class ConnectionManagerDesiredSettingsTest {
           SOURCE_ID,
           SPEC,
           new com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference(java.util.UUID.fromString("714e8096-8832-4486-ad47-5422f86f918a"), 1),
-          Optional.of(new SettingsOverrides(Map.of("presence", Map.of("callsign", "Bravo")))));
+          Optional.of(new SettingsOverrides(Map.of("presence", Map.of("callsign", "Bravo")))),
+          List.of());
 
   private final ConnectorProvider provider = mock(ConnectorProvider.class);
   private final SocketConnector connector = mock(SocketConnector.class);
@@ -56,20 +60,20 @@ class ConnectionManagerDesiredSettingsTest {
   @Test
   void handsTheLoadedConnectorItsDesiredSettings() {
     startConnector();
-    when(provider.applySettings(connector, DESIRED)).thenReturn(true);
+    when(connector.applyBehavior(DESIRED)).thenReturn(true);
 
-    var swapped = manager.applyDesiredSettings(DESIRED);
+    var swapped = manager.applyDesiredBehavior(DESIRED);
 
     assertThat(swapped).isTrue();
-    verify(provider).applySettings(connector, DESIRED);
+    verify(connector).applyBehavior(DESIRED);
   }
 
   @Test
   void leavesASourceThatIsNotLoadedAlone() {
-    var swapped = manager.applyDesiredSettings(DESIRED);
+    var swapped = manager.applyDesiredBehavior(DESIRED);
 
     assertThat(swapped).isFalse();
-    verify(provider, never()).applySettings(any(), any());
+    verify(connector, never()).applyBehavior(any());
   }
 
   @Test
@@ -77,10 +81,45 @@ class ConnectionManagerDesiredSettingsTest {
     startConnector();
     manager.ensureStopped(SOURCE_ID);
 
-    var swapped = manager.applyDesiredSettings(DESIRED);
+    var swapped = manager.applyDesiredBehavior(DESIRED);
 
     assertThat(swapped).isFalse();
-    verify(provider, never()).applySettings(any(), any());
+    verify(connector, never()).applyBehavior(any());
+  }
+
+  /** Released once stopped, so what its actions reach while stopping is forgotten too. */
+  @Test
+  void releasesAStoppedSourceFromItsProviderOnceItsConnectorStopped() {
+    startConnector();
+
+    manager.ensureStopped(SOURCE_ID);
+
+    var order = inOrder(connector, provider);
+    order.verify(connector).stop();
+    order.verify(provider).release(SOURCE_ID);
+  }
+
+  /** A source this runtime can no longer run stops running here, as when it is stopped. */
+  @Test
+  void releasesASourceThatBecameIncompatibleFromItsProvider() {
+    startConnector();
+
+    manager.ensureIncompatible(SOURCE_ID, TransportKind.TCP, AccessMode.READ);
+
+    var order = inOrder(connector, provider);
+    order.verify(connector).stop();
+    order.verify(provider).release(SOURCE_ID);
+  }
+
+  @Test
+  void keepsARecoveredSourceInItsProvider() {
+    startConnector();
+    when(connector.state()).thenReturn(ConnectorState.FAILED);
+
+    manager.ensureStarted(DESIRED, TransportKind.TCP, AccessMode.READ);
+
+    verify(provider, never()).release(any());
+    verify(provider, times(2)).create(any());
   }
 
   private void startConnector() {

@@ -15,6 +15,7 @@ import com.opencop.core.sdk.model.watchbox.WatchboxFilter;
 import com.opencop.core.sdk.model.watchbox.WatchboxFilterOperation;
 import com.opencop.core.sdk.model.watchbox.WatchboxFilterPredicate;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class WatchboxFilterValidatorTest {
@@ -89,6 +90,76 @@ class WatchboxFilterValidatorTest {
                     "properties.opencop.kind",
                     WatchboxFilterOperation.EQUALS,
                     List.of("x".repeat(129))))));
+  }
+
+  @Test
+  void acceptsMatchesMaskOfMixedLengthsAndRejectsWindowNoMasksOrWildcardsOnly() {
+    assertThat(
+            validator
+                .validateFilter(
+                    new WatchboxFilter(
+                        WatchboxCombine.ALL,
+                        List.of(
+                            new WatchboxFilterPredicate(
+                                "properties.opencop.element.symbol",
+                                WatchboxFilterOperation.MATCHES_MASK,
+                                List.of("???610????1211??????", "S?G?UCI????????")))))
+                .predicates())
+        .hasSize(1);
+
+    assertInvalidFilter(
+        new WatchboxFilter(
+            WatchboxCombine.ALL,
+            List.of(
+                new WatchboxFilterPredicate(
+                    "properties.opencop.element.symbol",
+                    WatchboxFilterOperation.MATCHES_MASK,
+                    List.of()))));
+
+    assertInvalidFilter(
+        new WatchboxFilter(
+            WatchboxCombine.ALL,
+            List.of(
+                new WatchboxFilterPredicate(
+                    "properties.opencop.element.symbol",
+                    WatchboxFilterOperation.MATCHES_MASK,
+                    List.of("????????????????????")))));
+
+    assertInvalidFilter(
+        new WatchboxFilter(
+            WatchboxCombine.ALL,
+            List.of(
+                new WatchboxFilterPredicate(
+                    "properties.opencop.element.symbol",
+                    WatchboxFilterOperation.MATCHES_MASK,
+                    List.of("S?G?UCI????????"),
+                    false,
+                    0,
+                    15,
+                    false))));
+  }
+
+  @Test
+  void acceptsFiftyMatchesMaskMasksAndRejectsFiftyOne() {
+    assertThat(validator.validateFilter(maskFilter(50)).predicates()).hasSize(1);
+
+    assertThatThrownBy(() -> validator.validateFilter(maskFilter(51)))
+        .isInstanceOfSatisfying(
+            WatchboxException.class,
+            ex -> {
+              assertThat(ex.code()).isEqualTo(WatchboxErrorCode.WATCHBOX_INVALID_FILTER);
+              assertThat(ex.fields()).containsExactly("filter.predicates[0].values");
+            });
+  }
+
+  /** One MATCHES_MASK predicate holding {@code count} distinct, valid masks. */
+  private static WatchboxFilter maskFilter(int count) {
+    List<String> masks = IntStream.range(0, count).mapToObj(i -> "???" + i).toList();
+    return new WatchboxFilter(
+        WatchboxCombine.ALL,
+        List.of(
+            new WatchboxFilterPredicate(
+                "properties.opencop.element.symbol", WatchboxFilterOperation.MATCHES_MASK, masks)));
   }
 
   @Test

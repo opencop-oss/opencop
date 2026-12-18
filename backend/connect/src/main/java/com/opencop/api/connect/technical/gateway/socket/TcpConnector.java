@@ -163,7 +163,7 @@ public class TcpConnector implements SocketConnector, Runnable {
           }
           notifyMessage(message);
         } catch (SocketTimeoutException _) {
-          // Transport wake-up only; receive-idle integration behavior lives in the decorator.
+          // Transport wake-up only; receive-idle integration behavior lives in the session.
         } catch (MessageTooLargeDroppedException exception) {
           log.warn("Connection {} skipped oversized message: {}", sourceId, exception.getMessage());
         }

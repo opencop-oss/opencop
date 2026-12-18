@@ -38,7 +38,7 @@ public class ConnectPushSubscriber implements MessageListener {
       for (int i = 0; i < pushMessage.payload().size(); i++) {
         var p = pushMessage.payload().get(i);
         try {
-          connectionManager.send(pushMessage.sourceId(), p);
+          connectionManager.push(pushMessage.sourceId(), p);
         } catch (Exception e) {
           log.warn("Failed to send payload {} to source {}", i, pushMessage.sourceId());
         }

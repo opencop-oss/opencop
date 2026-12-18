@@ -158,6 +158,10 @@
 					<groupId>org.bytedeco</groupId>
 					<artifactId>tesseract</artifactId>
 				</exclusion>
+				<exclusion>
+					<groupId>org.openjfx</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
 			</exclusions>
 		</dependency>
 
@@ -329,6 +333,24 @@
 									<regex>^(linux-x86_64|linux-arm64|macosx-x86_64|macosx-arm64)$</regex>
 									<regexMessage>Unsupported bytedeco.classifier '${bytedeco.classifier}'. Supported values are linux-x86_64, linux-arm64, macosx-x86_64, and macosx-arm64.</regexMessage>
 								</requireProperty>
+							</rules>
+						</configuration>
+					</execution>
+					<execution>
+						<!-- Connect never uses JavaFX; JavaCV only declares it, and shipping it would add source-code obligations to the image. -->
+						<id>ban-javafx</id>
+						<phase>validate</phase>
+						<goals>
+							<goal>enforce</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<bannedDependencies>
+									<excludes>
+										<exclude>org.openjfx</exclude>
+									</excludes>
+									<message>Connect must not depend on org.openjfx (JavaFX).</message>
+								</bannedDependencies>
 							</rules>
 						</configuration>
 					</execution>

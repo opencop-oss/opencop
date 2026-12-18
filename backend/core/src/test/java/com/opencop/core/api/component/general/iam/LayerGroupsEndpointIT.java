@@ -243,10 +243,7 @@ class LayerGroupsEndpointIT extends AbstractWebIT {
     assertAssigned(groupId, layerId);
   }
 
-  /**
-   * The scope restriction applies only to non-admins. A global admin must still be able to assign a
-   * GLOBAL layer into a PRIVATE group.
-   */
+  /** A global administrator can assign a GLOBAL layer to a PRIVATE group. */
   @Test
   void assignLayers_globalAdminAssigningGlobalLayerIntoPrivateGroup_returns201() throws Exception {
     var groupId = insertLayerGroup(jdbcTemplate, "AdminGroupForGlobalLayer", "PRIVATE");

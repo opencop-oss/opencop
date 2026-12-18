@@ -5,15 +5,8 @@ import { render, screen } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Logger from "js-logger";
 import { ContributionBoundary } from "./ContributionBoundary";
-import {
-    __resetContributionFailureLog,
-    describeOrigin,
-    nativeOwner,
-    pluginOwner,
-    rearmContributions,
-    reportContributionFailure,
-    runContribution,
-} from "./contribution-guard";
+import { describeOrigin, nativeOwner, pluginOwner } from "./contribution-guard";
+import { rearmContributions, reportContributionFailure, runContribution } from "~/test/registries";
 
 /**
  * The host's containment promise, at the level it is actually made: a subject's
@@ -34,7 +27,6 @@ const FALLBACK = "contribution-fallback";
 let errors: unknown[][];
 
 beforeEach(() => {
-    __resetContributionFailureLog();
     errors = [];
     vi.spyOn(Logger.get("plugins"), "error").mockImplementation((...args: unknown[]) => {
         errors.push(args);
@@ -43,7 +35,6 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks();
-    __resetContributionFailureLog();
 });
 
 describe("describeOrigin", () => {

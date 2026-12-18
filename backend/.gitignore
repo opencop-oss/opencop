@@ -64,3 +64,7 @@ __pycache__/
 .pytest_cache/
 
 .work
+
+# The in-checkout Maven cache docker-build.sh can keep (MAVEN_REPO_CACHE_DIR), and its export
+# staging folders.
+.maven-repo*

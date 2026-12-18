@@ -61,7 +61,7 @@ export function BasemapCardPanel({ open, rows, selectedRowId, onSelect }: Basema
                         }}
                     >
                         {rows.length === 0
-                            ? t("common.noResults")
+                            ? t("common:noResults")
                             : rows.map((row) => (
                                   <BasemapCard
                                       key={row.id}

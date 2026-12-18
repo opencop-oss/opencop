@@ -34,8 +34,7 @@ class ConnectionExtensionExceptionTest {
 
   /** The host raises these from the record store, and an extension may pass the failure on. */
   @ParameterizedTest
-  @ValueSource(
-      strings = {ConnectionRecordStore.REVISION_CONFLICT, ConnectionRecordStore.LIMIT_EXCEEDED})
+  @ValueSource(strings = {ConnectionRecords.REVISION_CONFLICT, ConnectionRecords.LIMIT_EXCEEDED})
   void acceptsTheRecordStoresCodesItPassesOn(String code) {
     assertThat(new ConnectionExtensionException(ExtensionFailure.CONFLICT, code, MESSAGE).code())
         .contains(code);

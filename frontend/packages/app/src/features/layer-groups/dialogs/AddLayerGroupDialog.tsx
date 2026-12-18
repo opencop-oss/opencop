@@ -4,7 +4,7 @@
 import { Field, HStack, Input, Stack } from "@chakra-ui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FormDialog, OcTabSelect, type SelectItem } from "@opencop/ui";
+import { FormDialog, OcTabSelect, type OcSelectItem } from "@opencop/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { layerGroupMutations } from "~/features/layer-groups/layer-groups.queries";
 import type { LayerGroupAccessScope } from "~/features/layer-groups/layer-groups.queries";
@@ -28,7 +28,7 @@ export function AddLayerGroupDialog({ isOpen, onClose }: AddLayerGroupDialogProp
     const [accessScope, setAccessScope] = useState<LayerGroupAccessScope>("PRIVATE");
     const [submitError, setSubmitError] = useState<string | null>(null);
 
-    const accessScopes: SelectItem[] = [
+    const accessScopes: OcSelectItem[] = [
         { label: t("adminLayerGroups.scopePrivate"), value: "PRIVATE" },
         { label: t("adminLayerGroups.scopeGlobal"), value: "GLOBAL" },
     ];
@@ -70,8 +70,8 @@ export function AddLayerGroupDialog({ isOpen, onClose }: AddLayerGroupDialogProp
             title={t("adminLayerGroups.title")}
             secondaryText={t("adminLayerGroups.newLayerGroup")}
             onSubmit={handleSubmit}
-            submitLabel={t("common.create")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:create")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={createMutation.isPending}
             submitDisabled={!canSubmit}
             size="sm"

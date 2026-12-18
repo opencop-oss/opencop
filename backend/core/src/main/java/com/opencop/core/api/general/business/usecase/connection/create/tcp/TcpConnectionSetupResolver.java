@@ -7,7 +7,6 @@ import com.opencop.core.api.general.business.model.connection.access.ConnectionA
 import com.opencop.core.api.general.business.model.connection.create.ConnectionCreation;
 import com.opencop.core.api.general.business.model.connection.create.TcpFramingSelection;
 import com.opencop.core.api.general.business.policy.connection.ConnectionIntegrationReferencePolicy;
-import com.opencop.core.api.general.business.policy.connection.TcpMapperFramingPolicy;
 import com.opencop.core.api.general.business.policy.connection.access.AllowedAccessModesPolicy;
 import com.opencop.core.api.general.business.policy.connection.access.ConnectionAccessPolicy;
 import com.opencop.core.api.general.business.policy.connection.tcp.TcpCustomFramingPolicy;
@@ -93,11 +92,7 @@ public class TcpConnectionSetupResolver {
         ConnectionIntegrationReferencePolicy.requireDeclaration(
             mappingRegistry.findTcp(integration), integration, TransportProtocol.TCP.name());
     var framing = framing(creation.framing());
-    TcpMapperFramingPolicy.assertSelection(
-        declaration, access.ingressMapperId(), Optional.of(framing));
-    var ingress =
-        access.ingressMapperId().map(id -> mapperSelection.ingress(declaration, id, framing));
-    var egress = access.egressMapperId().map(id -> mapperSelection.egress(declaration, id));
+    var mappers = mapperSelection.framed(declaration, access, Optional.of(framing));
     var extractor = CreationExtractors.require(extractors, details, ExtractorProtocol.TCP);
     var material =
         ConnectionExtractorInvocation.extract(
@@ -109,7 +104,13 @@ public class TcpConnectionSetupResolver {
     return new Resolution(
         access,
         new ResolvedTcpConnectionSetup(
-            integration, extractor.id(), material, mode, ingress, egress, framing),
+            integration,
+            extractor.id(),
+            material,
+            mode,
+            mappers.ingress(),
+            mappers.egress(),
+            framing),
         extractor.descriptor());
   }
 

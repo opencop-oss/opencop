@@ -4,6 +4,7 @@
 import type {
     AccessMode,
     ConnectionExtractor,
+    ConnectionSettingsValues,
     CreateTcpConnectionRequest,
     EgressRule,
     MapperProfile,
@@ -164,6 +165,8 @@ export interface TcpSelection {
     framing: string;
     customMode: CustomFramingMode;
     customDelimiter: string;
+    /** Settings that override a default; omitted from the request when undefined. */
+    settings?: ConnectionSettingsValues;
 }
 
 /**
@@ -210,6 +213,7 @@ export function buildTcpRequest(selection: TcpSelection): {
             ...(accessReads(selection.access) ? { mapperId: selection.mapperId } : {}),
             ...(accessWrites(selection.access) ? { egressMapperId: selection.egressMapperId } : {}),
             framing,
+            ...(selection.settings ? { settings: selection.settings } : {}),
         },
         files,
     };

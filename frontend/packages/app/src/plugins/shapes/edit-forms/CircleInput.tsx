@@ -6,10 +6,11 @@ import type { CircleGeometry, Element } from "@opencop/elements";
 import { useTranslation } from "react-i18next";
 import { useNumericInput } from "./use-numeric-input.hook.ts";
 import { useUnitState } from "./use-unit-state.hook.ts";
-import { Field, HStack, NumberInput } from "@chakra-ui/react";
+import { Box, HStack, NumberInput } from "@chakra-ui/react";
 import { useId } from "react";
 import {
     OcSelect,
+    PanelField,
     CoordinateInputField,
     useCoordinateInput,
     useDisplayPreferences,
@@ -80,43 +81,50 @@ export function CircleInput({
     return (
         <>
             <CoordinateInputField
-                label={t("coordinates.position")}
+                inline
+                size="panel"
+                variant="flushed"
+                label={t("shapes:coordinates.position")}
                 error={error}
                 showFormatSelector
                 readOnly={readOnly}
                 {...inputProps}
             />
 
-            <HStack w="full" alignItems="end">
-                <Field.Root readOnly={readOnly}>
-                    <Field.Label htmlFor={radiusInputId} color="fg.muted" textStyle="xs">
-                        {t("coordinates.radius")}
-                    </Field.Label>
+            {/* One row: the radius and its unit share the control column. */}
+            <PanelField
+                controlWidth="wide"
+                label={t("shapes:coordinates.radius")}
+                inset={false}
+                // A number and its unit: each names itself.
+                field={false}
+            >
+                <HStack w="full" gap="1.5">
                     <NumberInput.Root
+                        size="panel"
+                        variant="flushed"
                         ids={{ input: radiusInputId }}
                         min={0}
                         readOnly={readOnly}
+                        flex="1"
+                        minW="0"
                         {...radiusInput}
                     >
                         {!readOnly && <NumberInput.Control />}
-                        <NumberInput.Input />
+                        <NumberInput.Input aria-label={t("shapes:coordinates.radius")} />
                     </NumberInput.Root>
-                </Field.Root>
-
-                <Field.Root>
-                    <Field.Label color="fg.muted" textStyle="xs">
-                        {t("coordinates.unit")}
-                    </Field.Label>
-                    <OcSelect
-                        value={unit}
-                        items={UNIT_ITEMS}
-                        size="md"
-                        variant="outline"
-                        controlProps={{ bg: "transparent" }}
-                        onValueChange={(v) => setUnit(v as DistanceUnit)}
-                    />
-                </Field.Root>
-            </HStack>
+                    <Box w="20" flexShrink={0}>
+                        <OcSelect
+                            value={unit}
+                            items={UNIT_ITEMS}
+                            size="panel"
+                            variant="flushed"
+                            onValueChange={(v) => setUnit(v as DistanceUnit)}
+                            triggerProps={{ "aria-label": t("shapes:coordinates.unit") }}
+                        />
+                    </Box>
+                </HStack>
+            </PanelField>
         </>
     );
 }

@@ -3,7 +3,7 @@
 
 import { IconButton, useDisclosure } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, ConfirmDialog } from "@opencop/ui";
+import { OcTooltip, ConfirmDialog } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { useEventsEditingStore } from "../events-editing.store";
 import { useEventDelete } from "../use-event-delete.hook";
@@ -49,17 +49,18 @@ export function DeleteDialog({
 
     return (
         <>
-            <Tooltip content={isDisabled && disabledReason ? disabledReason : t("common.delete")}>
+            <OcTooltip content={isDisabled && disabledReason ? disabledReason : t("common:delete")}>
                 <IconButton
-                    size="md"
+                    size="panelIcon"
+                    variant="ghost"
                     color="red.400"
                     disabled={isDisabled}
                     onClick={handleClick}
-                    aria-label={t("common.delete")}
+                    aria-label={t("common:delete")}
                 >
                     <IoMdTrash />
                 </IconButton>
-            </Tooltip>
+            </OcTooltip>
 
             <ConfirmDialog
                 open={open}

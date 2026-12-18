@@ -5,6 +5,7 @@ package com.opencop.core.sdk.technical.exception;
 
 import com.opencop.core.sdk.ports.exception.GlobalErrorResponse;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import jakarta.servlet.http.HttpServletResponse;
 import java.sql.SQLException;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -125,9 +126,23 @@ public class GlobalExceptionManager {
         .body(new GlobalErrorResponse("NOT_FOUND", "Resource not found"));
   }
 
+  /**
+   * Answers any failure no other handler names as an internal error, unless the response has
+   * already started, such as a file part-way through its download: an error body written into it
+   * would read as part of the file. The failure is then rethrown, so the server drops the
+   * connection and the client sees the response cut short; the warning names the request, whose
+   * path says what was being sent.
+   */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<GlobalErrorResponse> handleInternalServer(
-      Exception ex, WebRequest request) {
+      Exception ex, WebRequest request, HttpServletResponse response) throws Exception {
+    if (response.isCommitted()) {
+      log.warn(
+          "Request {} failed after its response started: {}",
+          request.getDescription(false),
+          ex.toString());
+      throw ex;
+    }
     var lifecycleConflict = lifecycleConflictMessage(ex);
     if (lifecycleConflict != null) {
       log.warn("Lifecycle conflict rejected by database guard: {}", ex.getMessage());

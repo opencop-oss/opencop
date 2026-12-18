@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { queryOptions } from "@tanstack/react-query";
-import { getIntegrationConnectionSetup, getIntegrations, type TransportType } from "@opencop/api";
+import {
+    getIntegrationConnectionSettings,
+    getIntegrationConnectionSetup,
+    getIntegrations,
+    type TransportType,
+} from "@opencop/api";
 
 export const integrationQueries = {
     all: ["integrations"] as const,
@@ -28,6 +33,18 @@ export const integrationQueries = {
             ] as const,
             queryFn: ({ signal }) =>
                 getIntegrationConnectionSetup(integrationId, schemaVersion, { signal }),
+            enabled: !!integrationId,
+        }),
+    connectionSettings: (integrationId: string, schemaVersion: number) =>
+        queryOptions({
+            queryKey: [
+                ...integrationQueries.all,
+                "connection-settings",
+                integrationId,
+                schemaVersion,
+            ] as const,
+            queryFn: ({ signal }) =>
+                getIntegrationConnectionSettings(integrationId, schemaVersion, { signal }),
             enabled: !!integrationId,
         }),
 };

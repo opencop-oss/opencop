@@ -3,9 +3,13 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.api.connect.business.connector.ConnectorListener;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.testing.integration.connection.behavior.ConnectionBehaviorRegistryFixture;
 import com.opencop.core.sdk.testing.integration.connection.behavior.LifecycleEventRecorder;
@@ -53,14 +57,25 @@ class ConnectionBehaviorOnConnectTest {
 
     try (var executor = new CoordinatedExecutor()) {
       executor.observeNextCompletion(workerCompleted);
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      var starter = Thread.ofVirtual().start(decorated::start);
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      var starter = Thread.ofVirtual().start(session::start);
       try {
         assertThat(sendEntered.await(1, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(decorated.stop()).isTrue();
+        assertThat(session.stop()).isTrue();
 
         assertThat(sendInterrupted.await(1, TimeUnit.SECONDS)).isTrue();
         releaseSend.countDown();
@@ -106,9 +121,18 @@ class ConnectionBehaviorOnConnectTest {
           new ConnectionBehaviorRuntime(
               scheduler,
               executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
               Clock.fixed(Instant.parse("2026-08-25T12:00:00Z"), ZoneOffset.UTC));
-      var decorated = runtime.decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      var session =
+          runtime.openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              plan,
+              NoConnectionSettings.INSTANCE);
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onStateChange(
@@ -119,7 +143,7 @@ class ConnectionBehaviorOnConnectTest {
             }
           });
 
-      decorated.start();
+      session.start();
 
       assertThat(events.events())
           .extracting(LifecycleEventRecorder.Event::name)
@@ -164,16 +188,26 @@ class ConnectionBehaviorOnConnectTest {
 
     try (var executor = new CoordinatedExecutor()) {
       executor.observeNextCompletion(workerCompleted);
-      var decorated =
-          new ConnectionBehaviorRuntime(cancellationScheduler, executor, Clock.systemUTC())
-              .decorate(
-                  cancellationRaw, SOURCE_ID, cancellationPlan, NoConnectionSettings.INSTANCE);
-      var starter = Thread.ofVirtual().start(decorated::start);
+      var session =
+          new ConnectionBehaviorRuntime(
+                  cancellationScheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  cancellationRaw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  cancellationPlan,
+                  NoConnectionSettings.INSTANCE);
+      var starter = Thread.ofVirtual().start(session::start);
       try {
         assertThat(attemptStarted.await(1, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(decorated.stop()).isTrue();
-        assertThat(decorated.stop()).isTrue();
+        assertThat(session.stop()).isTrue();
+        assertThat(session.stop()).isTrue();
 
         assertThat(attemptInterrupted.await(1, TimeUnit.SECONDS)).isTrue();
         assertThat(workerCompleted.await(1, TimeUnit.SECONDS)).isTrue();
@@ -210,10 +244,21 @@ class ConnectionBehaviorOnConnectTest {
 
     try (var executor = new CoordinatedExecutor()) {
       executor.blockNextSubmission(submissionEntered, releaseSubmission);
-      var decorated =
-          new ConnectionBehaviorRuntime(submissionScheduler, executor, Clock.systemUTC())
-              .decorate(submissionRaw, SOURCE_ID, submissionPlan, NoConnectionSettings.INSTANCE);
-      var starter = Thread.ofVirtual().start(decorated::start);
+      var session =
+          new ConnectionBehaviorRuntime(
+                  submissionScheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  submissionRaw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  submissionPlan,
+                  NoConnectionSettings.INSTANCE);
+      var starter = Thread.ofVirtual().start(session::start);
       Thread stopper = null;
       try {
         assertThat(submissionEntered.await(1, TimeUnit.SECONDS)).isTrue();
@@ -222,7 +267,7 @@ class ConnectionBehaviorOnConnectTest {
                 .start(
                     () -> {
                       try {
-                        decorated.stop();
+                        session.stop();
                       } finally {
                         stopCompleted.countDown();
                       }

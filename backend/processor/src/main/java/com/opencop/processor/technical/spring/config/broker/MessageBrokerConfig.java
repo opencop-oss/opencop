@@ -14,6 +14,7 @@ import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaProducer;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProducerFactoryResetter;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.config.BaseKafkaConfig;
 import com.opencop.core.sdk.technical.model.serializer.kafka.KafkaGeoJsonSerializer;
+import com.opencop.core.sdk.technical.model.serializer.kafka.KafkaGeoMessageSerializer;
 import com.opencop.processor.business.usecase.event.JobStatusNotificationPublisher;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
 import com.opencop.processor.technical.spring.dlt.DeadLetterIndexingErrorHandlerFactory;
@@ -343,7 +344,7 @@ public class MessageBrokerConfig implements BeanFactoryAware, InitializingBean {
       KafkaConsumersProperties.ListenerProps listenerProps) {
     var factory =
         kafkaListenerFactoryBuilder.featureFactory(
-            baseKafkaConfig.props(), listenerProps, 1000L, geoJsonDltTemplate());
+            baseKafkaConfig.props(), listenerProps, 1000L, geoMessageDltTemplate());
     if (Boolean.TRUE.equals(listenerProps.getRetryInPlaceFailures())) {
       factory.setBatchInterceptor(watchboxRetainedRetryTracker);
       factory.getContainerProperties().setConsumerRebalanceListener(watchboxRetainedRetryTracker);
@@ -374,8 +375,8 @@ public class MessageBrokerConfig implements BeanFactoryAware, InitializingBean {
 
   /** DLT template injected into feature consumers that manually dead-letter bad records. */
   @Bean("featureDltTemplate")
-  KafkaTemplate<String, Feature> featureDltTemplate() {
-    return geoJsonDltTemplate();
+  KafkaTemplate<String, Object> featureDltTemplate() {
+    return geoMessageDltTemplate();
   }
 
   // Extracted to a plain method so afterPropertiesSet() can create DLT templates without
@@ -388,10 +389,10 @@ public class MessageBrokerConfig implements BeanFactoryAware, InitializingBean {
     return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(cfg));
   }
 
-  private KafkaTemplate<String, Feature> geoJsonDltTemplate() {
+  private KafkaTemplate<String, Object> geoMessageDltTemplate() {
     var cfg = new HashMap<String, Object>();
     cfg.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-    cfg.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, KafkaGeoJsonSerializer.class);
+    cfg.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, KafkaGeoMessageSerializer.class);
     cfg.putAll(baseKafkaConfig.props());
     return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(cfg));
   }

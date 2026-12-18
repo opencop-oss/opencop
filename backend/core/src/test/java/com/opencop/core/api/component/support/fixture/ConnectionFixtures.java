@@ -43,6 +43,10 @@ public final class ConnectionFixtures implements TestFixture {
 
   @Override
   public void reset() {
+    // Keyed by the bare source id, so nothing cascades from the source to them.
+    jdbcTemplate.update("DELETE FROM geo.object_group_membership");
+    jdbcTemplate.update("DELETE FROM geo.object_group_observation");
+    jdbcTemplate.update("DELETE FROM geo.object_group");
     jdbcTemplate.update("DELETE FROM profiles.data_source");
     jdbcTemplate.update("DELETE FROM profiles.data_mapper");
     jdbcTemplate.update("DELETE FROM profiles.mapper");

@@ -103,12 +103,12 @@ class WatchboxRuntimeFeatureCompositionIT extends AbstractWebIT {
   private com.opencop.core.api.iam.technical.gateway.db.server.layer.IamServerLayerRepository
       serverLayerRepository;
 
+  private ConnectionFixtures connectionFixtures;
   private UUID layerId;
 
   @BeforeEach
   void setUp() {
-    var connectionFixtures =
-        new ConnectionFixtures(jdbcTemplate, dataSourceRepository, objectMapper);
+    connectionFixtures = new ConnectionFixtures(jdbcTemplate, dataSourceRepository, objectMapper);
     var layerFixtures =
         new LayerFixtures(
             jdbcTemplate, layerRepository, layerMembersRepository, serverLayerRepository);
@@ -157,6 +157,8 @@ class WatchboxRuntimeFeatureCompositionIT extends AbstractWebIT {
     resetRuntimeFeatureState();
     jdbcTemplate.update("DELETE FROM iam.user_group_member WHERE group_id = ?", FEATURE_GROUP_ID);
     jdbcTemplate.update("DELETE FROM iam.user_group WHERE id = ?", FEATURE_GROUP_ID);
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   @Test

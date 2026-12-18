@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 
 import com.opencop.core.sdk.model.watchbox.WatchboxDetectionHeartbeat;
 import com.opencop.core.sdk.ports.gateway.api.WatchboxDetectionHeartbeatWriter;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.config.BaseKafkaConfig;
 import com.opencop.processor.business.usecase.watchbox.WatchboxEventHandler;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
@@ -86,7 +87,7 @@ import tools.jackson.databind.ObjectMapper;
       "opencop.messaging-broker.listeners.other.concurrency=1",
       "opencop.messaging-broker.listeners.other.valueType=feature",
       "opencop.messaging-broker.listeners.other.stage=WATCHBOX",
-      "opencop.messaging-broker.listeners.raw.topic=opencop.event.external.raw",
+      "opencop.messaging-broker.listeners.raw.topic=" + KafkaNaming.RAW_TOPIC,
       "opencop.messaging-broker.listeners.raw.groupId=opencop-raw",
       "opencop.messaging-broker.listeners.raw.concurrency=1",
       "opencop.messaging-broker.listeners.raw.valueType=raw",

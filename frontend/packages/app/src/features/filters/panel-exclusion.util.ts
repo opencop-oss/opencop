@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useFilterPanelStore } from "./filter-panel.store";
+import { matchesSearch } from "@opencop/utils";
 
 /**
  * Whether a layer or data source belongs in a picker: not removed from the map panel, unless it
@@ -21,10 +22,10 @@ export function shouldEnableSource(id: string): boolean {
     return !hiddenSources.includes(id) && !excludedIds.includes(id);
 }
 
-/** Whether a data source's display name (its id when unnamed) contains the lower-cased search term. */
+/** Whether a data source's display name (its id when unnamed) matches the search term. */
 export function dataSourceMatchesSearch(
     ds: { serverId: string; serverName: string | null },
-    lowerSearch: string,
+    term: string,
 ): boolean {
-    return (ds.serverName ?? ds.serverId).toLowerCase().includes(lowerSearch);
+    return matchesSearch(ds.serverName ?? ds.serverId, term);
 }

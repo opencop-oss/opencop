@@ -78,7 +78,7 @@ export function AudienceGroupPicker({
                     onValueChange={(value) => onChange(value as string[])}
                     multiple
                     placeholder={t("runtimeFeatures.searchGroups")}
-                    emptyMessage={t("common.noResults")}
+                    emptyMessage={t("common:noResults")}
                     disabled={disabled}
                 />
             </Field.Root>

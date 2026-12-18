@@ -1,15 +1,19 @@
-# @deck.gl/layers@9.3.1 — Font atlas patch
+# @deck.gl/layers@9.3.11 — Font atlas patch
 
-- **Patch file:** `patches/@deck.gl+layers+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+layers+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/layers/src/text-layer/font-atlas-manager.ts`
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed; the patched `deleteAtlas` hunk is unchanged, only an unrelated SDF-halo frame hunk in `_updateAtlas` changed upstream)
 - **Created:** 6/16/2026
-- **Last reviewed against upstream:** 6/16/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** Not filed
 
 ## Status
 
-**Active — required.** No upstream issue filed — nothing tracks this upstream yet.
+**No consumer — removal candidate.** Its only caller, `RecyclingTextLayer` in `packages/layers`, was removed
+with the other unused composite layers; map labels now draw through `@opencop/scene`'s text batch,
+which builds its own SDF font atlas and does not use deck's `TextLayer` or `FontAtlasManager`. The
+patch still applies but nothing calls the method it adds.
+No upstream issue filed — nothing tracks this upstream yet.
 
 | Date      | Upstream state                                  | Action        |
 | --------- | ----------------------------------------------- | ------------- |
@@ -17,8 +21,9 @@
 
 ### Remove when
 
-1. deck ships a font-atlas eviction/reset API (migrate `RecyclingTextLayer`'s `deleteAtlas()` call first), **or**
-2. the atlas stops being an unbounded module-level cache.
+1. deck ships a font-atlas eviction/reset API, **or**
+2. the atlas stops being an unbounded module-level cache, **or**
+3. no layer is going to call `deleteAtlas()` again (the state since `RecyclingTextLayer` was removed).
 
 ## TLDR
 
@@ -73,10 +78,8 @@ pixel-identically and the prop contract is honored.
 ```
 
 `cache` is the module-level `LRUCache`; `this._key` / `this._atlas` are the manager's current cache
-key and atlas. Consumed by `RecyclingTextLayer` (`packages/layers/src/recycling-text-layer/`), which
-calls `deleteAtlas()` when the atlas is under pressure and then lets deck's own `_updateFontAtlas`
-rebuild. Every live label layer inherits this through `MixedBillboardTextLayer → BinaryTextLayer →
-CulledTextLayer`, so it applies to every `*-text` sublayer at one chokepoint.
+key and atlas. The removed `RecyclingTextLayer` called `deleteAtlas()` when the atlas was under
+pressure and then let deck's own `_updateFontAtlas` rebuild. No code calls it now.
 
-Remove this patch if deck ships a font-atlas eviction/reset API, or the atlas stops being an
-unbounded module-level cache.
+Remove this patch if deck ships a font-atlas eviction/reset API, the atlas stops being an
+unbounded module-level cache, or no layer is going to call `deleteAtlas()` again.

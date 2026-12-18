@@ -19,7 +19,7 @@ import { round } from "lodash";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useSpinDelay } from "spin-delay";
-import { toBcp47Locale } from "~/i18n/locale.util";
+import { toBcp47Locale } from "@opencop/utils";
 import { formatCoord, parseCoordinate } from "@opencop/utils";
 import { useMapStore } from "~/features/map/core/map.store";
 import { useViewActions } from "~/features/map/core/slices/view/view.hook";

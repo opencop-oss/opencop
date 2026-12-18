@@ -3,26 +3,11 @@
 
 import { Box, Drawer } from "@chakra-ui/react";
 import type { ReactElement, ReactNode } from "react";
-import { createContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DrawerSideNav } from "../navigation/DrawerSideNav.tsx";
 import { EntityDrawerHeader } from "./EntityDrawerHeader.tsx";
 import type { EntityDrawerHeaderProps } from "./EntityDrawerHeader.tsx";
-
-export interface DrawerPanelHeadingContextValue {
-    /** Id the mounted header must carry so the panel can be labelled by it. */
-    headingId: string;
-    /** Tells the panel whether a header is currently mounted. */
-    setHasHeading: (hasHeading: boolean) => void;
-}
-
-/**
- * Lets a drawer content panel be named by whatever {@link DrawerSectionHeader} is
- * mounted inside it rather than by its rail tab, so the panel's accessible name
- * tracks the sub-flow the user is actually in. Optional: a header rendered outside
- * a layout falls back to a local id, so the raw context is safe to export.
- * Rendered directly as a provider (`<DrawerPanelHeadingContext value={…}>`) per React 19.
- */
-export const DrawerPanelHeadingContext = createContext<DrawerPanelHeadingContextValue | null>(null);
+import { DrawerPanelHeadingContext } from "./use-drawer-panel-heading.hook.ts";
 
 export interface DrawerSideNavSection {
     /** Stable identifier for the section, used as the active key. */
@@ -68,6 +53,17 @@ export interface DrawerSideNavLayoutProps extends EntityDrawerHeaderProps {
  * panel again. Focus is never left on the document body. Closing returns focus
  * to the control that opened the flow instead, when that control is still
  * mounted, but no caller produces that case today.
+ *
+ * A section can also disappear while its rail tab has focus (a feature flag turning off, a
+ * permission change). The selection falls back to the first section, and focus goes to that
+ * section's tab rather than wherever the drawer's focus trap drops it (its close button).
+ * The rail tracks the element that last held focus and forgets it only on a blur that names a
+ * related target, i.e. focus moved to another element. Removing the focused tab may or may not
+ * blur it, and any blur it causes names none, so a tracked tab that is no longer connected is
+ * what marks the removal. The converse is a known limit: a blur that names none (a backdrop
+ * click) leaves the tab tracked, so removing its section later moves focus to the selected tab
+ * once, although focus was elsewhere. When focus was inside the removed section's panel
+ * instead, it would drop to the document body; it goes to the content panel.
  */
 export function DrawerSideNavLayout({
     name,
@@ -81,6 +77,15 @@ export function DrawerSideNavLayout({
     locked = false,
 }: DrawerSideNavLayoutProps): ReactElement {
     const [active, setActive] = useState(defaultSection ?? sections[0]?.key);
+    // Counts renders where the open key matched no section; the layout effect below repairs
+    // focus after each.
+    const [focusRepairs, setFocusRepairs] = useState(0);
+    // The open key matches no section (the open section was removed, or `defaultSection` names
+    // none): fall back to the first, and forget the key so it does not reopen if it comes back.
+    if (sections.length > 0 && !sections.some((s) => s.key === active)) {
+        setActive(sections[0]!.key);
+        setFocusRepairs((count) => count + 1);
+    }
     const activeSection = sections.find((s) => s.key === active) ?? sections[0];
     const editing = editContent != null;
 
@@ -125,12 +130,44 @@ export function DrawerSideNavLayout({
         wasChromeLockedRef.current = chromeLocked;
     }, [chromeLocked]);
 
+    // Focus fallback for a removed rail tab; see the doc-comment above.
+    const navRef = useRef<HTMLDivElement>(null);
+    const railFocusRef = useRef<Element | null>(null);
+    const activeKey = activeSection?.key;
+
+    // A layout effect, so it runs before the dialog moves focus to its hidden close trigger.
+    // A removed rail tab is left to the effect below, which focuses the selected tab instead.
+    useLayoutEffect(() => {
+        if (focusRepairs === 0) return;
+        if (railFocusRef.current && !railFocusRef.current.isConnected) return;
+        if (document.activeElement == null || document.activeElement === document.body) {
+            panelRef.current?.focus();
+        }
+    }, [focusRepairs]);
+
+    useEffect(() => {
+        // Not wherever focus is now: the drawer's focus trap has usually already moved it off
+        // the removed tab to its first control, so the tab being gone is what identifies this.
+        if (railFocusRef.current && !railFocusRef.current.isConnected) {
+            navRef.current
+                ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+                ?.focus();
+        }
+    }, [activeKey]);
+
     return (
         <>
             <EntityDrawerHeader name={name} badgeLabel={badgeLabel} icon={icon} actions={actions} />
             <Drawer.Body flex="1" minH={0} p={0} display="flex" overflow="hidden">
                 <Box
+                    ref={navRef}
                     as="nav"
+                    onFocus={(e) => {
+                        railFocusRef.current = e.target;
+                    }}
+                    onBlur={(e) => {
+                        if (e.relatedTarget) railFocusRef.current = null;
+                    }}
                     flexShrink={0}
                     w="180px"
                     py={3}

@@ -13,7 +13,16 @@ public class DataSourceStartupCoordinator {
     RUNNING,
     SKIPPED,
     COMPLETED,
-    FAILED
+    FAILED,
+    /**
+     * Leadership ended while auto-start was capturing active Connect registrations or waiting for
+     * Connect workers, so it published nothing. Resolved like FAILED and never retried by this
+     * process: a Core that has not yet attempted its boot work runs its own auto-start when it
+     * leads, and the assignment reconciler repairs drift.
+     */
+    ABORTED,
+    /** At least one socket attempt succeeded and at least one failed; periodic repair may run. */
+    PARTIAL
   }
 
   private final AtomicReference<AutoStartStatus> autoStartStatus =
@@ -31,8 +40,16 @@ public class DataSourceStartupCoordinator {
     autoStartStatus.set(AutoStartStatus.COMPLETED);
   }
 
+  public void autoStartPartial() {
+    autoStartStatus.set(AutoStartStatus.PARTIAL);
+  }
+
   public void autoStartFailed() {
     autoStartStatus.set(AutoStartStatus.FAILED);
+  }
+
+  public void autoStartAborted() {
+    autoStartStatus.set(AutoStartStatus.ABORTED);
   }
 
   public AutoStartStatus autoStartStatus() {
@@ -41,7 +58,7 @@ public class DataSourceStartupCoordinator {
 
   public boolean isAutoStartResolved() {
     return switch (autoStartStatus.get()) {
-      case SKIPPED, COMPLETED, FAILED -> true;
+      case SKIPPED, COMPLETED, PARTIAL, FAILED, ABORTED -> true;
       case PENDING, RUNNING -> false;
     };
   }

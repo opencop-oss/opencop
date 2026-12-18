@@ -4,15 +4,16 @@
 /**
  * The measure tool as ONE descriptor: registry data over the same grammar
  * factories every other tool uses, each drafting a {@link Measurement} rather
- * than an element; a product in the host's session store (so the runtime never
- * stores or locks the measurement, and the host draws it with
- * `measureRenderer`); and the proven handle math as its edit model. The finished measurement is an
+ * than an element; a product that is never saved, produced into the measure
+ * subject's own draft pipeline (so the runtime never stores or locks the
+ * measurement, and that pipeline draws it); and the proven handle math as its
+ * edit model. The finished measurement is an
  * EDIT session the runtime holds no custody over — the same session kind a
  * just-drawn shape gets, minus the store.
  */
 import { PiRuler } from "react-icons/pi";
+import type { ToolbarItemContribution } from "@opencop/contributions";
 import {
-    INTERACTION_TOOL_GROUP,
     ToolError,
     circlePhases,
     createParametricGrammar,
@@ -23,17 +24,17 @@ import {
     type ToolParams,
 } from "@opencop/tools";
 import { MeasureEditor } from "./MeasureEditor";
-import { SESSION_STORE_ID } from "@opencop/tools";
 import { measureHandlesModel } from "./measure-handles.model";
-import { measureProductPrimitives } from "./measure.mapper";
 import {
-    MEASURE_PRODUCT_TYPE,
     circleMeasurement,
     lineMeasurement,
     polygonMeasurement,
     type Measurement,
 } from "./measurement.model";
 import { MEASURE_TOOL_ID, resolveMeasureShape } from "./measure-session";
+
+/** The pipeline that draws a measurement while its session holds it. */
+export const MEASURE_PIPELINE_ID = "measure";
 
 const lineMeasureGrammar = createSequentialGrammar({ min: 2, create: lineMeasurement });
 const polygonMeasureGrammar = createSequentialGrammar({ min: 3, create: polygonMeasurement });
@@ -59,20 +60,23 @@ function measureGrammar(params: ToolParams): DrawGrammar {
 
 export const measureDescriptor: ToolDescriptor = {
     id: MEASURE_TOOL_ID,
-    label: "measure",
-    labelKey: "toolbar.measure",
-    icon: PiRuler,
-    location: "topBarStart",
-    group: INTERACTION_TOOL_GROUP,
-    order: 20,
     // The model is typed for a measurement; widening it is sound because it only
     // ever edits what measure's own grammars draft.
     draw: { grammar: measureGrammar, editModel: measureHandlesModel as EditModel },
-    produces: { store: SESSION_STORE_ID, type: MEASURE_PRODUCT_TYPE },
-    mapProduct: measureProductPrimitives,
+    produces: { store: MEASURE_PIPELINE_ID },
     editor: MeasureEditor,
     // Escape over the finished measurement drops it and re-arms the same
     // shape — the one place a tool overrides the edit default (cancel), so a
     // measurement can be re-taken without leaving the tool.
     onEscapeInEdit: "restart",
+};
+
+/** Measure's toolbar button, in the Interact cluster after lasso. */
+export const measureToolbarItem: ToolbarItemContribution = {
+    id: MEASURE_TOOL_ID,
+    toolId: MEASURE_TOOL_ID,
+    label: "Measure",
+    labelKey: "measure:toolbar.measure",
+    icon: PiRuler,
+    placement: { at: { anchor: "interaction", side: "after" }, order: 20 },
 };

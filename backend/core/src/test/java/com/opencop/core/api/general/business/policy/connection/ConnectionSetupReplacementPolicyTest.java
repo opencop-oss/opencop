@@ -4,11 +4,7 @@
 package com.opencop.core.api.general.business.policy.connection;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.opencop.core.api.general.ports.usecase.connection.ConnectionExceptionCodes;
-import com.opencop.core.api.general.ports.usecase.connection.ConnectionManagementException;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.security.KeystoreRef;
@@ -17,7 +13,6 @@ import com.opencop.core.sdk.model.connection.spec.security.NoSecurity;
 import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
 
 class ConnectionSetupReplacementPolicyTest {
 
@@ -74,38 +69,14 @@ class ConnectionSetupReplacementPolicyTest {
                 new KeystoreRef(clientRef, "PKCS12"))));
   }
 
+  /** What stays with an integration survives an upgrade within it. */
   @Test
-  void aConnectionWithRecordsCannotMoveToAnotherIntegration() {
-    assertThatThrownBy(
-            () ->
-                ConnectionSetupReplacementPolicy.assertRecordsKept(
-                    CURRENT, OTHER_INTEGRATION, true))
-        .isInstanceOfSatisfying(
-            ConnectionManagementException.class,
-            error -> {
-              assertThat(error.getCode())
-                  .isEqualTo(ConnectionExceptionCodes.CONNECTION_RECORDS_PRESENT.code());
-              assertThat(error.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT);
-            });
-  }
-
-  @Test
-  void recordsSurviveAnUpgradeWithinTheIntegration() {
-    assertThatCode(
-            () -> ConnectionSetupReplacementPolicy.assertRecordsKept(CURRENT, NEXT_VERSION, true))
-        .doesNotThrowAnyException();
-  }
-
-  @Test
-  void aConnectionWithoutRecordsMovesFreely() {
-    assertThatCode(
-            () ->
-                ConnectionSetupReplacementPolicy.assertRecordsKept(
-                    CURRENT, OTHER_INTEGRATION, false))
-        .doesNotThrowAnyException();
-    assertThatCode(
-            () ->
-                ConnectionSetupReplacementPolicy.assertRecordsKept(null, OTHER_INTEGRATION, false))
-        .doesNotThrowAnyException();
+  void onlyAnotherIntegrationIsAMove() {
+    assertThat(ConnectionSetupReplacementPolicy.changesIntegration(CURRENT, OTHER_INTEGRATION))
+        .isTrue();
+    assertThat(ConnectionSetupReplacementPolicy.changesIntegration(CURRENT, NEXT_VERSION))
+        .isFalse();
+    assertThat(ConnectionSetupReplacementPolicy.changesIntegration(null, OTHER_INTEGRATION))
+        .isFalse();
   }
 }

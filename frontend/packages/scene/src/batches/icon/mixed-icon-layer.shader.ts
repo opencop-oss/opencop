@@ -1,4 +1,4 @@
-// Derived from deck.gl v9.3.1 modules/layers/src/icon-layer/icon-layer-vertex.glsl.ts
+// Derived from deck.gl v9.3.11 modules/layers/src/icon-layer/icon-layer-vertex.glsl.ts
 // SPDX-License-Identifier: MIT
 // Copyright (c) vis.gl contributors
 // OpenCOP modifications: per-instance `uint instanceBillboards` replaces the `icon.billboard` uniform.

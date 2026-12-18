@@ -8,7 +8,7 @@ import { useCallback } from "react";
 
 export function useEventPush(): (id: string) => Promise<void> {
     const { getLatestGeojson } = useEventDetails();
-    const { mutateAsync } = useMutation(eventMutations.push());
+    const { mutateAsync } = useMutation(eventMutations.pushBatch());
 
     return useCallback(
         async (id: string) => {
@@ -27,7 +27,7 @@ export function useEventPush(): (id: string) => Promise<void> {
                 },
             };
 
-            await mutateAsync({ sourceId: id, feature: sourceFeature });
+            await mutateAsync({ sourceId: id, features: [sourceFeature] });
         },
         [getLatestGeojson, mutateAsync],
     );

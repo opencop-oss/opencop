@@ -27,6 +27,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 
 @ComponentWebIT(classes = AppMetadataWebTestApplication.class)
 class AppMetadataEndpointIT extends AbstractWebIT {
@@ -82,11 +83,77 @@ class AppMetadataEndpointIT extends AbstractWebIT {
   }
 
   @Test
+  void appMetadataOpenApi_whenGenerated_documentsUnauthorizedJson() throws Exception {
+    var document = appMetadataOpenApi();
+    assertThat(
+            document
+                .at(
+                    "/paths/~1v1~1app-metadata/get/responses/401/content/application~1json/schema/$ref")
+                .asString())
+        .isEqualTo("#/components/schemas/CoreUnauthorizedResponse");
+    var schema = document.at("/components/schemas/CoreUnauthorizedResponse");
+    assertThat(schema.path("required").values())
+        .extracting(JsonNode::asString)
+        .containsExactlyInAnyOrder("error", "message", "loginUrl");
+    var properties = schema.path("properties");
+    assertThat(properties.propertyNames())
+        .containsExactlyInAnyOrder("error", "message", "loginUrl");
+    for (var property : properties) {
+      assertThat(property.path("type").asString()).isEqualTo("string");
+    }
+    assertThat(properties.at("/loginUrl/example").asString())
+        .isEqualTo("/oauth2/authorization/oidc");
+  }
+
+  @Test
+  void appMetadataOpenApi_whenGenerated_documentsOptionalLicenseDecision() throws Exception {
+    var document = appMetadataOpenApi();
+    assertThat(
+            document
+                .at(
+                    "/paths/~1v1~1app-metadata/get/responses/200/content/application~1json/schema/$ref")
+                .asString())
+        .isEqualTo("#/components/schemas/AppMetadataResponse");
+    var metadata = document.at("/components/schemas/AppMetadataResponse");
+    assertThat(metadata.path("required").values())
+        .extracting(JsonNode::asString)
+        .doesNotContain("systemLicense");
+    var license = metadata.at("/properties/systemLicense");
+    assertThat(license.path("$ref").asString(license.at("/allOf/0/$ref").asString()))
+        .isEqualTo("#/components/schemas/SystemLicenseResponse");
+
+    var schema = document.at("/components/schemas/SystemLicenseResponse");
+    assertThat(schema.path("required").values())
+        .extracting(JsonNode::asString)
+        .containsExactly("state");
+    assertThat(schema.at("/properties/state/enum").values())
+        .extracting(JsonNode::asString)
+        .containsExactly("UNRESTRICTED", "VALID", "RESTRICTED");
+    assertThat(schema.at("/properties/reason/enum").values())
+        .extracting(JsonNode::asString)
+        .containsExactly("EXPIRED", "MISSING", "INVALID", "BUILD_CONFIGURATION");
+    assertThat(schema.at("/properties/expiresAt/type").asString()).isEqualTo("string");
+    assertThat(schema.at("/properties/expiresAt/format").asString()).isEqualTo("date-time");
+    assertThat(schema.at("/properties/licenseId/type").asString()).isEqualTo("string");
+  }
+
+  private JsonNode appMetadataOpenApi() throws Exception {
+    var response =
+        mockMvc
+            .perform(get("/v3/api-docs").with(authentication(TestAuthentications.oidcUser())))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    return objectMapper.readTree(response.getContentAsByteArray());
+  }
+
+  @Test
   void getAppMetadata_whenAuthenticatedNonAdmin_returnsDatabaseDefaults() throws Exception {
     mockMvc
         .perform(get("/v1/app-metadata").with(authentication(TestAuthentications.oidcUser())))
         .andExpect(status().isOk())
         .andExpect(header().string("Cache-Control", "no-store"))
+        .andExpect(jsonPath("$.systemLicense").doesNotExist())
         .andExpect(jsonPath("$.features.length()").value(2))
         .andExpect(jsonPath("$.features[0].name").value("rtsp"))
         .andExpect(jsonPath("$.features[0].enabled").value(true))
@@ -194,6 +261,7 @@ class AppMetadataEndpointIT extends AbstractWebIT {
     mockMvc
         .perform(get("/v1/app-metadata").with(authentication(globalAdminAuth())))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.systemLicense").doesNotExist())
         .andExpect(jsonPath("$.admin.runtimeFeatures[1].name").value("watchbox"))
         .andExpect(jsonPath("$.admin.runtimeFeatures[1].audience.mode").value("USER_GROUPS"))
         .andExpect(

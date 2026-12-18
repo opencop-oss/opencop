@@ -3,11 +3,7 @@
 
 package com.opencop.core.api.component.general.profile;
 
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-
 import com.opencop.core.api.general.technical.config.PluginMapperRegistrationConfiguration;
-import com.opencop.core.api.general.technical.config.StartupLeader;
 import com.opencop.core.api.general.technical.gateway.db.profile.JpaMapperCatalogGateway;
 import com.opencop.core.api.general.technical.gateway.db.profile.MapperCatalogEntryEntity;
 import com.opencop.core.sdk.business.model.integration.Integration;
@@ -79,13 +75,6 @@ class PluginMapperRegistrationTestApplication {
           """,
           TEST_INTEGRATION.id());
     };
-  }
-
-  @Bean
-  StartupLeader startupLeader() {
-    var leader = mock(StartupLeader.class);
-    when(leader.isLeader()).thenReturn(true);
-    return leader;
   }
 
   @Bean

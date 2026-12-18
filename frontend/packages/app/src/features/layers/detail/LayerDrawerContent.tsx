@@ -2,14 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { MyLayerInfo } from "@opencop/api";
-import {
-    DetailTable,
-    DrawerSideNavLayout,
-    ResourceTypeBadge,
-    useDefaultVisibleRow,
-} from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { FieldGroups, DrawerSideNavLayout, ResourceTypeBadge } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaArchive, FaCopy, FaDownload, FaPencilAlt, FaServer, FaUpload } from "react-icons/fa";
@@ -18,12 +12,12 @@ import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
 import { DrawerToolbarButton } from "~/features/drawers/DrawerToolbarButton";
 import { createOverviewSection } from "~/features/drawers/relation-section.util";
 import { useViewMode } from "~/features/drawers/use-view-mode.hook";
+import { useMapVisibilityRow } from "~/features/drawers/use-map-visibility-row.hook";
 import { useAuditRows } from "~/features/drawers/use-audit-rows.hook";
 import { useIsAdmin } from "~/features/auth/use-is-admin.hook";
 import { PanelExclusionDrawerButton } from "~/features/filters/PanelExclusionDrawerButton";
-import { layerMutations } from "../layers.queries";
 import { LAYER_ROLE_CONFIG } from "../layers.util";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { TypeIndicator } from "~/features/layers/TypeIndicator";
 import { LayerEditContent } from "./LayerEditContent";
 import { LayerMembersSection } from "./LayerMembersSection";
@@ -45,7 +39,6 @@ export function LayerDrawerContent({
 }: LayerDrawerContentProps): ReactElement {
     const { t } = useTranslation();
     const timezone = useUserTimezone();
-    const queryClient = useQueryClient();
     const { mode, toView, toEdit } = useViewMode();
     const editing = mode === "edit";
     // Locked while the members section's bulk change-role panel is open.
@@ -58,17 +51,11 @@ export function LayerDrawerContent({
     // section is view-only for non-admins even when they own the layer.
     const isAdmin = useIsAdmin();
 
-    const { mutate: patchLayer } = useMutation(layerMutations.patch(queryClient));
-
-    const defaultVisibleRow = useDefaultVisibleRow({
-        checked: layer.defaultVisible,
-        disabled: !canManageUsers || isArchived,
-        onCheckedChange: (checked) => patchLayer({ id: layer.layerId, defaultVisible: checked }),
-    });
+    const mapVisibilityRow = useMapVisibilityRow(layer.defaultVisible);
 
     const auditRows = useAuditRows(layer, timezone, "layer");
 
-    const rows = [
+    const details: DetailTableRow[] = [
         { key: "name", label: t("layers.name"), value: layer.layerName },
         {
             key: "role",
@@ -85,11 +72,21 @@ export function LayerDrawerContent({
             label: t("adminLayers.accessScope"),
             value: <ScopeIndicator scope={layer.accessScope} />,
         },
-        ...auditRows,
-        defaultVisibleRow,
     ];
 
-    const essentials = <DetailTable rows={rows} compact />;
+    const essentials = (
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows: details },
+                {
+                    key: "configuration",
+                    title: t("drawerSections.group.configuration"),
+                    rows: [mapVisibilityRow],
+                },
+                { key: "activity", title: t("drawerSections.group.activity"), rows: auditRows },
+            ]}
+        />
+    );
 
     const sections: DrawerSideNavSection[] = [
         createOverviewSection(t, essentials, t("drawerSections.entity.layer")),
@@ -179,7 +176,7 @@ export function LayerDrawerContent({
                                     onClick={() => onOpenModal({ type: "duplicateLayer", layer })}
                                 />
                                 <DrawerToolbarButton
-                                    label={t("common.export")}
+                                    label={t("common:export")}
                                     icon={<FaDownload />}
                                     onClick={() =>
                                         onOpenModal({
@@ -191,7 +188,7 @@ export function LayerDrawerContent({
                                     }
                                 />
                                 <DrawerToolbarButton
-                                    label={t("common.archive")}
+                                    label={t("common:archive")}
                                     icon={<FaArchive />}
                                     disabled={!isOwner}
                                     disabledReason={t("layers.ownerOnlyDelete")}

@@ -48,6 +48,7 @@ class GeoDirectoryRepairIT {
               "--spring.main.banner-mode=off",
               "--spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
               "--redis.mode=CLUSTER",
+              "--opencop.leadership.role=websocket",
               "--redis.host=" + fixture.seedHost(),
               "--redis.port=" + fixture.seedPort(),
               "--redis.ssl=false",
@@ -77,9 +78,12 @@ class GeoDirectoryRepairIT {
         }
         // No registration: models directory loss. Directly addressed payload remains visible.
         assertThat(directory.discoverSources()).isEmpty();
-        for (var source : sources)
+        for (var source : sources) {
           assertThat(redis.hasKey(layout.sourceKeys(source).eventKey("quiet"))).isTrue();
-        for (int i = 0; i < 150; i++) redis.opsForValue().set("unrelated:" + i, "noise");
+        }
+        for (int i = 0; i < 150; i++) {
+          redis.opsForValue().set("unrelated:" + i, "noise");
+        }
         var heartbeat = context.getBean("wsHeartbeatScheduler", ThreadPoolTaskScheduler.class);
         var ticks = new AtomicInteger();
         var heartbeatTask =

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, IconButton } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import type { ReactElement, ReactNode } from "react";
 import { Link as RouterLink } from "react-router";
 
@@ -50,7 +50,7 @@ export function DrawerToolbarButton({
     const linkTo = to != null && !disabled && !loading ? to : undefined;
 
     return (
-        <Tooltip content={tooltipContent} uppercase={!showingReason}>
+        <OcTooltip content={tooltipContent} uppercase={!showingReason}>
             <Box as="span" tabIndex={disabled ? 0 : -1} display="inline-flex">
                 <IconButton
                     aria-label={label}
@@ -67,6 +67,6 @@ export function DrawerToolbarButton({
                     {linkTo != null ? <RouterLink to={linkTo}>{icon}</RouterLink> : icon}
                 </IconButton>
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 }

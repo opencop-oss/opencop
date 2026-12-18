@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ListLayout, PlacementHint } from "./placement.ts";
 import type { ComponentType } from "react";
 import type { Element } from "@opencop/elements";
 
@@ -18,13 +19,17 @@ export interface DetailsTypeIconProps {
 }
 
 /**
- * How the details panel's header presents one element type. One value per type:
- * each field resolves from the type's registration, else the host's default (a
- * circle for a point geometry, a rectangle otherwise; an `"active"` frame). A
- * second registration for a type is refused.
+ * How the details panel's header presents one element type. Any owner may present any
+ * type, and every registration is kept: the panel uses the one of the owner whose element
+ * mapper draws the type, else the first by owner precedence, and each field it leaves out falls
+ * back to the host's default (a circle for a point geometry, a rectangle otherwise; an
+ * `"active"` frame). An owner presents a type once; its second registration is refused.
  */
 export interface DetailsHeaderContribution {
-    /** The element type. */
+    /**
+     * The element type, named by the one reference rule: short for the owner's own type,
+     * `<ownerId>:<name>` for another owner's, a legacy name as it is.
+     */
     readonly type: string;
     /** The glyph shown when the element has no thumbnail. */
     readonly typeIcon?: ComponentType<DetailsTypeIconProps>;
@@ -32,7 +37,7 @@ export interface DetailsHeaderContribution {
     readonly iconFrame?: "active" | "none";
 }
 
-/** A position the details panel shows in its Coordinates row, with the row's label. */
+/** A position the details panel shows as a row of its Coordinates section, with the row's label. */
 export interface DetailsPosition {
     /** `[lng, lat]`. */
     readonly position: readonly [number, number];
@@ -41,15 +46,35 @@ export interface DetailsPosition {
 }
 
 /**
- * The position the details panel shows for one element type. One value per type;
- * a second registration is refused. The host's default shows a point geometry's
- * position as "Position", and no row otherwise.
+ * The Coordinates section's rows as a list: the host's own "Position" row, `position`, is
+ * its landmark. Contributions go after it unless they say otherwise.
  */
-export interface DetailsPositionContribution {
-    /** The element type. */
+export const COORDINATE_ROW_LAYOUT = {
+    layout: [{ item: "position" }],
+    defaultHint: { anchor: "position", side: "after" },
+} as const satisfies ListLayout;
+
+/**
+ * A row of the details panel's Coordinates section, for one element type: an arrow's middle,
+ * a circle's centre. Additive: any owner may add rows for any type, and the section lists
+ * every row that applies by {@link COORDINATE_ROW_LAYOUT}. The host's own row, a point
+ * geometry's position, shows only when no contributed row applies.
+ */
+export interface DetailsCoordinateRowContribution {
+    /**
+     * Short, unique among the owner's rows for the type; the host stores it as
+     * `<ownerId>:<id>`. Other owners name it by its stored id, so it never changes once shipped.
+     */
+    readonly id: string;
+    /**
+     * The element type, named by the one reference rule: short for the owner's own type,
+     * `<ownerId>:<name>` for another owner's, a legacy name as it is.
+     */
     readonly type: string;
-    /** The element's position, or `null` for no row. Called on every render: keep it cheap. */
-    position(element: Element): DetailsPosition | null;
+    /** Where the row goes among the type's rows; after `position` when omitted. */
+    readonly placement?: PlacementHint;
+    /** The element's row, or `null` when it does not apply. Called on every render: keep it cheap. */
+    row(element: Element): DetailsPosition | null;
 }
 
 /** What an edit form receives. */
@@ -63,20 +88,36 @@ export interface DetailsEditFormProps {
 }
 
 /**
+ * The edit form's geometry inputs as a list: the host's own position input, `geometry`, is
+ * its landmark. Contributions go after it unless they say otherwise.
+ */
+export const EDIT_FORM_LAYOUT = {
+    layout: [{ item: "geometry" }],
+    defaultHint: { anchor: "geometry", side: "after" },
+} as const satisfies ListLayout;
+
+/**
  * Inputs the details panel's edit form shows for one element type, at the
- * geometry position. Many may apply; they are listed by `order`. When none
- * applies to a point geometry, the host shows its position input.
+ * geometry position. Many may apply; they are listed by {@link EDIT_FORM_LAYOUT}. When
+ * none applies to a point geometry, the host shows its position input.
  *
  * A form writes the live element, as the host's inputs do. Cancel restores the
  * geometry the host knows how to restore; there is no validation or dirty state
  * a form joins.
  */
 export interface DetailsEditFormContribution {
-    /** Unique among the type's edit forms. */
+    /**
+     * Short, unique among the owner's edit forms for the type; the host stores it as
+     * `<ownerId>:<id>`. Other owners name it by its stored id, so it never changes once shipped.
+     */
     readonly id: string;
-    /** The element type. */
+    /**
+     * The element type, named by the one reference rule: short for the owner's own type,
+     * `<ownerId>:<name>` for another owner's, a legacy name as it is.
+     */
     readonly type: string;
-    readonly order: number;
+    /** Where the form goes among the type's forms; after `geometry` when omitted. */
+    readonly placement?: PlacementHint;
     readonly Component: ComponentType<DetailsEditFormProps>;
 }
 
@@ -91,18 +132,41 @@ export interface DetailsInfoSectionProps {
 }
 
 /**
+ * The Information tab's sections as a list: the tab's own sections, in order, are its
+ * landmarks. Contributions go after `attributes` unless they say otherwise.
+ */
+export const INFO_SECTION_LAYOUT = {
+    layout: [
+        { item: "live-stream" },
+        { item: "identity" },
+        { item: "coordinates" },
+        { item: "timestamps" },
+        { item: "motion" },
+        { item: "contacts" },
+        { item: "attributes" },
+    ],
+    defaultHint: { anchor: "attributes", side: "after" },
+} as const satisfies ListLayout;
+
+/**
  * A section in the details panel's Information tab, for one element type.
- * Many may apply; the tab lists them among its own by `order`: Identity 10,
- * Coordinates 20, Timestamps 40, Motion 50, Contacts 60, Attributes 70. The
+ * Many may apply; the tab lists them among its own by {@link INFO_SECTION_LAYOUT}. The
  * component draws its own heading, and may render nothing.
  *
  * In historical mode the Information tab is the only tab shown.
  */
 export interface DetailsInfoSectionContribution {
-    /** Unique among the type's information sections. */
+    /**
+     * Short, unique among the owner's information sections for the type; the host stores it
+     * as `<ownerId>:<id>`. Other owners name it by its stored id, so it never changes once shipped.
+     */
     readonly id: string;
-    /** The element type. */
+    /**
+     * The element type, named by the one reference rule: short for the owner's own type,
+     * `<ownerId>:<name>` for another owner's, a legacy name as it is.
+     */
     readonly type: string;
-    readonly order: number;
+    /** Where the section goes among the tab's; after `attributes` when omitted. */
+    readonly placement?: PlacementHint;
     readonly Component: ComponentType<DetailsInfoSectionProps>;
 }

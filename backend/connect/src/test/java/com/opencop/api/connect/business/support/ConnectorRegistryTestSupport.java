@@ -3,9 +3,13 @@
 
 package com.opencop.api.connect.business.support;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
+
 import com.opencop.api.connect.technical.gateway.socket.ConnectionBehaviorRuntime;
 import com.opencop.api.connect.technical.gateway.socket.ConnectorRegistry;
 import com.opencop.api.connect.technical.gateway.socket.factory.ConnectorFactory;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
 import com.opencop.core.sdk.business.registry.integration.connection.behavior.ConnectionBehaviorRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
@@ -25,7 +29,13 @@ public final class ConnectorRegistryTestSupport {
   private static final java.util.concurrent.ExecutorService EXECUTOR =
       Executors.newVirtualThreadPerTaskExecutor();
   private static final ConnectionBehaviorRuntime RUNTIME =
-      new ConnectionBehaviorRuntime(SCHEDULER, EXECUTOR, Clock.systemUTC());
+      new ConnectionBehaviorRuntime(
+          SCHEDULER,
+          EXECUTOR,
+          noActionSupport(),
+          noResources(),
+          ConnectionTaskTestSupport.noTasks(),
+          Clock.systemUTC());
   private static final ConnectionBehaviorRegistry EMPTY_BEHAVIORS =
       new ConnectionBehaviorRegistry(List.of(), List.of());
   private static final ConnectionSettingsRegistry EMPTY_SETTINGS =

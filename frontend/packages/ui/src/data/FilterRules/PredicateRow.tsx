@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { HStack, IconButton, Text, VStack } from "@chakra-ui/react";
+import { HStack, Text, VStack } from "@chakra-ui/react";
 import { FieldCombobox } from "./FieldCombobox";
 import { OperatorCombobox } from "./OperatorCombobox";
 import { ValueEditor } from "./ValueEditor";
@@ -13,7 +13,7 @@ import {
 } from "./predicate.model";
 import { findField, retargetDraftToField, type FilterField } from "./filter-field.model";
 import { useTranslation } from "react-i18next";
-import { FaTrash } from "react-icons/fa";
+import { DeleteIconButton } from "../../buttons/DeleteIconButton.tsx";
 import { FilterCheckbox } from "./FilterCheckbox";
 import { summarizePredicate, summarizeUnavailable } from "./predicate-summary.util";
 import { PredicateSummary } from "./PredicateSummary";
@@ -57,9 +57,12 @@ export function PredicateRow({
     if (isRawPredicate(predicate))
         return (
             <HStack
-                bg="slate.elevated"
-                p="3"
+                bg="bg.elevated"
+                px="2"
+                py="1.5"
                 borderWidth="1px"
+                borderColor="border"
+                borderRadius="sm"
                 w="full"
                 justify="space-between"
                 gap="2"
@@ -67,15 +70,7 @@ export function PredicateRow({
                 <Text fontSize="sm" truncate minW={0}>
                     <PredicateSummary summary={summarizeUnavailable(predicate.raw)} />
                 </Text>
-                <IconButton
-                    size="2xs"
-                    colorPalette="red"
-                    variant="ghost"
-                    aria-label={t("filter.removeCondition")}
-                    onClick={remove}
-                >
-                    <FaTrash />
-                </IconButton>
+                <DeleteIconButton label={t("ui:filter.removeCondition")} onClick={remove} />
             </HStack>
         );
     const isOpen = expanded || !!errors || summary === undefined;
@@ -84,9 +79,12 @@ export function PredicateRow({
         return (
             <HStack
                 className="group"
-                bg="slate.elevated"
-                p="3"
+                bg="bg.elevated"
+                px="2"
+                py="1.5"
                 borderWidth="1px"
+                borderColor="border"
+                borderRadius="sm"
                 w="full"
                 justify="space-between"
                 align="center"
@@ -98,13 +96,13 @@ export function PredicateRow({
                     shadowColor: "brand.focusRing",
                 }}
             >
-                {/* A sibling of the trash IconButton, not its ancestor — a
+                {/* A sibling of the delete button, not its ancestor — a
                     focusable custom-role control can't nest another
                     interactive element without producing unpredictable
                     screen-reader/tab-order behavior (role="button" must be a leaf). */}
                 <HStack
                     role="button"
-                    aria-label={t("filter.expandCondition")}
+                    aria-label={t("ui:filter.expandCondition")}
                     aria-describedby={summaryId}
                     tabIndex={0}
                     flex="1"
@@ -144,24 +142,25 @@ export function PredicateRow({
                         textAlign="center"
                         truncate
                     >
-                        {t("filter.clickToEdit")}
+                        {t("ui:filter.clickToEdit")}
                     </Text>
                 </HStack>
-                <IconButton
-                    size="2xs"
-                    colorPalette="red"
-                    variant="ghost"
-                    aria-label={t("filter.removeCondition")}
-                    onClick={remove}
-                >
-                    <FaTrash />
-                </IconButton>
+                <DeleteIconButton label={t("ui:filter.removeCondition")} onClick={remove} />
             </HStack>
         );
     }
 
     return (
-        <VStack bg="slate.elevated" p="3" gap="2" borderWidth="1px" w="full" align="start">
+        <VStack
+            bg="bg.elevated"
+            p="2"
+            gap="1.5"
+            borderWidth="1px"
+            borderColor="border"
+            borderRadius="sm"
+            w="full"
+            align="start"
+        >
             <HStack w="full" align="start">
                 <FieldCombobox
                     size="xs"
@@ -215,12 +214,12 @@ export function PredicateRow({
             />
 
             <HStack w="full" justify="space-between">
-                <HStack gap="3">
+                <HStack gap="2">
                     {showNegate && (
                         <FilterCheckbox
                             value={!!predicate.negate}
                             onChange={(negate) => setPredicate({ ...predicate, negate })}
-                            labelKey="filter.negate"
+                            label={t("ui:filter.negate")}
                         />
                     )}
                     {/* Nothing to compare case on: EXISTS has no value. */}
@@ -232,19 +231,11 @@ export function PredicateRow({
                                 onChange={(caseInsensitive) =>
                                     setPredicate({ ...predicate, caseInsensitive })
                                 }
-                                labelKey="filter.caseInsensitive"
+                                label={t("ui:filter.caseInsensitive")}
                             />
                         )}
                 </HStack>
-                <IconButton
-                    size="2xs"
-                    colorPalette="red"
-                    variant="ghost"
-                    aria-label={t("filter.removeCondition")}
-                    onClick={remove}
-                >
-                    <FaTrash />
-                </IconButton>
+                <DeleteIconButton label={t("ui:filter.removeCondition")} onClick={remove} />
             </HStack>
         </VStack>
     );

@@ -25,6 +25,7 @@
  */
 import Logger from "js-logger";
 import type { InputSubscription, InteractionHost } from "../contract";
+import type { RuntimeState } from "../state";
 import { POINTER_ORDER, resolvePointerOwner, type PointerSlot } from "./derive/pointer-ladder";
 
 export type { PointerSlot } from "./derive/pointer-ladder";
@@ -47,12 +48,8 @@ export interface PointerOwner {
 
 const logger = Logger.get("interaction");
 
-const owners = new Map<PointerSlot, PointerOwner>();
-const ownerUnsubscribes = new Map<PointerSlot, () => void>();
-const listeners = new Set<() => void>();
-
-function notify(): void {
-    for (const listener of [...listeners]) listener();
+function notify(rt: RuntimeState): void {
+    for (const listener of [...rt.pointerListeners]) listener();
 }
 
 /**
@@ -64,48 +61,57 @@ function notify(): void {
  * every change, so the runner re-resolves.
  */
 export function registerPointerOwners(
+    rt: RuntimeState,
     owners: Readonly<Record<PointerSlot, PointerOwner>>,
 ): () => void {
-    const disposers = POINTER_ORDER.map((slot) => registerPointerOwner(slot, owners[slot]));
+    const disposers = POINTER_ORDER.map((slot) => registerPointerOwner(rt, slot, owners[slot]));
     return () => {
         for (const dispose of disposers) dispose();
     };
 }
 
-function registerPointerOwner(slot: PointerSlot, owner: PointerOwner): () => void {
+function registerPointerOwner(
+    rt: RuntimeState,
+    slot: PointerSlot,
+    owner: PointerOwner,
+): () => void {
+    const { pointerOwners: owners, pointerOwnerUnsubscribes: ownerUnsubscribes } = rt;
     if (import.meta.env.DEV && owners.has(slot)) {
         logger.warn(`pointer slot "${slot}" re-registered; the previous owner is replaced.`);
     }
     ownerUnsubscribes.get(slot)?.();
     owners.set(slot, owner);
-    ownerUnsubscribes.set(slot, owner.subscribe(notify));
-    notify();
+    ownerUnsubscribes.set(
+        slot,
+        owner.subscribe(() => notify(rt)),
+    );
+    notify(rt);
     return () => {
         if (owners.get(slot) !== owner) return;
         ownerUnsubscribes.get(slot)?.();
         ownerUnsubscribes.delete(slot);
         owners.delete(slot);
-        notify();
+        notify(rt);
     };
 }
 
 /** The slot that owns the pointer now — the ladder over each slot's `isActive()` — or null when no owner is active. */
-export function currentPointerOwner(): PointerSlot | null {
+export function currentPointerOwner(rt: RuntimeState): PointerSlot | null {
     const active = Object.fromEntries(
-        POINTER_ORDER.map((slot) => [slot, owners.get(slot)?.isActive() ?? false]),
+        POINTER_ORDER.map((slot) => [slot, rt.pointerOwners.get(slot)?.isActive() ?? false]),
     ) as Record<PointerSlot, boolean>;
     return resolvePointerOwner(active);
 }
 
 /** The owner registered for a slot, if any. */
-export function pointerOwnerOf(slot: PointerSlot): PointerOwner | undefined {
-    return owners.get(slot);
+export function pointerOwnerOf(rt: RuntimeState, slot: PointerSlot): PointerOwner | undefined {
+    return rt.pointerOwners.get(slot);
 }
 
 /** Hear that the answer to "who owns the pointer" (or an owner's identity) may have changed. */
-export function subscribePointerOwnership(listener: () => void): () => void {
-    listeners.add(listener);
+export function subscribePointerOwnership(rt: RuntimeState, listener: () => void): () => void {
+    rt.pointerListeners.add(listener);
     return () => {
-        listeners.delete(listener);
+        rt.pointerListeners.delete(listener);
     };
 }

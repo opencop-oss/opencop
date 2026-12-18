@@ -3,8 +3,6 @@
 
 package com.opencop.core.sdk.technical.gateway.broker.kafka;
 
-import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
-
 import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import java.nio.charset.StandardCharsets;
@@ -204,13 +202,6 @@ public class AcknowledgingKafkaProducer<T> implements MessageBrokerProducer<T> {
         .forEach(
             (key, value) ->
                 producerRecord.headers().add(key, value.getBytes(StandardCharsets.UTF_8)));
-    if (message.event() != null) {
-      producerRecord
-          .headers()
-          .add(
-              OPENCOP_TYPE.getName(),
-              message.event().getClass().getName().getBytes(StandardCharsets.UTF_8));
-    }
     return producerRecord;
   }
 

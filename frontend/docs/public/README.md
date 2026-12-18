@@ -1,6 +1,7 @@
 # Public frontend documentation
 
-- [Docker builds](DOCKER.md) describes the frontend image build.
+- [Docker builds](DOCKER.md) describes the frontend image build, and adding plugins to a running install.
+- [Plugins](plugins/README.md) describes building a plugin in your own repository, and [its dependencies](plugins/dependencies.md).
 - [Dependency patches](developer-guide/dependency-patches.md) explains the patch mechanism.
 - [Patch descriptions](patches/) explain the checked-in dependency patches.
 - [Dependency overrides](../../DEPENDENCY-OVERRIDES.md) records package-version and audit exceptions.

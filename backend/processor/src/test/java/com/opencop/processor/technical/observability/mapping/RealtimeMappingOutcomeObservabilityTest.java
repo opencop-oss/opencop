@@ -464,7 +464,7 @@ class RealtimeMappingOutcomeObservabilityTest {
     return DecodedMappingResult.acceptedNoOutput(
         MAPPER_ID,
         1,
-        "FIXTURE",
+        "COT",
         List.of(
             new MappingDiagnostic(
                 "UNSUPPORTED_TYPE",

@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Box, Combobox, Dialog, Field, HStack, Text, VisuallyHidden } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import type { MyLayerInfo } from "@opencop/api";
-import { BaseDialog, DialogActions, DialogHeader, OcCombobox } from "@opencop/ui";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { BaseDialog, DialogActions, OcDialogHeader, OcCombobox } from "@opencop/ui";
+import { ScopeIndicator } from "@opencop/ui";
 
 interface LayerOption {
     label: string;
@@ -91,7 +91,7 @@ export function CopyToLayerDialog({
             size="sm"
             finalFocusEl={finalFocusEl}
         >
-            <DialogHeader title={t("selectionPanel.copyDialogTitle")} />
+            <OcDialogHeader title={t("selectionPanel.copyDialogTitle")} />
 
             <Dialog.Body>
                 <Text>{t("selectionPanel.copyDialogMessage", { count })}</Text>
@@ -119,7 +119,7 @@ export function CopyToLayerDialog({
                         value={targetId}
                         onValueChange={(value) => setTargetId(Array.isArray(value) ? "" : value)}
                         placeholder={t("selectionPanel.copyTargetPlaceholder")}
-                        emptyMessage={t("common.noResults")}
+                        emptyMessage={t("common:noResults")}
                         disabled={isCopying}
                         renderItem={(item) => (
                             <HStack w="full" gap="2">

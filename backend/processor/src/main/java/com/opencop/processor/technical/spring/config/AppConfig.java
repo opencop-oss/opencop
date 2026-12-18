@@ -25,16 +25,24 @@ import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.cache.CachePublisher;
 import com.opencop.core.sdk.ports.gateway.db.notification.NotificationService;
+import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
+import com.opencop.core.sdk.ports.gateway.media.ImportIcons;
 import com.opencop.core.sdk.technical.config.integration.EnableIntegrationCapabilities;
 import com.opencop.core.sdk.technical.gateway.api.PostgresSourceRuntimeObservationRepository;
 import com.opencop.core.sdk.technical.gateway.cache.redis.RedisPublisher;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.EventDecoderRegistry;
+import com.opencop.processor.business.usecase.dataimport.ImportRecorder;
+import com.opencop.processor.business.usecase.event.ImportedFileMapping;
 import com.opencop.processor.business.usecase.event.JobHandlerRegistry;
 import com.opencop.processor.business.usecase.event.JobStatusNotificationPublisher;
 import com.opencop.processor.business.usecase.event.MapRawToGeoHandler;
+import com.opencop.processor.business.usecase.event.RawBatchRecorder;
 import com.opencop.processor.business.usecase.event.RealTimeGeoFeatureHandler;
+import com.opencop.processor.business.usecase.event.ReportedUrlAttachments;
 import com.opencop.processor.business.usecase.event.ValidateGeoFeature;
+import com.opencop.processor.business.usecase.livemap.OrphanHider;
 import com.opencop.processor.business.usecase.notification.UserNotificationHandler;
+import com.opencop.processor.business.usecase.task.ConnectionTaskRecorder;
 import com.opencop.processor.ports.business.observability.mapping.MappingObservationFailureSink;
 import com.opencop.processor.ports.business.observability.mapping.RealtimeMappingOutcomeObserver;
 import com.opencop.processor.ports.business.usecase.event.JobHandler;
@@ -113,15 +121,30 @@ public class AppConfig {
       final ObjectMapper objectMapper,
       final BlobClient blobClient,
       final RealtimeMappingOutcomeObserver mappingObservability,
-      final MappingObservationFailureSink observationFailureReporter) {
+      final MappingObservationFailureSink observationFailureReporter,
+      final RawBatchRecorder rawBatchRecorder,
+      final ConnectionTaskRecorder connectionTaskRecorder,
+      final MapperProfileService mapperProfiles,
+      final ReportedUrlAttachments reportedUrlAttachments,
+      final ImportRecorder importRecorder,
+      final OrphanHider orphanHider,
+      final ImportIcons importIcons,
+      final PipelinePublishProperties publishProperties) {
     return new MapRawToGeoHandler(
         registry,
         messageBrokerProducer,
         objectMapper,
-        blobClient,
         rawDltProducer,
         mappingObservability,
-        observationFailureReporter);
+        observationFailureReporter,
+        rawBatchRecorder,
+        connectionTaskRecorder,
+        mapperProfiles,
+        reportedUrlAttachments,
+        importRecorder,
+        orphanHider,
+        new ImportedFileMapping(registry, objectMapper, blobClient, importIcons),
+        publishProperties.isKeyed());
   }
 
   @Bean

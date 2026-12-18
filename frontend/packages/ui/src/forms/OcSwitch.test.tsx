@@ -19,7 +19,7 @@ function RejectingHarness({ onCheckedChange }: { onCheckedChange: (checked: bool
             <OcThemeProvider>
                 <OcSwitch
                     checked={false}
-                    label={i18n.t("common.confirm")}
+                    label={i18n.t("common:confirm")}
                     onCheckedChange={(next) => {
                         onCheckedChange(next);
                         forceRender((n) => n + 1);
@@ -39,7 +39,7 @@ describe("OcSwitch", () => {
                     <OcSwitch
                         ref={ref}
                         checked={false}
-                        label={i18n.t("common.confirm")}
+                        label={i18n.t("common:confirm")}
                         onCheckedChange={vi.fn()}
                     />
                 </OcThemeProvider>

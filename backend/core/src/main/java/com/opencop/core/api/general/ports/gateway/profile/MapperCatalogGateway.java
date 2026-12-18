@@ -11,6 +11,12 @@ import java.util.UUID;
 
 public interface MapperCatalogGateway {
 
+  /**
+   * Serializes mapper-catalog reconciliation across Core processes until the caller's transaction
+   * ends. Call it first in that transaction, before any catalog read.
+   */
+  void lockForReconciliation();
+
   List<MapperCatalogProfile> loadCatalog();
 
   int updateMetadata(UUID mapperId, String name, String description);

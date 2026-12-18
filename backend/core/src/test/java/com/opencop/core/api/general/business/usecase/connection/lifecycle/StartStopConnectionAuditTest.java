@@ -26,7 +26,6 @@ import com.opencop.core.api.general.business.usecase.connection.stop.StopConnect
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.authorization.ConnectionAuthorization;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.ByodSourceStatePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
@@ -34,6 +33,7 @@ import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -78,7 +78,7 @@ class StartStopConnectionAuditTest {
   private final StopConnectionUsecase stop =
       new StopConnectionUsecase(
           authorization,
-          mock(SocketReconciliationNudgePublisher.class),
+          mock(NudgePublisher.class),
           dataSources,
           connections,
           new CurrentBrokerProvider("localhost:9092"),

@@ -15,6 +15,19 @@ import { type ReactElement } from "react";
 
 const COLOR_PICKER_Z_INDEX = 9999;
 
+/** The compact field: an underline only, like a `row`-size flushed `OcSelect`. */
+const COMPACT_CONTROL_PROPS = {
+    borderWidth: "0",
+    borderBottomWidth: "1px",
+    borderColor: "border",
+    borderRadius: "0",
+    px: "1",
+    gap: "1.5",
+} as const;
+
+/** The compact swatch: no button-sized box, placed after the value. */
+const COMPACT_TRIGGER_PROPS = { minW: "0", minH: "0", px: "0", order: 1 } as const;
+
 export interface OcSwatchProps {
     defaultValue?: string;
     value?: string;
@@ -22,13 +35,21 @@ export interface OcSwatchProps {
     rootProps?: ColorPickerRootProps;
     alpha?: boolean;
     label?: string;
+    /** The 24px underlined look of a `row`-size flushed `OcSelect`, for setting rows in dense panels. */
+    compact?: boolean;
 }
 
-export function OcSwatch({ value, defaultValue, onChange, ...rest }: OcSwatchProps): ReactElement {
+export function OcSwatch({
+    value,
+    defaultValue,
+    onChange,
+    compact = false,
+    ...rest
+}: OcSwatchProps): ReactElement {
     return (
         <ColorPicker.Root
             w="full"
-            h="10"
+            h={compact ? "6" : "10"}
             defaultValue={defaultValue ? parseColor(defaultValue) : undefined}
             value={value ? parseColor(value) : undefined}
             format="rgba"
@@ -38,13 +59,15 @@ export function OcSwatch({ value, defaultValue, onChange, ...rest }: OcSwatchPro
             gap="1"
             {...rest.rootProps}
         >
-            <ColorPicker.Control>
+            <ColorPicker.Control {...(compact && COMPACT_CONTROL_PROPS)}>
                 <ColorPicker.Trigger
                     aria-label={rest.label}
+                    // Compact: a small swatch after the value, with no button-sized box around it.
+                    {...(compact && COMPACT_TRIGGER_PROPS)}
                     css={{
                         "& .colorPicker__swatch": {
-                            w: "4",
-                            h: "4",
+                            w: compact ? "3" : "4",
+                            h: compact ? "3" : "4",
                             borderRadius: "sm",
                             border: "none",
                         },
@@ -53,6 +76,9 @@ export function OcSwatch({ value, defaultValue, onChange, ...rest }: OcSwatchPro
                 <ColorPicker.Input
                     w="full"
                     h="full"
+                    fontSize={compact ? "sm" : undefined}
+                    ps={compact ? "0" : undefined}
+                    pe={compact ? "0" : undefined}
                     css={{ "&:focus, &:focus-visible": { outline: "none", boxShadow: "none" } }}
                 />
             </ColorPicker.Control>

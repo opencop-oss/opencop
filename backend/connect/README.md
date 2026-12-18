@@ -32,6 +32,32 @@ Connect exposes `/actuator/health`. Its
 [`SecurityFilterChain`](src/main/java/com/opencop/api/connect/technical/spring/endpoint/AppConfig.java)
 denies other HTTP requests.
 
+## How Connect learns of changes
+
+Connect polls PostgreSQL on two schedules. It rereads its desired state every
+`opencop.connect.reconciliation.interval` (10 seconds by default). It sweeps for
+due connection tasks every `opencop.connect.tasks.sweep-interval` (30 seconds by
+default).
+
+Two PostgreSQL notifications let it act sooner. Each goes out once the change
+it announces has committed. A notification sent inside the change's transaction
+is held by PostgreSQL until that transaction commits, and dropped if it rolls
+back. One sent after the commit goes out at once. A lost notification only
+delays the change until the next poll.
+
+| | Reconcile nudge | Task wake-up |
+| --- | --- | --- |
+| Channel | [`SocketReconciliationNudge`](../sdk/src/main/java/com/opencop/core/sdk/model/nudge/SocketReconciliationNudge.java) | [`ConnectionTaskWakeup`](../sdk/src/main/java/com/opencop/core/sdk/model/nudge/ConnectionTaskWakeup.java) |
+| Sent by | Core, when it changes what a Connect instance should run: a connection started, stopped, changed, restarted, reassigned or deleted. Also every write to an extension's records on a connection, whether from a Core extension operation or a Connect task. | The task dispatcher, whenever a connection task is stored: by a Core extension operation, by the Processor for a mapped record, or by an on-connect action on Connect. |
+| Carries | For a record write, the extension whose records changed. | The connection's source id. |
+| What Connect does | Every instance reconciles the connections it owns, at most once a second. A record write triggers this only when an on-connect action reads that extension's records, and those actions run again. | The instance running that connection claims its due tasks at once. Other instances ignore the wake-up. |
+
+[`PostgresNudgeListener`](src/main/java/com/opencop/api/connect/technical/gateway/postgres/PostgresNudgeListener.java)
+receives both. Which reconcile nudges warrant a reconcile is decided by
+[`ReconciliationNudgesUsecase`](src/main/java/com/opencop/api/connect/business/usecase/reconciliation/ReconciliationNudgesUsecase.java).
+A reconcile reads a connection's records only for the extensions its actions
+read, so a write to any other extension cannot change what runs.
+
 ## Supported sources
 
 [`ConnectorRegistry`](src/main/java/com/opencop/api/connect/technical/gateway/socket/ConnectorRegistry.java)
@@ -84,6 +110,11 @@ A running service uses:
   `opencop.secrets.vault.provider=kv` plus `addr`, `mount`, and `token-file`;
   these values are bound by
   [`VaultSecretsProperties`](../sdk/src/main/java/com/opencop/core/sdk/technical/gateway/secrets/vault/kv/VaultSecretsProperties.java).
+- Blob storage for the files connection tasks keep, under the same
+  `opencop.blob` keys as Core's, in
+  [`application.yml`](src/main/resources/application.yml).
+- Local disk under `java.io.tmpdir` for files a connection task spools while it
+  works on them; an integration's documentation says how large they get.
 - The remote TCP, UDP, or RTSP sources assigned to this Connect instance.
 
 ## Connect settings
@@ -99,8 +130,24 @@ They cover:
 - runtime-status expiry;
 - behavior during PostgreSQL desired-state outages;
 - PostgreSQL notification-listener pool and shutdown timing;
-- TCP read timeout, keepalive, and message-size limits; and
-- RTSP connection, read, transport, and first-KLV timeouts.
+- TCP read timeout, keepalive, and message-size limits;
+- RTSP connection, read, transport, and first-KLV timeouts;
+- how long an integration's on-connect action may run (`opencop.connect.behavior`); and
+- connection tasks (`opencop.connect.tasks`): the sweep interval, an attempt's
+  time limit, attempts and backoff, how many run at once per connection and per
+  instance, the claim margin, and the send timeout, each described where it is
+  set in `application.yml`. Connect does not start with a value tasks cannot run
+  with.
+
+`opencop.connection-extensions.records.max-per-extension` and
+`max-document-bytes` limit what one extension stores on one connection. Connect
+reads them as Core does, since connection tasks write those records too: set
+them to the same values on both, or tasks keep the old limit while requests
+use the new one.
+
+Each line Connect logs while a connection task runs, the integration's own
+lines included, starts with `connection=<source id> task=<task id>`, so a
+warning can be traced to the connection and task it came from.
 
 The separate `opencop.connect.nudge.enabled` switch controls the PostgreSQL
 notification-listener bean directly in
@@ -109,6 +156,19 @@ notification-listener bean directly in
 Set `OPENCOP_INSTANCE_ID` when a stable explicit worker ID is needed. Otherwise,
 [`InstanceIdentity`](../sdk/src/main/java/com/opencop/core/sdk/helper/InstanceIdentity.java)
 uses the container hostname in Docker or creates a process-local ID.
+
+A Connect instance that stops hands its running connection tasks back as it
+stops, within 10 seconds; one killed instead leaves them claimed until an
+instance with the same ID starts, which hands them back at once, or until their
+claims run out: twice `opencop.connect.tasks.time-limit` plus
+`opencop.connect.tasks.claim-margin`, 31 minutes by default. Docker kills a
+container that has not stopped within its stop grace, 10 seconds by default, so
+give Connect a longer one, such as 30 seconds. In Docker the ID comes from the
+container, so a recreated container gets a new one. Where only one process ever
+runs at a time, as with one Compose replica, a fixed `OPENCOP_INSTANCE_ID` lets
+its replacement hand them back at once. Never share one ID between instances
+that run at the same time, such as during a rolling update: the second would
+hand back the first one's running tasks.
 
 ## Build and test
 

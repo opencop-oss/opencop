@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
     Box,
     Button,
@@ -19,7 +19,15 @@ import type { TFunction } from "i18next";
 import * as Yup from "yup";
 import { LuTriangleAlert } from "react-icons/lu";
 import { ApiError, getErrorMessage, type EventDetails } from "@opencop/api";
-import { ConfirmDialog, OcDateTimePicker } from "@opencop/ui";
+import {
+    COLLAPSIBLE_SECTION_LIST_CSS,
+    CollapsibleSections,
+    Section,
+    ConfirmDialog,
+    OcDateTimePicker,
+    OcTooltip,
+    PanelField,
+} from "@opencop/ui";
 import { LayerComboBox } from "~/features/layers/LayerComboBox";
 import { DateTime } from "luxon";
 import { useEventsEditingStore, useEventsEditingActions } from "../events-editing.store";
@@ -38,10 +46,47 @@ import { useSourcesWithState } from "@opencop/ingest";
 import { getAllowedEventSourceIds } from "../event-edit-source.util";
 import type { Editability } from "~/features/map/editability";
 import Logger from "js-logger";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 const logger = Logger.get("events");
 
+/** A field's label, styled like `PanelField`'s. */
+/**
+ * A section of the form, as in the event's Info tab; its rows sit in by the same amount as the
+ * Info tab's label/value rows.
+ */
+function FormSection({ heading, children }: { heading: string; children: ReactNode }) {
+    return (
+        <Section heading={heading}>
+            <VStack w="full" align="stretch" gap="2" px="1.5">
+                {children}
+            </VStack>
+        </Section>
+    );
+}
+
+/** A label beside its control, as in the other map-panel forms; an error sits by the label, notes under it. */
+function FormRow({
+    label,
+    error,
+    below,
+    children,
+}: {
+    label: string;
+    error?: string;
+    below?: ReactNode;
+    children: ReactNode;
+}) {
+    return (
+        <PanelField controlWidth="wide" label={label} error={error} inset={false} hint={below}>
+            <Box w="full">{children}</Box>
+        </PanelField>
+    );
+}
+
 const HIDDEN_LAYER_DISMISS_ID = "events/hiddenLayerBroadcast";
+// The picker sizes its calendar button from the input's size, so `compact` (a button size too) won't do.
+const COMPACT_PICKER_INPUT = { size: "panel", variant: "flushed" } as const;
 const PENDING_ATTR_FIELDS = new Set(["pendingAttrName", "pendingAttrValue"]);
 
 function createEventEditSchema(allowedSourceIds: string[], t: TFunction, requireSource: boolean) {
@@ -72,16 +117,14 @@ function createEventEditSchema(allowedSourceIds: string[], t: TFunction, require
             }),
             pendingAttrValue: Yup.string().when("pendingAttrName", {
                 is: (val: string) => val && val.trim().length > 0,
-                then: (schema) => schema.trim().min(1, t("events.valueRequired" as never)),
+                then: (schema) => schema.trim().min(1, t("events.valueRequired")),
             }),
             attributes: Yup.lazy((obj) =>
                 Yup.object(
                     Object.fromEntries(
                         Object.keys((obj as Record<string, unknown>) ?? {}).map((key) => [
                             key,
-                            Yup.string()
-                                .trim()
-                                .min(1, t("events.valueRequired" as never)),
+                            Yup.string().trim().min(1, t("events.valueRequired")),
                         ]),
                     ),
                 ),
@@ -97,12 +140,16 @@ interface EventEditFormProps {
 }
 
 export function EventEditForm({ details, editability }: EventEditFormProps) {
+    const interaction = useInteractionRuntime();
     const { t } = useTranslation();
     const { showToast } = useToast();
     const timezone = useUserTimezone();
     const overlay = useEventsEditingStore((s) => s.overlay);
     const touchedFields = useEventsEditingStore((s) => s.touchedFields);
-    const { setField, deleteField, markTouched, unmarkTouched } = useEventsEditingActions();
+    const isNew = useEventsEditingStore((s) => s.isNew);
+    const defaultLayerId = useEventsEditingStore((s) => s.defaultLayerId);
+    const { setField, deleteField, markTouched, unmarkTouched, setDefaultLayerId } =
+        useEventsEditingActions();
     const { data: layers } = useQuery(layerQueries.myList());
     const [isSaving, setIsSaving] = useState(false);
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -213,7 +260,7 @@ export function EventEditForm({ details, editability }: EventEditFormProps) {
         [staleStartTime, timezone],
     );
     // Domain floor ("not before now"), not a calendar bound — and not threaded
-    // into `startTime`, so recomputing per render cannot reset the picker selection.
+    // into `startTime`, so recomputing it on every render never moves the start time.
     const staleMin = DateTime.now();
 
     // Hint under the combobox for the locked / optional states. The move
@@ -223,7 +270,7 @@ export function EventEditForm({ details, editability }: EventEditFormProps) {
         ? null
         : isRemote
           ? null
-          : t("events.broadcastLayerHint" as never, "Optional — leave empty to keep local only");
+          : t("events.broadcastLayerHint");
 
     const doSave = async () => {
         setIsSaving(true);
@@ -251,10 +298,7 @@ export function EventEditForm({ details, editability }: EventEditFormProps) {
                     // must say the event is gone from its old layer, not imply
                     // the save changed nothing.
                     error instanceof MoveRebroadcastError
-                        ? t(
-                              "events.moveRebroadcastFailed" as never,
-                              "The event was removed from its old layer but could not be re-broadcast — pick a layer and save again to retry",
-                          )
+                        ? t("events.moveRebroadcastFailed")
                         : error instanceof ApiError
                           ? getErrorMessage(error, t("events.failedToSave"))
                           : t("events.failedToSave"),
@@ -309,202 +353,259 @@ export function EventEditForm({ details, editability }: EventEditFormProps) {
                 onDismiss={() => dismiss(HIDDEN_LAYER_DISMISS_ID)}
             />
             <Flex direction="column" w="full" h="full">
-                <VStack gap="5" w="full" flex="1" overflowY="auto" px="1" pb="4">
-                    {/* Display Name */}
-                    <Box w="full">
-                        <Text fontWeight="bold" mb="2" color="fg.muted">
-                            {t("events.displayName")}
-                        </Text>
-                        <Input
-                            color="bg.contrast"
-                            placeholder={details.displayName}
-                            defaultValue={details.displayName}
-                            onChange={(e) => {
-                                markTouched("displayName");
-                                setField(["displayName"], e.target.value);
-                            }}
-                            borderColor={visibleErrors.displayName ? "red.400" : undefined}
-                            disabled={isSaving}
-                        />
-                        {visibleErrors.displayName && (
-                            <Text color="red.400" fontSize="xs" mt="1">
-                                {visibleErrors.displayName}
-                            </Text>
-                        )}
-                    </Box>
-
-                    {/* Broadcast Layer */}
-                    <Box w="full">
-                        <Text fontWeight="bold" mb="2" color="fg.muted">
-                            {t("events.broadcastLayer" as never, "Broadcast to Layer")}
-                        </Text>
-                        <LayerComboBox
-                            // Remount on lock-state change: the internal input text does not
-                            // re-sync when the value is reset programmatically (unchecking the
-                            // move box), which left a locked field rendering blank.
-                            key={isLayerFieldEditable ? "unlocked" : "locked"}
-                            storageKey="events:recent-layers"
-                            value={source.source === "local" ? "" : source.source}
-                            onValueChange={(v) => {
-                                markTouched("source");
-                                setField(["source"], v);
-                            }}
-                            disabled={isSaving || !isLayerFieldEditable}
-                            renderItem={(item) => (
-                                <Combobox.ItemText>
-                                    {item.label}
-                                    {disabledSources.has(item.value) && (
-                                        <Text as="span" fontSize="2xs" color="fg.warning" ml="1">
-                                            ({t("common.hidden")})
-                                        </Text>
-                                    )}
-                                </Combobox.ItemText>
-                            )}
-                        />
-                        {visibleErrors.source ? (
-                            <Text color="red.400" fontSize="xs" mt="1">
-                                {visibleErrors.source}
-                            </Text>
-                        ) : isTargetLayerHidden ? (
-                            <HStack gap="1" mt="1" align="start">
-                                <Icon color="fg.warning" mt="0.5">
-                                    <LuTriangleAlert size={12} />
-                                </Icon>
-                                <Text color="fg.warning" fontSize="xs">
-                                    {t("events.hiddenLayerWarning")}
-                                </Text>
-                            </HStack>
-                        ) : layerHint ? (
-                            <Text fontSize="xs" opacity={0.5} mt="1">
-                                {layerHint}
-                            </Text>
-                        ) : null}
-                        {canMove && (
-                            <>
-                                <Checkbox.Root
-                                    mt="2"
-                                    checked={move}
-                                    disabled={isSaving}
-                                    onCheckedChange={(v) => {
-                                        const checked = !!v.checked;
-                                        setMove(checked);
-                                        // Unchecking re-locks the field, so drop any
-                                        // target the user picked while it was open —
-                                        // a leftover override would otherwise ride
-                                        // along into the patch as a bogus source.
-                                        if (!checked) {
-                                            deleteField(["source"]);
-                                            unmarkTouched(["source"]);
-                                        }
+                <CollapsibleSections>
+                    {/* The same sections as the event's Info tab. */}
+                    <VStack
+                        gap="0"
+                        w="full"
+                        flex="1"
+                        overflowY="auto"
+                        pb="2"
+                        align="stretch"
+                        css={COLLAPSIBLE_SECTION_LIST_CSS}
+                    >
+                        <FormSection heading={t("events.identity")}>
+                            {/* Display Name */}
+                            <FormRow
+                                label={t("events.displayName")}
+                                error={visibleErrors.displayName}
+                            >
+                                <Input
+                                    size="panel"
+                                    variant="flushed"
+                                    color="bg.contrast"
+                                    placeholder={details.displayName}
+                                    defaultValue={details.displayName}
+                                    onChange={(e) => {
+                                        markTouched("displayName");
+                                        setField(["displayName"], e.target.value);
                                     }}
-                                >
-                                    <Checkbox.HiddenInput />
-                                    <Checkbox.Control />
-                                    <Checkbox.Label>
-                                        {t(
-                                            "events.moveToLayer" as never,
-                                            "Remove and re-broadcast to destination",
+                                    disabled={isSaving}
+                                />
+                            </FormRow>
+
+                            {/* Broadcast Layer */}
+                            <FormRow
+                                label={t("events.broadcastLayer")}
+                                error={visibleErrors.source}
+                                below={
+                                    <>
+                                        {visibleErrors.source ? null : isTargetLayerHidden ? (
+                                            <HStack gap="1" mt="1" align="start">
+                                                <Icon color="fg.warning" mt="0.5">
+                                                    <LuTriangleAlert size={12} />
+                                                </Icon>
+                                                <Text color="fg.warning" fontSize="xs">
+                                                    {t("events.hiddenLayerWarning")}
+                                                </Text>
+                                            </HStack>
+                                        ) : layerHint ? (
+                                            <Text fontSize="xs" opacity={0.5} mt="1">
+                                                {layerHint}
+                                            </Text>
+                                        ) : null}
+                                        {isNew && (
+                                            <OcTooltip
+                                                uppercase={false}
+                                                contentProps={{ maxW: "xs", fontWeight: "normal" }}
+                                                content={t("events.defaultLayerTooltip")}
+                                            >
+                                                <Checkbox.Root
+                                                    size="xs"
+                                                    mt="2"
+                                                    checked={
+                                                        !!selectedLayerId &&
+                                                        selectedLayerId === defaultLayerId
+                                                    }
+                                                    disabled={isSaving || !selectedLayerId}
+                                                    onCheckedChange={(v) =>
+                                                        setDefaultLayerId(
+                                                            v.checked ? selectedLayerId : null,
+                                                        )
+                                                    }
+                                                >
+                                                    <Checkbox.HiddenInput />
+                                                    <Checkbox.Control />
+                                                    <Checkbox.Label>
+                                                        {t("events.defaultLayer")}
+                                                    </Checkbox.Label>
+                                                </Checkbox.Root>
+                                            </OcTooltip>
                                         )}
-                                    </Checkbox.Label>
-                                </Checkbox.Root>
-                                <Text fontSize="xs" opacity={0.5} mt="1">
-                                    {t(
-                                        "events.layerMoveHint" as never,
-                                        "The event is recreated on the chosen layer — remarks, attachments, and history do not transfer",
-                                    )}
-                                </Text>
-                            </>
-                        )}
-                    </Box>
-
-                    {pickedElement && (
-                        <GeometryEditForms element={pickedElement} editability={editability} />
-                    )}
-
-                    {/* Start Time */}
-                    <Box w="full">
-                        <Text fontWeight="bold" mb="2" color="fg.muted">
-                            {t("events.startTime")}
-                        </Text>
-                        <OcDateTimePicker
-                            disabled={isSaving}
-                            min={DateTime.local(2020, 1, 1)}
-                            max={DateTime.local(2100, 1, 1)}
-                            startTime={startStartTime}
-                            onChange={(date) => setField(["timestampz", "start"], date.toMillis())}
-                            timezone={timezone}
-                        />
-                    </Box>
-
-                    {/* Stale Time */}
-                    <Box w="full">
-                        <Text fontWeight="bold" mb="2" color="fg.muted">
-                            {t("events.staleTime")}
-                        </Text>
-                        <Box mb="2">
-                            <OcDateTimePicker
-                                key={never ? "disabled" : "active"}
-                                min={staleMin}
-                                max={DateTime.local(2100, 1, 1)}
-                                startTime={stalePickerStartTime}
-                                disabled={never}
-                                onChange={(date) => {
-                                    setField(["timestampz", "stale"], date.toMillis());
-                                }}
-                                timezone={timezone}
-                            />
-                        </Box>
-                        <Checkbox.Root
-                            checked={never}
-                            onCheckedChange={(v) => {
-                                if (v.checked) {
-                                    setField(["timestampz", "stale"], neverStale);
-                                } else {
-                                    setField(["timestampz", "stale"], defaultStale());
+                                        {canMove && (
+                                            <>
+                                                <Checkbox.Root
+                                                    size="xs"
+                                                    mt="2"
+                                                    checked={move}
+                                                    disabled={isSaving}
+                                                    onCheckedChange={(v) => {
+                                                        const checked = !!v.checked;
+                                                        setMove(checked);
+                                                        // Unchecking re-locks the field, so drop any
+                                                        // target the user picked while it was open —
+                                                        // a leftover override would otherwise ride
+                                                        // along into the patch as a bogus source.
+                                                        if (!checked) {
+                                                            deleteField(["source"]);
+                                                            unmarkTouched(["source"]);
+                                                        }
+                                                    }}
+                                                >
+                                                    <Checkbox.HiddenInput />
+                                                    <Checkbox.Control />
+                                                    <Checkbox.Label>
+                                                        {t("events.moveToLayer")}
+                                                    </Checkbox.Label>
+                                                </Checkbox.Root>
+                                                <Text fontSize="xs" opacity={0.5} mt="1">
+                                                    {t("events.layerMoveHint")}
+                                                </Text>
+                                            </>
+                                        )}
+                                    </>
                                 }
-                                setNever(v.checked as boolean);
-                            }}
-                        >
-                            <Checkbox.HiddenInput />
-                            <Checkbox.Control />
-                            <Checkbox.Label>{t("events.neverGoesStale")}</Checkbox.Label>
-                        </Checkbox.Root>
-                    </Box>
-                    {/* Attributes */}
-                    <AttributesEditor
-                        attributes={(source.attributes as Record<string, unknown>) ?? {}}
-                        attributeErrors={validationErrors}
-                        pendingName={pendingAttrName}
-                        pendingValue={pendingAttrValue}
-                        onPendingNameChange={setPendingAttrName}
-                        onPendingValueChange={setPendingAttrValue}
-                        pendingNameError={visibleErrors.pendingAttrName}
-                        pendingValueError={visibleErrors.pendingAttrValue}
-                        onMarkTouched={markTouched}
-                    />
-                </VStack>
+                            >
+                                <LayerComboBox
+                                    // Remount on lock-state change: the internal input text does not
+                                    // re-sync when the value is reset programmatically (unchecking the
+                                    // move box), which left a locked field rendering blank.
+                                    key={isLayerFieldEditable ? "unlocked" : "locked"}
+                                    storageKey="events:recent-layers"
+                                    size="panel"
+                                    variant="flushed"
+                                    value={source.source === "local" ? "" : source.source}
+                                    onValueChange={(v) => {
+                                        markTouched("source");
+                                        setField(["source"], v);
+                                    }}
+                                    disabled={isSaving || !isLayerFieldEditable}
+                                    renderItem={(item) => (
+                                        <Combobox.ItemText>
+                                            {item.label}
+                                            {disabledSources.has(item.value) && (
+                                                <Text
+                                                    as="span"
+                                                    fontSize="2xs"
+                                                    color="fg.warning"
+                                                    ml="1"
+                                                >
+                                                    ({t("common:hidden")})
+                                                </Text>
+                                            )}
+                                        </Combobox.ItemText>
+                                    )}
+                                />
+                            </FormRow>
+                        </FormSection>
+
+                        {pickedElement && (
+                            <FormSection heading={t("events.coordinates")}>
+                                <GeometryEditForms
+                                    element={pickedElement}
+                                    editability={editability}
+                                />
+                            </FormSection>
+                        )}
+
+                        <FormSection heading={t("events.timestamps")}>
+                            {/* Start Time */}
+                            <FormRow label={t("events.startTime")}>
+                                <OcDateTimePicker
+                                    disabled={isSaving}
+                                    inputProps={COMPACT_PICKER_INPUT}
+                                    min={DateTime.local(2020, 1, 1)}
+                                    max={DateTime.local(2100, 1, 1)}
+                                    startTime={startStartTime}
+                                    onChange={(date) =>
+                                        setField(["timestampz", "start"], date.toMillis())
+                                    }
+                                    timezone={timezone}
+                                />
+                            </FormRow>
+
+                            {/* Stale Time */}
+                            <FormRow
+                                label={t("events.staleTime")}
+                                below={
+                                    <>
+                                        <Checkbox.Root
+                                            size="xs"
+                                            checked={never}
+                                            onCheckedChange={(v) => {
+                                                if (v.checked) {
+                                                    setField(["timestampz", "stale"], neverStale);
+                                                } else {
+                                                    setField(
+                                                        ["timestampz", "stale"],
+                                                        defaultStale(),
+                                                    );
+                                                }
+                                                setNever(v.checked as boolean);
+                                            }}
+                                        >
+                                            <Checkbox.HiddenInput />
+                                            <Checkbox.Control />
+                                            <Checkbox.Label>
+                                                {t("events.neverGoesStale")}
+                                            </Checkbox.Label>
+                                        </Checkbox.Root>
+                                    </>
+                                }
+                            >
+                                <Box>
+                                    <OcDateTimePicker
+                                        key={never ? "disabled" : "active"}
+                                        inputProps={COMPACT_PICKER_INPUT}
+                                        min={staleMin}
+                                        max={DateTime.local(2100, 1, 1)}
+                                        startTime={stalePickerStartTime}
+                                        disabled={never}
+                                        onChange={(date) => {
+                                            setField(["timestampz", "stale"], date.toMillis());
+                                        }}
+                                        timezone={timezone}
+                                    />
+                                </Box>
+                            </FormRow>
+                        </FormSection>
+
+                        <FormSection heading={t("events.attributes")}>
+                            <AttributesEditor
+                                attributes={(source.attributes as Record<string, unknown>) ?? {}}
+                                attributeErrors={validationErrors}
+                                pendingName={pendingAttrName}
+                                pendingValue={pendingAttrValue}
+                                onPendingNameChange={setPendingAttrName}
+                                onPendingValueChange={setPendingAttrValue}
+                                pendingNameError={visibleErrors.pendingAttrName}
+                                pendingValueError={visibleErrors.pendingAttrValue}
+                                onMarkTouched={markTouched}
+                            />
+                        </FormSection>
+                    </VStack>
+                </CollapsibleSections>
 
                 {/* Sticky Save/Cancel */}
-                <HStack w="full" pt="4" flexShrink={0}>
+                <HStack w="full" pt="2" flexShrink={0}>
                     <Button
-                        onClick={() => cancel()}
+                        onClick={() => cancel(interaction)}
                         variant="outline"
-                        colorPalette="red"
-                        size="sm"
+                        size="panel"
                         flex="1"
                     >
-                        {t("common.cancel")}
+                        {t("common:cancel")}
                     </Button>
                     <Button
                         onClick={handleSave}
-                        variant="outline"
-                        colorPalette="green"
-                        size="sm"
+                        variant="solid"
+                        colorPalette="brand"
+                        size="panel"
                         flex="1"
                         loading={isSaving}
                         disabled={!isFormValid}
                     >
-                        {t("common.save")}
+                        {t("common:save")}
                     </Button>
                 </HStack>
             </Flex>

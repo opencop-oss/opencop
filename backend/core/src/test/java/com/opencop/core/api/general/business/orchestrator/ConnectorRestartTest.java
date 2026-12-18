@@ -5,6 +5,7 @@ package com.opencop.core.api.general.business.orchestrator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -13,10 +14,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.sdk.model.datasource.RuntimeStatus;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.gateway.api.SourceRestartEpochWriter;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,8 +35,7 @@ class ConnectorRestartTest {
   private static final Duration POLL = Duration.ofMillis(1);
 
   private final SourceRestartEpochWriter epochWriter = mock(SourceRestartEpochWriter.class);
-  private final SocketReconciliationNudgePublisher nudgePublisher =
-      mock(SocketReconciliationNudgePublisher.class);
+  private final NudgePublisher nudgePublisher = mock(NudgePublisher.class);
   private final SourceRuntimeObservationReader observations =
       mock(SourceRuntimeObservationReader.class);
 
@@ -104,7 +105,7 @@ class ConnectorRestartTest {
   void requestingARestartDoesNotWakeConnect() {
     restart(WAIT).request(SOURCE_ID, INSTANCE_ID);
 
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -118,15 +119,13 @@ class ConnectorRestartTest {
 
     restart.applyAndObserve(pending);
 
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     verify(observations, times(3)).findFreshForInstance(SOURCE_ID, INSTANCE_ID);
   }
 
   @Test
   void stillWaitsWhenWakingConnectFails() {
-    doThrow(new IllegalStateException("notify failed"))
-        .when(nudgePublisher)
-        .requestReconciliation();
+    doThrow(new IllegalStateException("notify failed")).when(nudgePublisher).publish(any());
     when(observations.findFreshForInstance(SOURCE_ID, INSTANCE_ID))
         .thenReturn(Optional.empty())
         .thenReturn(Optional.of(runtime(Instant.now().plusSeconds(1))));
@@ -145,7 +144,7 @@ class ConnectorRestartTest {
 
     restart.applyAndObserve(pending);
 
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     assertThat(pending.previousConnectorStartedAt()).isNull();
   }
 
@@ -156,7 +155,7 @@ class ConnectorRestartTest {
 
     restart.applyAndObserve(pending);
 
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     // Only the baseline read: there is no wait to poll in.
     verify(observations, times(1)).findFreshForInstance(SOURCE_ID, INSTANCE_ID);
   }

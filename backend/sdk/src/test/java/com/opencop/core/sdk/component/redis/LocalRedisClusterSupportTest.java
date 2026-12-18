@@ -11,6 +11,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -24,15 +25,20 @@ import com.github.dockerjava.api.command.InspectExecCmd;
 import com.github.dockerjava.api.command.InspectExecResponse;
 import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.StreamType;
+import com.opencop.core.sdk.component.redis.LocalRedisClusterSupport.Output;
 import java.io.Closeable;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.testcontainers.containers.GenericContainer;
 
 class LocalRedisClusterSupportTest {
+
+  private static final Duration STREAM_END_CHECK = Duration.ofSeconds(2);
 
   private final GenericContainer<?> container = mock(GenericContainer.class);
   private final DockerClient client = mock(DockerClient.class);
@@ -144,35 +150,167 @@ class LocalRedisClusterSupportTest {
     assertThatThrownBy(
             () ->
                 LocalRedisClusterSupport.checkedExec(
-                    container, System.nanoTime() - 1, "redis-cli", "PING"))
+                    container,
+                    System.nanoTime() - 1,
+                    STREAM_END_CHECK,
+                    Output.READ,
+                    "redis-cli",
+                    "PING"))
         .isInstanceOf(LocalRedisClusterSupport.ExecTimeoutException.class);
 
     verifyNoInteractions(container, client, create, start, stream);
   }
 
-  private String exec(Duration timeout) {
-    return LocalRedisClusterSupport.checkedExec(
-        container, System.nanoTime() + timeout.toNanos(), "redis-cli", "PING");
+  @Test
+  void checkedExec_readStreamStaysOpenAfterExit_runsAgainAndReturnsCompleteStdout()
+      throws Exception {
+    doAnswer(staysOpen()).doAnswer(completes("PONG\n", "")).when(start).exec(any());
+    inspectsAs(false, 0L);
+
+    assertThat(execWithShortStreamCheck(Output.READ, Duration.ofSeconds(5))).isEqualTo("PONG\n");
+
+    verify(create, times(2)).exec();
+    verify(stream, atLeastOnce()).close();
   }
 
-  private void completesWith(long exitCode, String stdout, String stderr) {
+  @Test
+  void checkedExec_streamEndsSoonAfterExit_returnsStdoutWithoutRunningAgain() throws Exception {
+    var openStream = new AtomicReference<ResultCallback<Frame>>();
     doAnswer(
             invocation -> {
               ResultCallback<Frame> callback = invocation.getArgument(0);
               callback.onStart(stream);
-              callback.onNext(
-                  new Frame(StreamType.STDOUT, stdout.getBytes(StandardCharsets.UTF_8)));
-              callback.onNext(
-                  new Frame(StreamType.STDERR, stderr.getBytes(StandardCharsets.UTF_8)));
-              callback.onComplete();
+              openStream.set(callback);
               return callback;
             })
         .when(start)
         .exec(any());
     var inspect = mock(InspectExecCmd.class);
+    var exited = mock(InspectExecResponse.class);
+    when(client.inspectExecCmd("owned-exec")).thenReturn(inspect);
+    when(exited.isRunning()).thenReturn(false);
+    when(exited.getExitCodeLong()).thenReturn(0L);
+    // A slow daemon finishes delivering the output just after Docker first reports the exit.
+    when(inspect.exec())
+        .thenAnswer(
+            invocation -> {
+              var callback = openStream.getAndSet(null);
+              if (callback != null) {
+                callback.onNext(
+                    new Frame(StreamType.STDOUT, "late\n".getBytes(StandardCharsets.UTF_8)));
+                callback.onComplete();
+              }
+              return exited;
+            });
+
+    assertThat(execWithShortStreamCheck(Output.READ, Duration.ofSeconds(5))).isEqualTo("late\n");
+
+    verify(create, times(1)).exec();
+  }
+
+  @Test
+  void checkedExec_readStreamNeverEndsAfterExit_failsAfterBoundedRuns() throws Exception {
+    doAnswer(staysOpen()).when(start).exec(any());
+    inspectsAs(false, 0L);
+
+    assertThatThrownBy(() -> execWithShortStreamCheck(Output.READ, Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalStateException.class)
+        .isNotInstanceOf(LocalRedisClusterSupport.ExecTimeoutException.class)
+        .hasMessageContaining("output stream stayed open in 3 runs: redis-cli PING");
+
+    verify(create, times(3)).exec();
+  }
+
+  @Test
+  void checkedExec_ignoredStreamStaysOpenAfterExit_trustsRecordedExitWithoutRunningAgain()
+      throws Exception {
+    doAnswer(staysOpen()).when(start).exec(any());
+    inspectsAs(false, 0L);
+
+    assertThat(execWithShortStreamCheck(Output.IGNORED, Duration.ofSeconds(5))).isEmpty();
+
+    verify(create, times(1)).exec();
+    verify(stream, atLeastOnce()).close();
+  }
+
+  @Test
+  void checkedExec_ignoredStreamStaysOpenAfterFailedExit_reportsRecordedExitCode()
+      throws Exception {
+    doAnswer(staysOpen()).when(start).exec(any());
+    inspectsAs(false, 7L);
+
+    assertThatThrownBy(() -> execWithShortStreamCheck(Output.IGNORED, Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("redis-cli PING")
+        .hasMessageContaining("exitCode=7");
+
+    verify(create, times(1)).exec();
+  }
+
+  @Test
+  void checkedExec_streamOpenWhileCommandRuns_waitsUntilDeadlineWithoutRunningAgain()
+      throws Exception {
+    doAnswer(staysOpen()).when(start).exec(any());
+    inspectsAs(true, null);
+
+    assertThatThrownBy(() -> execWithShortStreamCheck(Output.READ, Duration.ofMillis(300)))
+        .isInstanceOf(LocalRedisClusterSupport.ExecTimeoutException.class)
+        .hasMessageContaining("redis-cli PING");
+
+    verify(create, times(1)).exec();
+    verify(stream, atLeastOnce()).close();
+  }
+
+  private String exec(Duration timeout) {
+    return LocalRedisClusterSupport.checkedExec(
+        container,
+        System.nanoTime() + timeout.toNanos(),
+        STREAM_END_CHECK,
+        Output.READ,
+        "redis-cli",
+        "PING");
+  }
+
+  private String execWithShortStreamCheck(Output output, Duration timeout) {
+    return LocalRedisClusterSupport.checkedExec(
+        container,
+        System.nanoTime() + timeout.toNanos(),
+        Duration.ofMillis(50),
+        output,
+        "redis-cli",
+        "PING");
+  }
+
+  private Answer<Object> staysOpen() {
+    return invocation -> {
+      ResultCallback<Frame> callback = invocation.getArgument(0);
+      callback.onStart(stream);
+      return callback;
+    };
+  }
+
+  private Answer<Object> completes(String stdout, String stderr) {
+    return invocation -> {
+      ResultCallback<Frame> callback = invocation.getArgument(0);
+      callback.onStart(stream);
+      callback.onNext(new Frame(StreamType.STDOUT, stdout.getBytes(StandardCharsets.UTF_8)));
+      callback.onNext(new Frame(StreamType.STDERR, stderr.getBytes(StandardCharsets.UTF_8)));
+      callback.onComplete();
+      return callback;
+    };
+  }
+
+  private void inspectsAs(boolean running, Long exitCode) {
+    var inspect = mock(InspectExecCmd.class);
     var inspected = mock(InspectExecResponse.class);
     when(client.inspectExecCmd("owned-exec")).thenReturn(inspect);
     when(inspect.exec()).thenReturn(inspected);
+    when(inspected.isRunning()).thenReturn(running);
     when(inspected.getExitCodeLong()).thenReturn(exitCode);
+  }
+
+  private void completesWith(long exitCode, String stdout, String stderr) {
+    doAnswer(completes(stdout, stderr)).when(start).exec(any());
+    inspectsAs(false, exitCode);
   }
 }

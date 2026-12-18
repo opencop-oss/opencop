@@ -7,7 +7,7 @@ import {
     createContributionBoundary,
     type ContributionBoundaryProps,
 } from "./boundary.tsx";
-import { describeOrigin, type ContributionOrigin } from "./origin.ts";
+import { describeOrigin, type ContributionOrigin, type ContributionOwner } from "./origin.ts";
 
 /**
  * How many times in a row one origin may throw before the host stops calling it
@@ -45,6 +45,11 @@ export interface ContainmentOptions {
     readonly log: ContainmentLog;
     /** Called for every contained failure — not only the first per origin, which is all the log gets. */
     readonly onFailure?: (origin: ContributionOrigin, error: unknown) => void;
+    /**
+     * Called when the set of tripped origins changes: one trips (its consecutive-failure
+     * limit reached), or a tripped one is re-armed or cleared.
+     */
+    readonly onTripChange?: () => void;
 }
 
 /**
@@ -122,6 +127,14 @@ export interface Containment {
      * contribution id containing the key separator cannot break the re-arm.
      */
     rearmContributions(contribution: string): void;
+    /**
+     * Clear every origin one owner contributed — its re-arm when a new version of it commits
+     * or it unloads. Covers the origins no registry re-arms on its own (a realtime handler, a
+     * selection-act listener), and leaves every other owner's alone.
+     */
+    rearmOwner(owner: ContributionOwner): void;
+    /** The origins tripped now: the host has stopped calling each until it is re-armed. */
+    tripped(): readonly ContributionOrigin[];
     /** Forget every failure: a test seam. */
     reset(): void;
     /** The error boundary for a rendered contribution, reporting into this containment. */
@@ -133,7 +146,11 @@ export interface Containment {
     ): ComponentType<P>;
 }
 
-export function createContainment({ log, onFailure }: ContainmentOptions): Containment {
+export function createContainment({
+    log,
+    onFailure,
+    onTripChange,
+}: ContainmentOptions): Containment {
     /**
      * Per-origin failure state: the once-only log flag, the consecutive-failure
      * streak, and whether the origin is tripped. An entry is **deleted** on success,
@@ -167,6 +184,7 @@ export function createContainment({ log, onFailure }: ContainmentOptions): Conta
         const state = report(origin, key, error);
         if (!state.tripped && state.failures >= CONSECUTIVE_FAILURE_LIMIT) {
             state.tripped = true;
+            onTripChange?.();
             log.error(
                 `contribution "${key}" threw ${state.failures} times in a row; the host has stopped calling it ` +
                     `and will use its fallback until the contribution is re-registered`,
@@ -212,14 +230,37 @@ export function createContainment({ log, onFailure }: ContainmentOptions): Conta
                 }
             };
         },
-        clearContributionFailure: (origin) => void originStates.delete(describeOrigin(origin)),
-        rearmContributions(contribution) {
-            for (const [key, state] of originStates) {
-                if (state.origin.contribution === contribution) originStates.delete(key);
-            }
+        clearContributionFailure(origin) {
+            const key = describeOrigin(origin);
+            const wasTripped = originStates.get(key)?.tripped;
+            originStates.delete(key);
+            if (wasTripped) onTripChange?.();
         },
+        rearmContributions(contribution) {
+            let rearmed = false;
+            for (const [key, state] of originStates) {
+                if (state.origin.contribution !== contribution) continue;
+                rearmed ||= state.tripped;
+                originStates.delete(key);
+            }
+            if (rearmed) onTripChange?.();
+        },
+        rearmOwner({ ownerKind, ownerId }) {
+            let rearmed = false;
+            for (const [key, state] of originStates) {
+                const owner = state.origin.owner;
+                if (owner?.ownerKind !== ownerKind || owner.ownerId !== ownerId) continue;
+                rearmed ||= state.tripped;
+                originStates.delete(key);
+            }
+            if (rearmed) onTripChange?.();
+        },
+        tripped: () =>
+            [...originStates.values()].filter(({ tripped }) => tripped).map(({ origin }) => origin),
         reset() {
+            const hadTripped = [...originStates.values()].some(({ tripped }) => tripped);
             originStates.clear();
+            if (hadTripped) onTripChange?.();
         },
         ContributionBoundary,
         containComponent: (origin, Component) =>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Alert, Box, Code, Flex, Icon, IconButton, Text } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { type DragEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuArrowDownToLine, LuArrowRightLeft, LuTriangleAlert, LuX } from "react-icons/lu";
@@ -69,7 +69,7 @@ export function CenterPanel({ saveError }: { saveError: boolean }) {
                             ({t("mapperBuilder.summaryRecords", { count: matchedRecordCount })})
                         </Text>
                         <Box flex="1" />
-                        <Tooltip content={t("mapperBuilder.removeRecordSelector")}>
+                        <OcTooltip content={t("mapperBuilder.removeRecordSelector")}>
                             <IconButton
                                 aria-label={t("mapperBuilder.removeRecordSelector")}
                                 size="2xs"
@@ -78,7 +78,7 @@ export function CenterPanel({ saveError }: { saveError: boolean }) {
                             >
                                 <LuX />
                             </IconButton>
-                        </Tooltip>
+                        </OcTooltip>
                     </Flex>
                     {!recordSelectorValid && (
                         <Flex align="center" gap="1.5" px="1" pb="1">
@@ -164,7 +164,7 @@ function RecordSelectorDropZone() {
 
     return (
         <Flex direction="column" gap="1" flexShrink={0}>
-            <Tooltip content={t("mapperBuilder.dropRecordDescription")} uppercase={false}>
+            <OcTooltip content={t("mapperBuilder.dropRecordDescription")} uppercase={false}>
                 <Flex
                     align="center"
                     px="3"
@@ -196,7 +196,7 @@ function RecordSelectorDropZone() {
                         </Text>
                     </Flex>
                 </Flex>
-            </Tooltip>
+            </OcTooltip>
             {hasError && (
                 <Flex align="center" gap="1.5" px="1" pb="1">
                     <Icon color="fg.error" boxSize="3">

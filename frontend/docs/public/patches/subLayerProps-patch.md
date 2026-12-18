@@ -1,10 +1,10 @@
-# @deck.gl/core@9.3.1 — CompositeLayer.getSubLayerProps patch
+# @deck.gl/core@9.3.11 — CompositeLayer.getSubLayerProps patch
 
-- **Patch file:** `patches/@deck.gl+core+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+core+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/core/src/lib/composite-layer.ts` (+ built `dist/lib/composite-layer.js`)
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 5/25/2026
-- **Last reviewed against upstream:** 6/24/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** [[Bug] LayerExtension.getSubLayerProps overrides my sublayerprops in CompositeLayer #6814](https://github.com/visgl/deck.gl/issues/6814)
 
 ## Status
@@ -86,7 +86,7 @@ Fix #2 — preserve the extension-forwarded triggers across the reassignment:
 
 `extensionTriggers` must be captured **before** the `Object.assign`, because assigning `sublayerProps` over `newProps` replaces the `updateTriggers` object reference, losing the extension triggers otherwise.
 
-This is consumed by `@opencop/layers` `OutlineExtension` (the `getOutline` accessor → `instanceOutlines` attribute, used by `OutlineEffect`'s coverage pass) and protects `DataFilterExtension.getFilterValue` forwarding the same way. Without fix #2 the outline would not update when the selected element changes on composite layers (`LabeledPolygonLayer`, `CircleLayer`, etc.).
+This is consumed by `@opencop/layers` `OutlineExtension` (the `getOutline` accessor → `instanceOutlines` attribute, used by `OutlineEffect`'s coverage pass) and protects `DataFilterExtension.getFilterValue` forwarding the same way. Without fix #2 the outline would not update when the selected element changes on a composite layer that forwards `getOutline`. No layer does so since the unused composite layers were removed from `packages/layers`: the scene writes outline values as a column on its primitive layers.
 
 ### Notes / caveats
 

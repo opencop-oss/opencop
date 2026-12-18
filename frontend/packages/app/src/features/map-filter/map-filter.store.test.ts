@@ -99,6 +99,62 @@ describe("map-filter store", () => {
         });
     });
 
+    describe("replaceFilter", () => {
+        it("swaps the definition in place, keeping its position", () => {
+            actions().addFilter(namedFilter("alpha"));
+            actions().addFilter(namedFilter("beta"));
+            actions().addFilter(namedFilter("gamma"));
+
+            actions().replaceFilter("beta", namedFilter("beta", "changed"));
+
+            expect(filterNames()).toEqual(["alpha", "beta", "gamma"]);
+            expect(useMapFilterStore.getState().filters[1]).toEqual(namedFilter("beta", "changed"));
+        });
+
+        it("renames in place and keeps an active filter active and recompiled", () => {
+            actions().addFilter(namedFilter("alpha", "before"));
+            actions().addFilter(namedFilter("beta"));
+            actions().activateFilter("alpha");
+
+            actions().replaceFilter("alpha", namedFilter("renamed", "after"));
+
+            expect(filterNames()).toEqual(["renamed", "beta"]);
+            expect(useMapFilterStore.getState().activeNames).toEqual(["renamed"]);
+            const [compiled] = useMapFilterStore.getState().active;
+            expect(compiled.execute({ element: element("after") })).toBe(true);
+            expect(compiled.execute({ element: element("before") })).toBe(false);
+        });
+
+        it("leaves an inactive filter inactive across a rename", () => {
+            actions().addFilter(namedFilter("alpha"));
+
+            actions().replaceFilter("alpha", namedFilter("renamed"));
+
+            expect(useMapFilterStore.getState().activeNames).toEqual([]);
+            expect(compiledNames()).toEqual([]);
+        });
+
+        it("appends when the original is gone", () => {
+            actions().addFilter(namedFilter("alpha"));
+
+            actions().replaceFilter("missing", namedFilter("beta"));
+
+            expect(filterNames()).toEqual(["alpha", "beta"]);
+        });
+
+        it("replaces a same-named filter when the original is gone, never duplicating a name", () => {
+            actions().addFilter(namedFilter("alpha"));
+            actions().addFilter(namedFilter("beta"));
+
+            actions().replaceFilter("missing", namedFilter("alpha", "changed"));
+
+            expect(filterNames()).toEqual(["alpha", "beta"]);
+            expect(useMapFilterStore.getState().filters[0]).toEqual(
+                namedFilter("alpha", "changed"),
+            );
+        });
+    });
+
     describe("activateFilter", () => {
         it("compiles the named filter", () => {
             actions().addFilter(namedFilter("alpha"));

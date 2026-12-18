@@ -6,7 +6,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BaseDialog } from "./BaseDialog";
 import { DialogActions } from "./DialogActions";
-import { DialogHeader } from "./DialogHeader";
+import { OcDialogHeader } from "./OcDialogHeader";
 import { Dialog } from "@chakra-ui/react";
 
 interface ConfirmDialogProps {
@@ -55,8 +55,8 @@ export function ConfirmDialog({
     const [dontShowAgain, setDontShowAgain] = useState(false);
 
     const resolvedConfirmLabel =
-        confirmLabel ?? (isDestructive ? t("common.delete") : t("common.confirm"));
-    const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
+        confirmLabel ?? (isDestructive ? t("common:delete") : t("common:confirm"));
+    const resolvedCancelLabel = cancelLabel ?? t("common:cancel");
     const lockedByLoading = loading && !dismissDuringLoading;
 
     const handleClose = () => {
@@ -82,7 +82,7 @@ export function ConfirmDialog({
             role="alertdialog"
             finalFocusEl={finalFocusEl}
         >
-            <DialogHeader title={title} secondaryText={secondaryText} />
+            <OcDialogHeader title={title} secondaryText={secondaryText} />
 
             <Dialog.Body>
                 {typeof message === "string" ? <Text>{message}</Text> : message}
@@ -102,7 +102,7 @@ export function ConfirmDialog({
                             <Checkbox.Indicator />
                         </Checkbox.Control>
                         <Checkbox.Label fontSize="xs" color="fg.muted">
-                            {t("common.dontShowAgain")}
+                            {t("common:dontShowAgain")}
                         </Checkbox.Label>
                     </Checkbox.Root>
                 </Box>

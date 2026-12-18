@@ -19,10 +19,30 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JpaMapperCatalogGateway implements MapperCatalogGateway {
 
+  // The two-int advisory lock reserved for mapper-catalog reconciliation: namespace ASCII "OCOP",
+  // lock 1. pg_locks shows it as classid 1329811280, objid 1, objsubid 2. Every Core must use the
+  // same keys, so changing them breaks serialization with Cores still running the old ones.
+  private static final int ADVISORY_LOCK_NAMESPACE = 0x4F434F50;
+  private static final int MAPPER_RECONCILIATION_LOCK = 1;
+  private static final String MAPPER_RECONCILIATION_LOCK_SQL =
+      "SELECT 1 FROM pg_advisory_xact_lock("
+          + ADVISORY_LOCK_NAMESPACE
+          + ", "
+          + MAPPER_RECONCILIATION_LOCK
+          + ")";
+
   private final EntityManager entityManager;
 
   public JpaMapperCatalogGateway(EntityManager entityManager) {
     this.entityManager = entityManager;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void lockForReconciliation() {
+    // JPA won't work here: a PostgreSQL transaction-scoped advisory lock requires the native
+    // pg_advisory_xact_lock function.
+    entityManager.createNativeQuery(MAPPER_RECONCILIATION_LOCK_SQL).getSingleResult();
   }
 
   @Override

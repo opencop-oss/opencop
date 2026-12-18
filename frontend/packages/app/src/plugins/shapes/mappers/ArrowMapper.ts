@@ -1,8 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { formatLength, type MeasurementSystem } from "@opencop/layers";
-import type { AngleUnit } from "@opencop/utils";
+import { formatLength } from "@opencop/layers";
+import type { AngleUnit, MeasurementSystem } from "@opencop/utils";
 import { hexaToRgba, icon, interleave, measurement, path, type Primitive } from "@opencop/scene";
 import * as turf from "@turf/turf";
 import type { ArrowElement } from "@opencop/elements";

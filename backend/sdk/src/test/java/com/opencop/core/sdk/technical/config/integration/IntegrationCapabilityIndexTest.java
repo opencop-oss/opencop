@@ -3,6 +3,7 @@
 
 package com.opencop.core.sdk.technical.config.integration;
 
+import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.CONNECTION_EXTENSION;
 import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.EGRESS_MAPPING;
 import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.INGRESS_MAPPING;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +47,14 @@ class IntegrationCapabilityIndexTest {
   }
 
   @Test
+  void exposesNoConnectionExtensionsWithoutAnInstalledProvider() throws Exception {
+    var classLoader = IntegrationCapabilityIndexTest.class.getClassLoader();
+
+    assertThat(new IntegrationCapabilityIndexReader(classLoader).read(CONNECTION_EXTENSION))
+        .isEmpty();
+  }
+
+  @Test
   void exposesNoEgressMapperWithoutAnInstalledProvider() {
     var classLoader = IntegrationCapabilityIndexTest.class.getClassLoader();
 
@@ -69,6 +78,7 @@ class IntegrationCapabilityIndexTest {
         """
         example.SharedConfiguration
           example.FirstConfiguration
+        example.ÉtoileConfiguration
         # ignored full-line comment
         """);
 
@@ -78,7 +88,8 @@ class IntegrationCapabilityIndexTest {
           List.of(
               "example.FirstConfiguration",
               "example.SecondConfiguration",
-              "example.SharedConfiguration");
+              "example.SharedConfiguration",
+              "example.ÉtoileConfiguration");
 
       var forwardResult = new IntegrationCapabilityIndexReader(forward).read(INGRESS_MAPPING);
       var reversedResult = new IntegrationCapabilityIndexReader(reversed).read(INGRESS_MAPPING);

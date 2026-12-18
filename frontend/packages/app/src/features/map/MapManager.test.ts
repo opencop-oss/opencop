@@ -3,9 +3,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Element } from "@opencop/elements";
-import { createActions, type ElementActions } from "@opencop/ingest";
+import { createActions, ElementStore, type ElementActions } from "@opencop/ingest";
 import { MapManager } from "./MapManager";
-import { ElementStore } from "../../../../ingest/src/ElementStore";
 import { useMapStore } from "./core/map.store";
 import { useStackedObjectSelectionStore } from "~/features/map/stacked-object-selection.store";
 import { useAreaSelectionStore } from "~/features/selection/area-selection.store";
@@ -13,9 +12,8 @@ import { resetInteractionForTest } from "~/test/interaction";
 import { createInteractionEnvironment } from "~/features/map/interaction-environment";
 import type { InteractionHost, InteractionSources } from "./interaction-runtime/contract";
 import { useHistoricalStore } from "~/features/historical/data-plane/historical.store";
-import { useWatchboxPanelStore } from "~/features/watchbox/watchbox-panel.store";
-import { WATCHBOX_STORE_ID } from "~/features/watchbox/watchbox.store";
-import { codec } from "./scene-binding/ref-codec";
+import { codec } from "@opencop/scene";
+import { testHost, testRuntime } from "~/test/host";
 
 // ---------------------------------------------------------------------------
 // Minimal stubs — only the surface area MapManager touches
@@ -31,12 +29,13 @@ function privilegedSources(manager: MapManager): InteractionSources {
     let host: InteractionHost | undefined;
     manager.bindInteraction(
         {
+            ...testRuntime(),
             attach: (h) => {
                 host = h;
             },
             detach: () => {},
         },
-        createInteractionEnvironment(),
+        createInteractionEnvironment(testHost()),
     );
     if (!host) throw new Error("bindInteraction did not attach the runtime");
     return host.sources;
@@ -252,22 +251,28 @@ describe("MapManager", () => {
             expect(useAreaSelectionStore.getState().boundary).toBeNull();
         });
 
-        it("resets the watchbox panel's selection and hover on dispose", () => {
-            useWatchboxPanelStore.getState().select("wb-1");
-            useWatchboxPanelStore.getState().hover("wb-1");
+        it("records a dismissed selection act on dispose", () => {
+            useMapStore.setState({ selectionAct: null });
 
             manager.dispose();
 
-            expect(useWatchboxPanelStore.getState().selected).toBeNull();
-            expect(useWatchboxPanelStore.getState().hovered).toBeNull();
+            expect(useMapStore.getState().selectionAct).toEqual({ kind: "dismissed" });
+        });
+
+        it("clears an object hover on dispose", () => {
+            manager.setHoverObject({ type: "regions", key: "r1" });
+
+            manager.dispose();
+
+            expect(useMapStore.getState().hoveredObject).toBeNull();
         });
     });
 
     // -----------------------------------------------------------------------
-    // Watchbox hover
+    // Object hover
     // -----------------------------------------------------------------------
 
-    describe("watchbox hover", () => {
+    describe("object hover", () => {
         /** Bind a fake deck and return a driver for the `onHover` prop `bindDeck` installs. */
         function bindHover() {
             const deckProps: Record<string, (...args: unknown[]) => void> = {};
@@ -286,38 +291,54 @@ describe("MapManager", () => {
         const primitive = (type: string, key: string) => ({
             primitiveId: codec.encode({ object: { type, key }, nanoid: "n" }),
         });
-        const savedWatchbox = primitive(WATCHBOX_STORE_ID, "wb-1");
+        const hoveredObject = () => useMapStore.getState().hoveredObject;
 
-        it("forwards the hovered watchbox's id to the watchbox panel store, and clears it off the watchbox", () => {
+        it("holds the store object under the pointer, and clears it off the object", () => {
             const hover = bindHover();
 
-            hover(savedWatchbox);
-            expect(useWatchboxPanelStore.getState().hovered).toBe("wb-1");
+            hover(primitive("regions", "r1"));
+            expect(hoveredObject()).toEqual({ type: "regions", key: "r1" });
 
-            hover(primitive("element", "e1"));
-            expect(useWatchboxPanelStore.getState().hovered).toBeNull();
+            hover(primitive("regions", "r2"));
+            expect(hoveredObject()).toEqual({ type: "regions", key: "r2" });
 
-            hover(savedWatchbox);
             hover(undefined);
-            expect(useWatchboxPanelStore.getState().hovered).toBeNull();
+            expect(hoveredObject()).toBeNull();
         });
 
-        // deck reports the watchbox layer with no object as the pointer leaves a watchbox.
-        it("clears it on a hover over the watchbox layer that carries no object", () => {
+        // deck reports the layer with no object as the pointer leaves one of its objects.
+        it("clears it on a hover over a scene layer that carries no object", () => {
             const hover = bindHover();
-            hover(savedWatchbox);
+            hover(primitive("regions", "r1"));
 
             hover(undefined, { id: "scene" });
 
-            expect(useWatchboxPanelStore.getState().hovered).toBeNull();
+            expect(hoveredObject()).toBeNull();
         });
 
-        it("ignores a primitive drawn from any other store", () => {
+        it("keeps one hover: an element's replaces an object's, and the other way round", () => {
             const hover = bindHover();
+            hover(primitive("regions", "r1"));
 
-            hover(primitive("regions", "wb-1"));
+            manager.setHover(fakeElement("e1"));
+            expect(hoveredObject()).toBeNull();
+            expect(useMapStore.getState().hovered).toBe(fakeElement("e1").key);
 
-            expect(useWatchboxPanelStore.getState().hovered).toBeNull();
+            hover(primitive("regions", "r1"));
+            expect(useMapStore.getState().hovered).toBeNull();
+            expect(hoveredObject()).toEqual({ type: "regions", key: "r1" });
+        });
+
+        it("withholds an object hover's clear while a surface owns the pointer, and applies it on release", () => {
+            const hover = bindHover();
+            hover(primitive("regions", "r1"));
+
+            manager.suppressHoverClear(true);
+            hover(undefined);
+            expect(hoveredObject()).toEqual({ type: "regions", key: "r1" });
+
+            manager.suppressHoverClear(false);
+            expect(hoveredObject()).toBeNull();
         });
     });
 

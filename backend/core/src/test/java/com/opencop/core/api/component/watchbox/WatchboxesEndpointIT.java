@@ -34,6 +34,7 @@ import com.opencop.core.sdk.model.watchbox.WatchboxConfigurationLimits;
 import com.opencop.core.sdk.model.watchbox.WatchboxErrorCode;
 import com.opencop.core.sdk.model.watchbox.WatchboxErrorResponse;
 import com.opencop.core.sdk.model.watchbox.WatchboxFilterMatch;
+import com.opencop.core.sdk.model.watchbox.WatchboxFilterOperation;
 import com.opencop.core.sdk.model.watchbox.WatchboxResponse;
 import com.opencop.core.sdk.model.watchbox.WatchboxStatusReason;
 import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
@@ -607,6 +608,39 @@ class WatchboxesEndpointIT extends AbstractWebIT {
     var friendly = readResponse(friendlyResult, WatchboxFilterMatch.class);
     assertThat(friendly.matches()).isFalse();
     assertThat(friendly.predicateResults()).singleElement().extracting("matched").isEqualTo(false);
+  }
+
+  @Test
+  void filterTestEndpointMatchesMaskAndRejectsWildcardOnlyMask() throws Exception {
+    var matchResult =
+        mockMvc
+            .perform(
+                post("/v1/watchboxes/filter/test")
+                    .with(csrf())
+                    .with(authentication(OWNER_AUTH))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(filterTestRequestMatchesMask("S?G?UCI????????", "SFGPUCI--------")))
+            .andExpect(status().isOk())
+            .andReturn();
+    var match = readResponse(matchResult, WatchboxFilterMatch.class);
+    assertThat(match.matches()).isTrue();
+    assertThat(match.predicateResults())
+        .singleElement()
+        .extracting("operation")
+        .isEqualTo(WatchboxFilterOperation.MATCHES_MASK);
+
+    var wildcardOnly =
+        mockMvc
+            .perform(
+                post("/v1/watchboxes/filter/test")
+                    .with(csrf())
+                    .with(authentication(OWNER_AUTH))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(filterTestRequestMatchesMask("????", "SFGPUCI--------")))
+            .andExpect(status().isBadRequest())
+            .andReturn();
+    assertWatchboxError(
+        wildcardOnly, WatchboxErrorCode.WATCHBOX_INVALID_FILTER, "filter.predicates[0].values");
   }
 
   @Test
@@ -1839,6 +1873,8 @@ class WatchboxesEndpointIT extends AbstractWebIT {
   @AfterEach
   void tearDown() {
     resetWatchboxes();
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   private void resetWatchboxes() {
@@ -2207,6 +2243,14 @@ class WatchboxesEndpointIT extends AbstractWebIT {
         }
         """
         .formatted(symbol);
+  }
+
+  private String filterTestRequestMatchesMask(String mask, String symbol) {
+    return filterTestRequest(symbol)
+        .replace("\"operation\": \"SUBSTRING_IN\",", "\"operation\": \"MATCHES_MASK\",")
+        .replace("\"offset\": 1,", "")
+        .replace("\"length\": 1,", "")
+        .replace("\"values\": [\"h\"]", "\"values\": [\"" + mask + "\"]");
   }
 
   private String filterTestRequestMissingOffset() {

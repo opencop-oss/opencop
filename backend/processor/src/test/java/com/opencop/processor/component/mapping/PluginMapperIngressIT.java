@@ -31,6 +31,7 @@ import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.DecodedMappingResult;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.PayloadIngressMapper;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.EventDecoderRegistry;
 import com.opencop.core.sdk.technical.gateway.profile.MapperProfileCaches;
 import com.opencop.core.sdk.technical.gateway.profile.MapperProfileRepository;
@@ -44,6 +45,7 @@ import com.opencop.processor.component.support.ProcessorComponentTestDatabaseCon
 import com.opencop.processor.ports.business.observability.mapping.MappingObservationFailureSink;
 import com.opencop.processor.ports.business.observability.mapping.RealtimeMappingOutcomeObserver;
 import com.opencop.processor.technical.spring.config.CacheConfig;
+import com.opencop.processor.testfixture.event.MapRawToGeoHandlerFixture;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
@@ -359,14 +361,14 @@ class PluginMapperIngressIT extends AbstractDatabaseIT {
       MessageBrokerProducer<Feature> mappedProducer,
       MessageBrokerProducer<byte[]> rawDltProducer,
       BlobClient blobClient) {
-    return new MapRawToGeoHandler(
-        registry,
-        mappedProducer,
-        objectMapper,
-        blobClient,
-        rawDltProducer,
-        NO_OP_MAPPING_OBSERVER,
-        NO_OP_OBSERVATION_FAILURE_SINK);
+    return MapRawToGeoHandlerFixture.handler()
+        .decodingWith(registry)
+        .publishingTo(mappedProducer)
+        .readingEnvelopesWith(objectMapper)
+        .downloadingFrom(blobClient)
+        .deadLetteringTo(rawDltProducer)
+        .observedBy(NO_OP_MAPPING_OBSERVER, NO_OP_OBSERVATION_FAILURE_SINK)
+        .build();
   }
 
   private static final RealtimeMappingOutcomeObserver NO_OP_MAPPING_OBSERVER =
@@ -382,24 +384,25 @@ class PluginMapperIngressIT extends AbstractDatabaseIT {
 
   private static ConsumerRecord<String, byte[]> importRecord(
       UUID objectId, UUID importId, byte[] value) {
-    var record = rawRecord(objectId, value);
-    record.headers().add(IMPORT_ID.getName(), importId.toString().getBytes(StandardCharsets.UTF_8));
-    record
+    var consumerRecord = rawRecord(objectId, value);
+    consumerRecord
+        .headers()
+        .add(IMPORT_ID.getName(), importId.toString().getBytes(StandardCharsets.UTF_8));
+    consumerRecord
         .headers()
         .add(MAPPER_ID.getName(), SELECTED_MAPPER_ID.toString().getBytes(StandardCharsets.UTF_8))
         .add(CONTENT_KIND.getName(), ImportEnvelope.CONTENT_KIND.getBytes(StandardCharsets.UTF_8));
-    return record;
+    return consumerRecord;
   }
 
   private static ConsumerRecord<String, byte[]> rawRecord(UUID objectId, byte[] value) {
-    var record =
-        new ConsumerRecord<String, byte[]>(
-            "opencop.event.external.raw", 0, 0L, "ingress-key", value);
-    record
+    var consumerRecord =
+        new ConsumerRecord<String, byte[]>(KafkaNaming.RAW_TOPIC, 0, 0L, "ingress-key", value);
+    consumerRecord
         .headers()
         .add(SOURCE_ID.getName(), SELECTED_SOURCE_ID.toString().getBytes(StandardCharsets.UTF_8))
         .add(OBJECT_ID.getName(), objectId.toString().getBytes(StandardCharsets.UTF_8));
-    return record;
+    return consumerRecord;
   }
 
   @SuppressWarnings({"unchecked", "rawtypes"})

@@ -3,7 +3,17 @@
 
 import type { LayerInfo } from "@opencop/api";
 import { SideDrawer } from "@opencop/ui";
-import { API_BASE, HttpResponse, http, render, screen, server, within } from "~/test";
+import {
+    API_BASE,
+    HttpResponse,
+    http,
+    render,
+    screen,
+    server,
+    userEvent,
+    waitFor,
+    within,
+} from "~/test";
 import { describe, expect, it, vi } from "vitest";
 import { AdminLayerDrawerContent } from "./AdminLayerDrawerContent";
 
@@ -140,5 +150,60 @@ describe("AdminLayerDrawerContent", () => {
         const drawer = await screen.findByRole("dialog");
         expect(within(drawer).getByText("Archived By")).toBeVisible();
         expect(await within(drawer).findByText("rlee")).toBeVisible();
+    });
+});
+
+describe("AdminLayerDrawerContent map visibility", () => {
+    it("reads Map visibility as a word, and clicking it sends nothing", async () => {
+        const patches: unknown[] = [];
+        server.use(
+            http.patch(`${API_BASE}/layers/:id`, async ({ request }) => {
+                patches.push(await request.json());
+                return new HttpResponse(null, { status: 204 });
+            }),
+        );
+        const user = userEvent.setup();
+        renderLayer({ ...LAYER, defaultVisible: false });
+
+        const drawer = await screen.findByRole("dialog");
+        expect(within(drawer).getByText("Map visibility")).toBeVisible();
+        const value = within(drawer).getByText("Hidden");
+        expect(within(drawer).queryByRole("checkbox")).not.toBeInTheDocument();
+
+        await user.click(value);
+
+        expect(patches).toEqual([]);
+    });
+
+    it("saves a changed Map visibility with the edit form", async () => {
+        const patches: unknown[] = [];
+        server.use(
+            http.patch(`${API_BASE}/layers/:id`, async ({ request }) => {
+                patches.push(await request.json());
+                return new HttpResponse(null, { status: 204 });
+            }),
+        );
+        const user = userEvent.setup();
+        renderLayer(LAYER);
+
+        await user.click(await screen.findByRole("button", { name: "Edit layer" }));
+        await user.click(screen.getByRole("tab", { name: "Hidden" }));
+        await user.click(screen.getByRole("button", { name: "Save" }));
+
+        await waitFor(() => expect(patches).toEqual([{ defaultVisible: false }]));
+    });
+
+    it("opens the edit form on Hidden for a hidden layer, with the tab lists named", async () => {
+        const user = userEvent.setup();
+        renderLayer({ ...LAYER, defaultVisible: false });
+
+        await user.click(await screen.findByRole("button", { name: "Edit layer" }));
+
+        const visibility = screen.getByRole("tablist", { name: "Map visibility" });
+        expect(within(visibility).getByRole("tab", { name: "Hidden" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        expect(screen.getByRole("tablist", { name: "Access Scope" })).toBeVisible();
     });
 });

@@ -14,13 +14,24 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Maps a data source row. A socket connection whose stored setup cannot be read maps to null, with
+ * a warning naming it once, so that one corrupt row cannot break the reads of every other source.
+ */
 class DataSourceRowMapper implements RowMapper<DataSource> {
 
+  private static final Logger log = LoggerFactory.getLogger(DataSourceRowMapper.class);
+
   private final ObjectMapper objectMapper;
+  private final Set<UUID> reportedUnreadable = ConcurrentHashMap.newKeySet();
 
   DataSourceRowMapper(ObjectMapper objectMapper) {
     this.objectMapper = objectMapper;
@@ -79,7 +90,10 @@ class DataSourceRowMapper implements RowMapper<DataSource> {
             defaultVisible);
       }
       case TCP, UDP, RTSP -> {
-        ConnectionSpec spec = deserializeSpec(result.getString("connection_spec"));
+        var spec = readableSpec(id, result.getString("connection_spec"));
+        if (spec == null) {
+          yield null;
+        }
         yield new SocketDataSource(
             id,
             name,
@@ -117,14 +131,30 @@ class DataSourceRowMapper implements RowMapper<DataSource> {
         integrationId, result.getObject("connection_schema_version", Integer.class));
   }
 
-  private ConnectionSpec deserializeSpec(String json) throws SQLException {
+  /** The connection's stored setup, or null when it is not a setup that can be read. */
+  private ConnectionSpec readableSpec(UUID id, String json) {
     if (json == null) {
+      reportUnreadable(id, null);
       return null;
     }
     try {
-      return objectMapper.readValue(json, ConnectionSpec.class);
-    } catch (Exception e) {
-      throw new SQLException("Failed to deserialize connection spec JSON", e);
+      var spec = objectMapper.readValue(json, ConnectionSpec.class);
+      if (spec == null) {
+        reportUnreadable(id, null);
+      }
+      return spec;
+    } catch (RuntimeException e) {
+      reportUnreadable(id, e);
+      return null;
+    }
+  }
+
+  private void reportUnreadable(UUID id, RuntimeException cause) {
+    if (reportedUnreadable.add(id)) {
+      log.warn(
+          "Connection {} has a stored setup that cannot be read; it is left out until it is deleted",
+          id,
+          cause);
     }
   }
 }

@@ -5,7 +5,7 @@ import { Box, Flex, Grid, IconButton, Text, useToken } from "@chakra-ui/react";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MdCheck, MdContentCopy } from "react-icons/md";
-import { Tooltip, CoordFormatSelect } from "@opencop/ui";
+import { OcTooltip, CoordFormatSelect } from "@opencop/ui";
 import { formatCoord } from "@opencop/utils";
 import { useCoordFormat } from "~/features/coordinates/CoordFormatContext";
 import { useMeasurementSystem } from "~/features/measurements/use-measurement-system.hook";
@@ -168,7 +168,7 @@ function Compass() {
 
     return (
         <Flex alignItems="center" gap="1.5" flex="none">
-            <Tooltip content={t("map.resetNorth", "Double-click to reset to north")}>
+            <OcTooltip content={t("map.resetNorth", "Double-click to reset to north")}>
                 <Box
                     as="button"
                     aria-label={t("map.resetNorth", "Double-click to reset to north")}
@@ -195,7 +195,7 @@ function Compass() {
                         />
                     </svg>
                 </Box>
-            </Tooltip>
+            </OcTooltip>
             <Text
                 fontFamily="mono"
                 fontSize="xs"
@@ -223,7 +223,7 @@ function Compass() {
                 -
             </Text>
             <Box width="1px" alignSelf="stretch" my="1.5" bg="border" />
-            <Tooltip content={t("map.resetPitch", "Double-click to reset tilt")}>
+            <OcTooltip content={t("map.resetPitch", "Double-click to reset tilt")}>
                 <Box
                     as="button"
                     aria-label={t("map.resetPitch", "Double-click to reset tilt")}
@@ -243,7 +243,7 @@ function Compass() {
                 >
                     <TiltPlane />
                 </Box>
-            </Tooltip>
+            </OcTooltip>
             <PitchText />
         </Flex>
     );
@@ -375,7 +375,7 @@ function Coordinates() {
                 textWrap="nowrap"
                 filter="drop-shadow(0px 0px 3px currentColor)"
             />
-            <Tooltip content={t("coordinates.copy")}>
+            <OcTooltip content={t("coordinates.copy")}>
                 <IconButton
                     aria-label={t("coordinates.copy")}
                     size="2xs"
@@ -385,7 +385,7 @@ function Coordinates() {
                 >
                     {copied ? <MdCheck /> : <MdContentCopy />}
                 </IconButton>
-            </Tooltip>
+            </OcTooltip>
         </Flex>
     );
 }

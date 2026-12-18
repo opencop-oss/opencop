@@ -1,16 +1,13 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { nativeOwner } from "@opencop/contributions/containment";
+import { testHost } from "~/test/host";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MediaIcon } from "@opencop/elements";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
-import { installNativeSubjects } from "~/features/contributions/native-install";
-import {
-    getTextSettings,
-    mapperFor,
-    resolveElementPreview,
-} from "~/features/contributions/element-mapper-registry";
+
 import { installMediaIcons } from "./install-media-icons";
+import { getTextSettings, mapperFor, resolveElementPreview } from "~/test/registries";
 
 /**
  * Imported artwork is an OSS capability: media icons draw and preview on their
@@ -23,9 +20,9 @@ const MEDIA_URL = "http://localhost/api/v1/layers/abc/media/def";
 
 let dispose: () => void = () => undefined;
 beforeEach(() => {
-    dispose = installNativeSubjects(
+    dispose = testHost().natives.install(
         [{ id: "opencop.media-icons", install: installMediaIcons }],
-        contributionContextFor,
+        (id) => testHost().contextFor(nativeOwner(id)),
     );
 });
 afterEach(() => dispose());
@@ -52,7 +49,7 @@ describe("media icons without symbology", () => {
 
     it("have their own text switch, apart from symbol text", () => {
         expect(getTextSettings()).toEqual([
-            { type: "media-icon", labelKey: "mapSettings.textLabels.mediaIcon", order: 75 },
+            { type: "media-icon", labelKey: "media-icons:textLabels.mediaIcon" },
         ]);
     });
 });

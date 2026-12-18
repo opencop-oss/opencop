@@ -51,22 +51,6 @@ public final class ConnectionSetupReplacementPolicy {
   }
 
   /**
-   * Requires a replacement that moves the connection to another integration to find no records its
-   * extensions wrote: they are user data in the current integration's own shape. A new schema
-   * version of the same integration keeps them; its extensions read their own older records.
-   *
-   * @param current the integration the connection binds to, or null for none
-   */
-  public static void assertRecordsKept(
-      IntegrationConnectionSchemaReference current,
-      IntegrationConnectionSchemaReference requested,
-      boolean hasRecords) {
-    if (hasRecords && changesIntegration(current, requested)) {
-      throw new ConnectionManagementException(ConnectionExceptionCodes.CONNECTION_RECORDS_PRESENT);
-    }
-  }
-
-  /**
    * Whether the requested schema moves the connection to another integration.
    *
    * @param current the integration the connection binds to, or null for none

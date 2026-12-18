@@ -29,6 +29,7 @@
  * and focus management.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { useAppHost } from "~/features/contributions/HostContext";
 import { Menu, Portal, useMenu } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -55,7 +56,7 @@ import {
     reportMissingTool,
     useContextMenuItems,
 } from "~/features/contributions/context-menu-registry";
-import { getTool } from "~/features/contributions/tool-registry";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 interface ContextMenuState {
     /** Viewport-relative X (from originalEvent.clientX). */
@@ -71,6 +72,7 @@ interface ContextMenuState {
 }
 
 export function MapContextMenu(): ReactNode {
+    const interaction = useInteractionRuntime();
     const { t } = useTranslation();
     const mapManager = useMapManager();
     const elementActions = useElementActions();
@@ -110,7 +112,7 @@ export function MapContextMenu(): ReactNode {
     // React render path.
     useEffect(
         () =>
-            registerContextMenuOpener((at) => {
+            registerContextMenuOpener(interaction, (at) => {
                 // Target identification:
                 // 1. Current hover (direct hit on pickable feature)
                 // 2. Imperative pick at click coordinates (fallback)
@@ -150,7 +152,7 @@ export function MapContextMenu(): ReactNode {
                     editability,
                 });
             }),
-        [mapManager, queryClient],
+        [interaction, mapManager, queryClient],
     );
 
     // Close on map movement — a camera event, uncontended. The primary click
@@ -180,16 +182,16 @@ export function MapContextMenu(): ReactNode {
     // event.
     useLayoutEffect(() => {
         if (!menu) return;
-        return openSurface({ id: "map-context-menu", close });
-    }, [menu, close]);
+        return openSurface(interaction, { id: "map-context-menu", close });
+    }, [interaction, menu, close]);
 
     // --- Actions ---
 
     const handleEdit = useCallback(() => {
         if (!menu?.element) return;
         close();
-        startEdit(menu.element, false);
-    }, [menu, close]);
+        startEdit(interaction, menu.element, false);
+    }, [interaction, menu, close]);
 
     // Historical counterpart to Edit: select the element so the read-only
     // detail panel opens, without entering the (disabled) edit tool.
@@ -266,6 +268,12 @@ export function MapContextMenu(): ReactNode {
     const canEdit = !isHistorical && (editability?.canEditGeometry ?? false);
     const canDelete = !isHistorical && (editability?.canDelete ?? false);
     const snapshot: ContextMenuSnapshot = { lngLat: [menu.lngLat.lng, menu.lngLat.lat], element };
+    const renderContributed = (item: ContextMenuItemContribution) =>
+        "Content" in item ? (
+            <item.Content key={item.id} target={snapshot} close={close} />
+        ) : (
+            <ContributedAction key={item.id} item={item} snapshot={snapshot} close={close} />
+        );
 
     return (
         <Menu.RootProvider value={contextMenu}>
@@ -280,6 +288,7 @@ export function MapContextMenu(): ReactNode {
                         minW="180px"
                         overflow="hidden"
                     >
+                        {contributed.before.map(renderContributed)}
                         <ContextMenuItem
                             value="view-details"
                             onSelect={handleViewDetails}
@@ -311,18 +320,7 @@ export function MapContextMenu(): ReactNode {
                         >
                             {t("contextMenu.zoomToFeature")}
                         </ContextMenuItem>
-                        {contributed.map((item) =>
-                            "Content" in item ? (
-                                <item.Content key={item.id} target={snapshot} close={close} />
-                            ) : (
-                                <ContributedAction
-                                    key={item.id}
-                                    item={item}
-                                    snapshot={snapshot}
-                                    close={close}
-                                />
-                            ),
-                        )}
+                        {contributed.after.map(renderContributed)}
                     </Menu.Content>
                 </Menu.Positioner>
             </Portal>
@@ -372,9 +370,11 @@ function ContributedAction({
     snapshot: ContextMenuSnapshot;
     close: () => void;
 }) {
+    const interaction = useInteractionRuntime();
     const { t } = useTranslation();
     const { toolId, placeAt } = item.activate;
-    if (!getTool(toolId)) {
+    const { tools } = useAppHost().registries;
+    if (!tools.get(toolId)) {
         reportMissingTool(item, toolId);
         return null;
     }
@@ -384,7 +384,7 @@ function ContributedAction({
             onSelect={() => {
                 close();
                 const [lng, lat] = snapshot.lngLat;
-                activate(toolId, placeAt ? { placeAt: [lng, lat] } : {});
+                activate(interaction, toolId, placeAt ? { placeAt: [lng, lat] } : {});
             }}
         >
             {t(item.labelKey as never)}

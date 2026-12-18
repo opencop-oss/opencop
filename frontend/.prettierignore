@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist-plugins/
 build/
 *.min.js
 packages/proto/src/ts/
+packages/app/src/i18n/translation-namespaces.generated.ts
+plugins/*/src/i18n/translation-namespaces.generated.ts

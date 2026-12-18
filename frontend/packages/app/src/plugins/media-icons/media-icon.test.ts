@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveMediaIcon, UNRESOLVED_MEDIA_ICON } from "./media-icon";
+import { createMediaIconResolver, resolveMediaIcon, UNRESOLVED_MEDIA_ICON } from "./media-icon";
 
 describe("an href with nothing to fetch", () => {
     it.each([
@@ -16,6 +16,16 @@ describe("an href with nothing to fetch", () => {
 
     it("draws the placeholder from an inline image, so it never makes a request", () => {
         expect(UNRESOLVED_MEDIA_ICON.url.startsWith("data:image/svg+xml")).toBe(true);
+    });
+});
+
+describe("createMediaIconResolver", () => {
+    it("memoizes a managed path case-insensitively, and each resolver keeps its own cache", () => {
+        const resolve = createMediaIconResolver();
+        const first = resolve("opencop:url:/v1/layers/a/media/b#32x48");
+
+        expect(resolve("OPENCOP:URL:/V1/layers/a/media/b#32x48")).toBe(first);
+        expect(createMediaIconResolver()("opencop:url:/v1/layers/a/media/b#32x48")).not.toBe(first);
     });
 });
 
@@ -106,9 +116,10 @@ describe("resolveMediaIcon", () => {
     });
 
     it("memoizes external URLs without conflating case-sensitive paths", () => {
-        const upper = resolveMediaIcon("https://example.com/Icons/Pin.png");
-        const upperAgain = resolveMediaIcon("https://example.com/Icons/Pin.png");
-        const lower = resolveMediaIcon("https://example.com/icons/pin.png");
+        const resolve = createMediaIconResolver();
+        const upper = resolve("https://example.com/Icons/Pin.png");
+        const upperAgain = resolve("https://example.com/Icons/Pin.png");
+        const lower = resolve("https://example.com/icons/pin.png");
         expect(upperAgain).toBe(upper);
         expect(lower).not.toBe(upper);
     });
@@ -162,15 +173,17 @@ describe("resolveMediaIcon", () => {
         expect(src.id).toBe(symbol.toLowerCase());
     });
 
-    it("returns the same reference for repeat lookups", () => {
-        const a = resolveMediaIcon("opencop:url:/v1/layers/x/media/y#16x16");
-        const b = resolveMediaIcon("opencop:url:/v1/layers/x/media/y#16x16");
+    it("returns the same reference for repeat lookups through one resolver", () => {
+        const resolve = createMediaIconResolver();
+        const a = resolve("opencop:url:/v1/layers/x/media/y#16x16");
+        const b = resolve("opencop:url:/v1/layers/x/media/y#16x16");
         expect(a).toBe(b);
     });
 
-    it("returns the same reference for differently cased lookups", () => {
-        const a = resolveMediaIcon("OPENCOP:URL:/V1/LAYERS/X/MEDIA/Y#16X16");
-        const b = resolveMediaIcon("opencop:url:/v1/layers/x/media/y#16x16");
+    it("returns the same reference for differently cased lookups through one resolver", () => {
+        const resolve = createMediaIconResolver();
+        const a = resolve("OPENCOP:URL:/V1/LAYERS/X/MEDIA/Y#16X16");
+        const b = resolve("opencop:url:/v1/layers/x/media/y#16x16");
         expect(a).toBe(b);
         expect(a.id).toBe("opencop:url:/v1/layers/x/media/y#16x16");
     });

@@ -5,6 +5,8 @@ import { subscribeSessionLifecycle } from "~/features/map/interaction-runtime/se
 import { registerEscapeClaimant } from "~/features/map/interaction-runtime/arbitration/escape-claimants";
 import { useMapStore } from "./core/map.store";
 import type { MapManager } from "./MapManager";
+import type { HiddenObjectGroups } from "~/features/filters/HiddenObjectGroups";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 /**
  * How the selection follows an interaction session — the map feature's
@@ -19,16 +21,21 @@ import type { MapManager } from "./MapManager";
  *   its product. Arming a lasso again leaves the last pick alone.
  * - A custody edit selects its element the moment it begins, so the events
  *   panel has something to show on its first render.
- * - Cancelling a custody edit dismisses the selection; saving leaves the
- *   saved element selected, and leaving any other way (a tool switch, a
- *   teardown) leaves the selection to whoever comes next.
+ * - Cancelling a custody edit of a new element dismisses the selection, since
+ *   the element is discarded. Cancelling an existing element's edit reverts it
+ *   and keeps it selected, so the events panel returns to its details. Saving
+ *   leaves the saved element selected, and leaving any other way (a tool
+ *   switch, a teardown) leaves the selection to whoever comes next.
  *
  * Closing map-owned surfaces on a session start is no longer here: that is a
  * general rule the session commands apply themselves, once for every surface
  * (see `interaction-runtime/surface.ts`).
  */
-export function attachSelectionPolicy(mapManager: MapManager): () => void {
-    return subscribeSessionLifecycle((event) => {
+export function attachSelectionPolicy(
+    interaction: InteractionRuntime,
+    mapManager: MapManager,
+): () => void {
+    return subscribeSessionLifecycle(interaction, (event) => {
         switch (event.type) {
             case "activated":
                 if (event.custody) mapManager.handleEmptyClick();
@@ -40,6 +47,7 @@ export function attachSelectionPolicy(mapManager: MapManager): () => void {
                 if (
                     event.session.kind === "edit" &&
                     event.session.custody &&
+                    event.session.isNew &&
                     event.how === "cancelled"
                 ) {
                     mapManager.handleEmptyClick();
@@ -47,6 +55,18 @@ export function attachSelectionPolicy(mapManager: MapManager): () => void {
                 return;
         }
     });
+}
+
+/**
+ * An Object Group the user hides takes its objects out of the selections already made: the area
+ * selection, the stacked-object picker and the selected and hovered object. The group's objects
+ * stay in the store, so nothing else would clear them. Written through `MapManager`.
+ */
+export function attachHiddenObjectsPolicy(
+    mapManager: MapManager,
+    hidden: HiddenObjectGroups,
+): () => void {
+    return hidden.subscribe(() => mapManager.dropHiddenObjects());
 }
 
 /**
@@ -58,8 +78,11 @@ export function attachSelectionPolicy(mapManager: MapManager): () => void {
  * panels hear the dismissal too. The events panel is not told anything: it is
  * the presentation of the selection and follows it.
  */
-export function attachMapSelectionEscape(mapManager: MapManager): () => void {
-    return registerEscapeClaimant("map-selection", {
+export function attachMapSelectionEscape(
+    interaction: InteractionRuntime,
+    mapManager: MapManager,
+): () => void {
+    return registerEscapeClaimant(interaction, "map-selection", {
         isActive: () => useMapStore.getState().selected !== null,
         dismiss: () => mapManager.handleEmptyClick(),
     });

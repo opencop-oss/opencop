@@ -27,6 +27,12 @@ export type MapFilterActions = {
     deactivateFilter(name: string): void;
     clearActive(): void;
     addFilter(filter: MapFilter): void;
+    /**
+     * Swaps the filter named `originalName` for `filter` in place, carrying its activation
+     * across a rename. Falls back to `addFilter` when `originalName` is gone. The caller keeps
+     * the new name unique among the other filters.
+     */
+    replaceFilter(originalName: string, filter: MapFilter): void;
     removeFilter(name: string): void;
 };
 
@@ -46,6 +52,12 @@ function compileActive(filters: MapFilter[], activeNames: string[]): CompiledFil
         }
     }
     return compiled;
+}
+
+/** Replaces the filter of the same name in place, or appends a new one. */
+function upsert(filters: MapFilter[], filter: MapFilter): MapFilter[] {
+    const index = filters.findIndex((f) => f.name === filter.name);
+    return index === -1 ? [...filters, filter] : filters.map((f, i) => (i === index ? filter : f));
 }
 
 const recompile = (filters: MapFilter[], activeNames: string[]) => ({
@@ -77,13 +89,16 @@ export const useMapFilterStore = create<MapFilterStore>()(
                         ),
                     clearActive: () => set((s) => recompile(s.filters, [])),
                     addFilter: (filter) =>
+                        set((s) => recompile(upsert(s.filters, filter), s.activeNames)),
+                    replaceFilter: (originalName, filter) =>
                         set((s) => {
-                            const index = s.filters.findIndex((f) => f.name === filter.name);
-                            const filters =
-                                index === -1
-                                    ? [...s.filters, filter]
-                                    : s.filters.map((f, i) => (index === i ? filter : f));
-                            return recompile(filters, s.activeNames);
+                            const index = s.filters.findIndex((f) => f.name === originalName);
+                            if (index === -1)
+                                return recompile(upsert(s.filters, filter), s.activeNames);
+                            return recompile(
+                                s.filters.map((f, i) => (i === index ? filter : f)),
+                                s.activeNames.map((n) => (n === originalName ? filter.name : n)),
+                            );
                         }),
                     removeFilter: (name) =>
                         set((s) =>

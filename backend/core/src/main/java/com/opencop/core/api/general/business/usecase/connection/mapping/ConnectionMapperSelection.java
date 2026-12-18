@@ -3,6 +3,7 @@
 
 package com.opencop.core.api.general.business.usecase.connection.mapping;
 
+import com.opencop.core.api.general.business.model.connection.access.ConnectionAccess;
 import com.opencop.core.api.general.business.model.connection.create.ConnectionCreationDetails;
 import com.opencop.core.api.general.business.policy.connection.MapperDeclarationPolicy;
 import com.opencop.core.api.general.business.policy.connection.TcpMapperFramingPolicy;
@@ -16,6 +17,7 @@ import com.opencop.core.sdk.business.model.integration.mapping.egress.EgressMapp
 import com.opencop.core.sdk.business.model.profile.MapperProfile;
 import com.opencop.core.sdk.business.model.profile.MapperReference;
 import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -36,6 +38,31 @@ public class ConnectionMapperSelection {
     this.mappers = mappers;
     this.egressMappers = egressMappers;
   }
+
+  /**
+   * The revisions of the mappers a connection that frames its stream selects, once the integration
+   * permits them with the framing the connection splits its stream with and each can be selected.
+   *
+   * @param framing the framing the connection splits its stream with, empty when it has none
+   */
+  public FramedMappers framed(
+      MapperFramingDeclaration declaration,
+      ConnectionAccess access,
+      Optional<ResolvedTcpFraming> framing) {
+    TcpMapperFramingPolicy.assertSelection(declaration, access.ingressMapperId(), framing);
+    var ingress =
+        access
+            .ingressMapperId()
+            .map(mapperId -> ingress(declaration, mapperId, framing.orElseThrow()));
+    var egress = access.egressMapperId().map(mapperId -> egress(declaration, mapperId));
+    return new FramedMappers(ingress, egress);
+  }
+
+  /**
+   * The revisions of a framed connection's mappers, each present when the connection selects it.
+   */
+  public record FramedMappers(
+      Optional<MapperReference> ingress, Optional<MapperReference> egress) {}
 
   /**
    * The revision of the ingress mapper of a connection that frames its stream, once the integration

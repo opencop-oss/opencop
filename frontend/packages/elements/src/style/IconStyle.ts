@@ -16,7 +16,7 @@ export interface IconStyleProps {
  *
  * The icon image itself is resolved externally, from `element.code`, by
  * whoever renders the element — `@opencop/layers` on the map,
- * `@opencop/symbology`'s `renderPreview` for UI thumbnails. This style holds
+ * the owning plugin's `renderPreview` for UI thumbnails. This style holds
  * display preferences only: size and angle.
  *
  * It used to carry a resolved `src`, which is why `@opencop/elements` once

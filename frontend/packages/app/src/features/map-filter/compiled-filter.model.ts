@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Element } from "@opencop/elements";
-import type { Predicate } from "@opencop/ui";
+import { MASK_WILDCARD, type Predicate } from "@opencop/ui";
 import type { MapFilter } from "./map-filter.store";
 import assertNever from "assert-never";
 
@@ -152,6 +152,60 @@ export class SubstringInExpression implements CompiledExpression {
     }
 }
 
+/**
+ * A `MATCHES_MASK` mask, reduced to the positions it fixes. `minLength` is one past the last
+ * fixed position: trailing wildcards are optional, as in the watchbox evaluator.
+ */
+interface CompiledMask {
+    readonly minLength: number;
+    readonly positions: readonly number[];
+    readonly chars: readonly string[];
+}
+
+function compileMask(mask: string): CompiledMask {
+    const positions: number[] = [];
+    const chars: string[] = [];
+    for (let i = 0; i < mask.length; i++) {
+        if (mask[i] === MASK_WILDCARD) continue;
+        positions.push(i);
+        chars.push(mask[i]);
+    }
+    return { minLength: (positions.at(-1) ?? -1) + 1, positions, chars };
+}
+
+export class MatchesMaskExpression implements CompiledExpression {
+    public readonly transform: (res: boolean) => boolean;
+    public readonly masks: readonly CompiledMask[];
+    private readonly accessor: (element: Element) => string | undefined;
+
+    constructor(
+        masks: string[],
+        transform: (res: boolean) => boolean,
+        accessor: (element: Element) => string | undefined,
+    ) {
+        this.masks = masks.map(compileMask);
+        this.transform = transform;
+        this.accessor = accessor;
+    }
+
+    execute({ element }: CompiledExpressionContext): boolean {
+        const value = this.accessor(element);
+        if (value === undefined) return this.transform(false); // Matches backend behavior.
+        for (const mask of this.masks) {
+            if (value.length < mask.minLength) continue;
+            let matched = true;
+            for (let i = 0; i < mask.positions.length; i++) {
+                if (value[mask.positions[i]] !== mask.chars[i]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) return this.transform(true);
+        }
+        return this.transform(false);
+    }
+}
+
 export type CompiledFilter = AnyExpression | AllExpression | TruthyExpression;
 
 /** The element value each property path a map filter can evaluate reads. */
@@ -212,6 +266,17 @@ export function compile(filter: MapFilter): CompiledFilter {
                         ),
                         predicate.offset,
                         predicate.offset + predicate.length,
+                        transform,
+                        accessorFromPredicate(predicate),
+                    ),
+                );
+                break;
+            case "MATCHES_MASK":
+                predicates.push(
+                    new MatchesMaskExpression(
+                        predicate.values.map((value) =>
+                            predicate.caseInsensitive ? value.toLowerCase() : value,
+                        ),
                         transform,
                         accessorFromPredicate(predicate),
                     ),

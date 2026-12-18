@@ -568,6 +568,20 @@ class UserHistoryChunkSenderTest {
           public void sendToUser(UUID userId, String destination, byte[] event, boolean compress) {}
 
           @Override
+          public boolean sendToSession(
+              String sessionId,
+              String destination,
+              byte[] event,
+              Map<String, String> headers,
+              boolean compress) {
+            return false;
+          }
+
+          @Override
+          public void broadcast(
+              String destination, byte[] event, Map<String, String> headers, boolean compress) {}
+
+          @Override
           public void broadcast(String topic, byte[] event, boolean compress) {}
         };
 
@@ -902,6 +916,20 @@ class UserHistoryChunkSenderTest {
           }
 
           @Override
+          public boolean sendToSession(
+              String sessionId,
+              String destination,
+              byte[] event,
+              Map<String, String> headers,
+              boolean compress) {
+            return false;
+          }
+
+          @Override
+          public void broadcast(
+              String destination, byte[] event, Map<String, String> headers, boolean compress) {}
+
+          @Override
           public void broadcast(String topic, byte[] event, boolean compress) {}
         };
     var span = Mockito.mock(Span.class);
@@ -1214,6 +1242,20 @@ class UserHistoryChunkSenderTest {
       events.add(new SentEvent(userId, destination, event, safeHeaders));
       return CompletableFuture.completedFuture(SendAttemptResult.DELIVERED);
     }
+
+    @Override
+    public boolean sendToSession(
+        String sessionId,
+        String destination,
+        byte[] event,
+        Map<String, String> headers,
+        boolean compress) {
+      return false;
+    }
+
+    @Override
+    public void broadcast(
+        String destination, byte[] event, Map<String, String> headers, boolean compress) {}
 
     @Override
     public void broadcast(String topic, byte[] event, boolean compress) {}

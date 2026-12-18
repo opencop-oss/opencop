@@ -1,8 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { API_BASE, HttpResponse, http, render, screen, server } from "~/test";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { API_BASE, HttpResponse, http, render, screen, server, userEvent } from "~/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noop } from "lodash";
 import type { EventDetails } from "@opencop/api";
 import {
@@ -14,11 +14,13 @@ import {
     PolygonGeometry,
     PolylineGeometry,
 } from "@opencop/elements";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
-import { installNativeSubjects } from "~/features/contributions/native-install";
+
 import { installShapes } from "~/plugins/shapes/install-shapes";
 import type { Editability } from "~/features/map/editability";
+import { useEventsEditingStore } from "../events-editing.store";
 import { EventEditForm } from "./EventEditForm";
+import { testHost } from "~/test/host";
+import { nativeOwner } from "@opencop/contributions/containment";
 
 /**
  * Characterization: which geometry editor the edit form mounts for each element
@@ -104,13 +106,13 @@ function renderFor(type: string) {
 }
 
 let disposeShapes = noop;
-beforeAll(() => {
-    disposeShapes = installNativeSubjects(
+beforeEach(() => {
+    disposeShapes = testHost().natives.install(
         [{ id: "opencop.shapes", install: installShapes }],
-        contributionContextFor,
+        (id) => testHost().contextFor(nativeOwner(id)),
     );
 });
-afterAll(() => disposeShapes());
+afterEach(() => disposeShapes());
 
 describe("EventEditForm — geometry editors", () => {
     beforeEach(() => {
@@ -151,5 +153,56 @@ describe("EventEditForm — geometry editors", () => {
             editor,
             props: { element: picked.element, readOnly: true },
         });
+    });
+});
+
+describe("EventEditForm — default layer checkbox", () => {
+    const defaultLayer = () => screen.queryByRole("checkbox", { name: "Default layer" });
+
+    function renderNew(
+        isNew: boolean,
+        overlay: Record<string, unknown>,
+        defaultLayerId: string | null,
+    ) {
+        useEventsEditingStore.setState({ isNew, overlay, defaultLayerId });
+        return renderFor("point");
+    }
+
+    beforeEach(() => {
+        server.use(
+            http.get(`${API_BASE}/me/layers`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/me/sources`, () => HttpResponse.json([])),
+        );
+    });
+
+    afterEach(() => {
+        useEventsEditingStore.getState().actions.clearOverlay();
+        useEventsEditingStore.getState().actions.setDefaultLayerId(null);
+    });
+
+    it("is absent for an existing event", () => {
+        renderNew(false, { source: "layer-a" }, "layer-a");
+        expect(defaultLayer()).not.toBeInTheDocument();
+    });
+
+    it("is checked when the selected layer is the default", () => {
+        renderNew(true, { source: "layer-a" }, "layer-a");
+        expect(defaultLayer()).toBeChecked();
+    });
+
+    it("is disabled with no layer selected", () => {
+        renderNew(true, {}, null);
+        expect(defaultLayer()).toBeDisabled();
+    });
+
+    it("sets and clears the default on click", async () => {
+        const user = userEvent.setup();
+        renderNew(true, { source: "layer-a" }, null);
+
+        await user.click(screen.getByRole("checkbox", { name: "Default layer" }));
+        expect(useEventsEditingStore.getState().defaultLayerId).toBe("layer-a");
+
+        await user.click(screen.getByRole("checkbox", { name: "Default layer" }));
+        expect(useEventsEditingStore.getState().defaultLayerId).toBeNull();
     });
 });

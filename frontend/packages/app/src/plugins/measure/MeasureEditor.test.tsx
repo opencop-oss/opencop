@@ -9,7 +9,6 @@ import { PolylineGeometry } from "@opencop/elements";
 import type { ToolSession } from "@opencop/tools";
 import { createTestHost } from "@opencop/plugin-sdk/testing";
 import { summarizeLine, type MeasurementSystem } from "@opencop/utils";
-import { HOST_TRANSLATIONS } from "~/test/host-translations";
 import { installMeasure } from "./install-measure";
 import { MEASURE_TOOL_ID, type MeasureShape } from "./measure-session";
 import { MEASURE_PRODUCT_TYPE, type Measurement } from "./measurement.model";
@@ -26,10 +25,12 @@ function measuring(shape: MeasureShape | null, draft: Measurement | null = null)
         draft,
         params: { shape },
         phase: "draw",
+        activationBlocked: null,
         setParams: vi.fn(),
         invalidate: noop,
         activate: noop,
         cancel: noop,
+        save: noop,
     };
 }
 
@@ -49,9 +50,8 @@ function renderEditor(session: ToolSession, measurementSystem: MeasurementSystem
     const host = createTestHost({
         id: "opencop.measure",
         install: installMeasure,
-        translations: [HOST_TRANSLATIONS],
     });
-    host.render(host.contributions.tools.get(MEASURE_TOOL_ID)!.editor!, {
+    host.render(host.contributions.tools.get(`opencop.measure:${MEASURE_TOOL_ID}`)!.editor!, {
         capabilities: {
             toolSession: session,
             displayPreferences: { measurementSystem, angleUnit: "degrees", angleOrientation: "cw" },

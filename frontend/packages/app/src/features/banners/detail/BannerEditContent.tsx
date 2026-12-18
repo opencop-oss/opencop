@@ -271,7 +271,7 @@ export function BannerEditContent({ banner, serverTranslations, onDone }: Banner
                         placeholder={t("adminBanners.name")}
                     />
                     {attempted && form.name.trim() === "" && (
-                        <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                        <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                     )}
                 </Field.Root>
 
@@ -294,7 +294,7 @@ export function BannerEditContent({ banner, serverTranslations, onDone }: Banner
                             placeholder={t("adminBanners.formatPlaceholder")}
                         />
                         {attempted && form.format === "" && (
-                            <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                            <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                         )}
                     </Field.Root>
                     <Field.Root flex={1} invalid={attempted && !!priorityError}>
@@ -436,7 +436,7 @@ export function BannerEditContent({ banner, serverTranslations, onDone }: Banner
                         placeholder={t("adminBanners.contentPlaceholder")}
                     />
                     {attempted && (englishEntry?.content.trim() ?? "") === "" && (
-                        <Field.ErrorText>{t("common.fieldRequired")}</Field.ErrorText>
+                        <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                     )}
                     {attempted && englishContentError && (
                         <Field.ErrorText>{englishContentError}</Field.ErrorText>
@@ -456,7 +456,7 @@ export function BannerEditContent({ banner, serverTranslations, onDone }: Banner
                                 )}
                             </Field.Label>
                             <IconButton
-                                aria-label={t("common.delete")}
+                                aria-label={t("common:delete")}
                                 size="xs"
                                 variant="ghost"
                                 color="fg.muted"

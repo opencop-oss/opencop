@@ -53,7 +53,8 @@ source build can take 10–25 minutes.
 
 A fresh demo opens on a basemap. Connect your own sources to populate the
 operational picture; the data, weather imagery and scenario shown above are
-not bundled demo content.
+not bundled demo content. The military symbols need the optional
+[web plugins](demo/README.md#web-plugins).
 
 Try [your first moving object](demo/FIRST_DATA.md) with the included Kafka
 producer after startup.
@@ -95,9 +96,9 @@ integration and mapping extension points.
 - [`frontend/`](frontend/) — Web application.
 - [`demo/`](demo/) — Docker Compose evaluation stack.
 
-## Premium capabilities
+## Support
 
-For TAK integration and other premium capabilities, contact NTS at
+For commercial support, contact NTS at
 [info@nextechsol.com](mailto:info@nextechsol.com).
 
 ## Reporting bugs

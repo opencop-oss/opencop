@@ -8,6 +8,7 @@ import com.opencop.api.connect.ports.gateway.socket.connector.ConnectorProvider;
 import com.opencop.api.connect.ports.gateway.socket.connector.SocketConnector;
 import com.opencop.api.connect.technical.gateway.socket.factory.ConnectorFactory;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
+import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.SettingsResolution;
 import com.opencop.core.sdk.business.registry.integration.connection.behavior.ConnectionBehaviorRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
@@ -16,6 +17,7 @@ import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
 import com.opencop.core.sdk.model.connection.spec.transport.UdpConfig;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,7 +28,7 @@ import org.slf4j.LoggerFactory;
  * integration's deployment defaults. A connector that starts with overrides that no longer resolve
  * runs on the defaults alone; a running one keeps its current plan.
  */
-public final class ConnectorRegistry implements ConnectorProvider {
+public final class ConnectorRegistry implements ConnectorProvider, ConnectionPlans {
 
   private static final Logger log = LoggerFactory.getLogger(ConnectorRegistry.class);
 
@@ -84,34 +86,24 @@ public final class ConnectorRegistry implements ConnectorProvider {
                   log.warn("Connection {} starts on the deployment defaults", context.sourceId());
                   return settingsRegistry.defaults(integration);
                 });
-    return behaviorRuntime.decorate(
+    return behaviorRuntime.openSession(
         raw,
-        context.sourceId(),
+        context,
+        this,
         behaviorRegistry.planFor(integration, effectiveSettings),
         effectiveSettings);
   }
 
-  /**
-   * Swaps the behavior plan of a running integration-backed connector when its effective settings
-   * changed, keeping the raw socket open. Overrides that no longer resolve leave the current plan
-   * in place.
-   *
-   * @return whether the plan was swapped
-   */
+  /** Overrides that no longer resolve are logged, and leave a running session's plan in place. */
   @Override
-  public boolean applySettings(SocketConnector connector, ConnectorCreationContext context) {
-    if (!(connector instanceof ConnectionBehaviorSocketConnector decorated)
-        || context.integration() == null) {
-      return false;
-    }
-    var integration = integration(context);
-    var effectiveSettings = resolve(integration, context);
-    if (effectiveSettings.isEmpty()
-        || effectiveSettings.orElseThrow().equals(decorated.effectiveSettings())) {
-      return false;
-    }
-    var changed = effectiveSettings.orElseThrow();
-    return decorated.applyPlan(behaviorRegistry.planFor(integration, changed), changed);
+  public Optional<Object> settings(ConnectorCreationContext context) {
+    return resolve(integration(context), context);
+  }
+
+  @Override
+  public ConnectionBehaviorPlan planFor(
+      ConnectorCreationContext context, Object effectiveSettings) {
+    return behaviorRegistry.planFor(integration(context), effectiveSettings);
   }
 
   private IntegrationConnectionSchema integration(ConnectorCreationContext context) {
@@ -139,5 +131,10 @@ public final class ConnectorRegistry implements ConnectorProvider {
         yield Optional.empty();
       }
     };
+  }
+
+  @Override
+  public void release(UUID sourceId) {
+    behaviorRuntime.release(sourceId);
   }
 }

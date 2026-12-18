@@ -8,12 +8,13 @@ import { useRegister } from "../DeckLayerContext";
 import { DECK_PRIORITY_SCENE } from "../deck-layer-priorities";
 import { readSceneProps } from "./scene-props.util";
 import {
+    ContributedPipelines,
     useInitializeElementPipeline,
     useInitializeSessionPipeline,
     useSceneBinding,
 } from "../scene-binding/SceneBindingContext";
 
-/** Renders the element store through the retained scene. */
+/** Renders the element store, the session's construction path and every contributed pipeline through the retained scene. */
 export function SceneLayer() {
     const { scene } = useScene();
     const { sink } = useSceneBinding();
@@ -29,5 +30,5 @@ export function SceneLayer() {
         return sink.subscribe({ select: readSceneProps, equalityFn: isEqual }, render);
     }, [scene, sink, register]);
 
-    return null;
+    return <ContributedPipelines />;
 }

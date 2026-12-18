@@ -9,16 +9,21 @@ import com.opencop.core.api.general.business.model.audit.AuditEntry.Operation;
 import com.opencop.core.api.general.business.model.audit.AuditEvent;
 import com.opencop.core.api.general.business.model.connection.CurrentBrokerProvider;
 import com.opencop.core.api.general.business.usecase.connection.DataSourceAuditProjection;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilities;
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.cache.EventGeoCacheEvictionGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.ByodSourceStatePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.api.general.ports.gateway.repository.UnreadableConnectionSetupException;
+import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.datasource.ByodSourceState;
+import com.opencop.core.sdk.model.datasource.DataSource;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.secrets.ConnectionStore;
 import java.util.List;
 import java.util.UUID;
@@ -35,15 +40,17 @@ public class ConnectionArchiveLifecycleService {
 
   private static final Logger log =
       LoggerFactory.getLogger(ConnectionArchiveLifecycleService.class);
+  private static final String NOT_FOUND_MESSAGE = "Data source not found";
   private static final String EVICTION_FAILED_MESSAGE =
       "Cached events could not be evicted. The data source was not archived so the delete can be"
           + " retried, but some of its cached events may already have been removed.";
 
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   private final CurrentBrokerProvider currentBrokerProvider;
   private final DataSourceRepository dataSourceRepository;
   private final ConnectionStore connectionStore;
   private final EventGeoCacheEvictionGateway eventGeoCacheEvictionGateway;
+  private final ConnectionFacilities facilities;
   private final KafkaProvisioningService kafkaProvisioner;
   private final ByodSourceStatePublisher sourcePublisher;
   private final AuditRecorder auditRecorder;
@@ -51,11 +58,12 @@ public class ConnectionArchiveLifecycleService {
   private final TransactionTemplate transactionTemplate;
 
   public ConnectionArchiveLifecycleService(
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       CurrentBrokerProvider currentBrokerProvider,
       DataSourceRepository dataSourceRepository,
       ConnectionStore connectionStore,
       EventGeoCacheEvictionGateway eventGeoCacheEvictionGateway,
+      ConnectionFacilities facilities,
       KafkaProvisioningService kafkaProvisioner,
       ByodSourceStatePublisher sourcePublisher,
       AuditRecorder auditRecorder,
@@ -69,19 +77,25 @@ public class ConnectionArchiveLifecycleService {
     this.dataSourceRepository = dataSourceRepository;
     this.connectionStore = connectionStore;
     this.eventGeoCacheEvictionGateway = eventGeoCacheEvictionGateway;
+    this.facilities = facilities;
     this.kafkaProvisioner = kafkaProvisioner;
     this.sourcePublisher = sourcePublisher;
   }
 
   public void archive(UUID sourceId, Caller actor) {
-    var userId = actor.userId();
-    var dataSource =
-        dataSourceRepository
-            .findByIdForProvider(sourceId, currentBrokerProvider.name())
-            .orElseThrow(
-                () -> new GlobalOpenCopException("Data source not found", HttpStatus.NOT_FOUND));
+    DataSource dataSource;
+    try {
+      dataSource =
+          dataSourceRepository
+              .findByIdForProvider(sourceId, currentBrokerProvider.name())
+              .orElseThrow(
+                  () -> new GlobalOpenCopException(NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND));
+    } catch (UnreadableConnectionSetupException unreadable) {
+      archiveUnreadable(sourceId, unreadable, actor);
+      return;
+    }
     if (dataSource.archivedAt() != null) {
-      throw new GlobalOpenCopException("Data source not found", HttpStatus.NOT_FOUND);
+      throw new GlobalOpenCopException(NOT_FOUND_MESSAGE, HttpStatus.NOT_FOUND);
     }
 
     // Evict cached events before anything irreversible happens. The entries are reachable only
@@ -119,19 +133,10 @@ public class ConnectionArchiveLifecycleService {
     // The row joins this transaction, so the archive and its history commit together. By this
     // point Kafka DELETED and the Vault deletes have already happened and cannot be undone; a
     // failure here therefore leaves no row, and the existing retry path owns the cleanup.
-    transactionTemplate.executeWithoutResult(
-        _ -> {
-          dataSourceRepository.archive(sourceId, userId);
-          auditRecorder.record(
-              new AuditEvent(
-                  EntityType.DATA_SOURCE,
-                  sourceId,
-                  dataSource.name(),
-                  Operation.ARCHIVE,
-                  actor,
-                  projection.transportOnly(dataSource),
-                  AuditEvent.CURRENT_CHANGE_VERSION));
-        });
+    //
+    // Each of the source's facilities does what an archive asks of it in the archive's
+    // transaction, so a failed archive keeps it.
+    archiveRow(sourceId, dataSource.name(), dataSource.provider(), actor);
 
     log.info("Deleted source {}", sourceId);
 
@@ -145,6 +150,43 @@ public class ConnectionArchiveLifecycleService {
         publishReconciliationNudge(sourceId);
       }
     }
+  }
+
+  /**
+   * Archives a connection whose stored setup cannot be read, so it frees its name and port. Only
+   * its setup names the certificate stores it used, so those cannot be found and are left where
+   * they are; the fixed paths of connections from before generations still go. No setup can commit
+   * meanwhile: a replacement reads the stored setup first and is refused. One already archived is
+   * refused by the archive itself, after an eviction and a deletion that find nothing left to
+   * remove.
+   */
+  private void archiveUnreadable(
+      UUID sourceId, UnreadableConnectionSetupException unreadable, Caller actor) {
+    evictGeoCache(sourceId);
+    connectionStore.deleteLegacy(sourceId);
+    archiveRow(sourceId, unreadable.name(), unreadable.provider(), actor);
+    log.warn(
+        "Deleted source {}, whose stored setup could not be read; the certificate stores that"
+            + " setup referenced, if any, are left in the secret store",
+        sourceId);
+    publishReconciliationNudge(sourceId);
+  }
+
+  private void archiveRow(UUID sourceId, String name, TransportKind provider, Caller actor) {
+    transactionTemplate.executeWithoutResult(
+        _ -> {
+          facilities.inArchiveTransaction(sourceId);
+          dataSourceRepository.archive(sourceId, actor.userId());
+          auditRecorder.record(
+              new AuditEvent(
+                  EntityType.DATA_SOURCE,
+                  sourceId,
+                  name,
+                  Operation.ARCHIVE,
+                  actor,
+                  projection.transportOnly(provider),
+                  AuditEvent.CURRENT_CHANGE_VERSION));
+        });
   }
 
   /**
@@ -206,7 +248,7 @@ public class ConnectionArchiveLifecycleService {
 
   private void publishReconciliationNudge(UUID sourceId) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Deleted source {}, but Postgres reconciliation nudge failed: {}",

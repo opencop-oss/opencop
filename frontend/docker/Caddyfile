@@ -16,18 +16,49 @@
 
 	# HTML5 routing: fallback to index.html for react-router pages like /map
 	# since we don't use anchors like #map.
-	# Invalid API paths (Accept: application/json) will still 404.
+	# Invalid API paths (Accept: application/json) will still 404, and so does a
+	# missing plugin file: a plugin path never falls back to the app.
 	@spa {
 		not file
+		not path /plugins/*
 		header Accept *text/html*
 	}
 	rewrite @spa /index.html
 
+	# The plugin index the start-up step (plugin-index.sh) writes, outside the
+	# read-only web root. When the step did not run (an overridden entrypoint), the
+	# host's own index built into the image is served instead: no plugin, with a
+	# warning that says so. Fetched on every app start, so never cached.
+	@pluginIndex {
+		path /plugins/index.json
+		file {
+			root /data/opencop-web
+		}
+	}
+	root @pluginIndex /data/opencop-web
+	header /plugins/index.json Cache-Control "no-store"
+
+	# Dot files and folders in an operator's plugin folder (.npmrc, a Kubernetes
+	# volume's ..data) are never served.
+	@externalHidden path_regexp ^/plugins/external/(.*/)?\.
+	respond @externalHidden 404
+
+	# Nor is a file at the top of that folder: a plugin's files are always inside its
+	# own subfolder, and the files beside them (an archive the operator did not
+	# unpack, plugin-order.json) are read by the start-up step, never by the browser.
+	@externalTop path_regexp ^/plugins/external/[^/]*$
+	respond @externalTop 404
+
 	file_server
 
-	# Cache Vite assets (content-hashed, safe to cache forever)
-	@assets path /assets/*
+	# Cache Vite assets (content-hashed, safe to cache forever): the app and the
+	# modules it provides plugins.
+	@assets path /assets/* /provided/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# An operator's plugins: not content-hashed and replaceable, so revalidated.
+	@externalPlugins path /plugins/external/*
+	header @externalPlugins Cache-Control "no-cache"
 
 	# Branding assets: not content-hashed, may be overridden by deployers
 	@branding path /branding/*

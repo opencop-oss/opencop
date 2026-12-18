@@ -27,8 +27,17 @@ import java.util.UUID;
  */
 public interface DataSourceRepository {
 
+  /**
+   * @throws UnreadableConnectionSetupException when the connection's stored setup cannot be read
+   */
   Optional<DataSource> findById(UUID id);
 
+  /** Whether a data source has this id, archived or not, whatever its stored setup holds. */
+  boolean exists(UUID id);
+
+  /**
+   * @throws UnreadableConnectionSetupException when the connection's stored setup cannot be read
+   */
   Optional<DataSource> findOne(DataSourceReadFilter filter);
 
   List<DataSource> findAll(DataSourceReadFilter filter);

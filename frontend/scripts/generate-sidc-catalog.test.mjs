@@ -99,6 +99,9 @@ test("the same extracted input produces byte-identical ordered output", () => {
     });
     assert.equal("sectorTwoModifiers" in firstCatalog.symbolSets["15"], false);
     assert.deepEqual(Object.keys(firstCatalog.amplifiers["1"].descriptors), ["1"]);
+    // The module emits symbol-set labels only: the entity tree comes from mil-sym-ts.
+    assert.match(firstOutput, /GENERATED_SIDC_SYMBOL_SET_LABELS/);
+    assert.doesNotMatch(firstOutput, /"entities"|"sectorTwoModifiers"/);
 
     rmSync(directory, { recursive: true, force: true });
 });

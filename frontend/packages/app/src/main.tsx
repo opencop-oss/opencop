@@ -39,5 +39,6 @@ window.__logger = {
 applyLoggerDefaults({ defaultLevel: import.meta.env.DEV ? Logger.DEBUG : Logger.INFO });
 
 // No <StrictMode> yet: the map provider stack is not remount-safe (a double
-// mount leaves two ElementStore/pipeline instances alive).
+// mount leaves two ElementStore/pipeline instances alive). Add it once that
+// stack survives a remount.
 createRoot(document.getElementById("root")!).render(<App />);

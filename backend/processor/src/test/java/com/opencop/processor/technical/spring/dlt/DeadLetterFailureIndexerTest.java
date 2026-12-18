@@ -3,6 +3,7 @@
 
 package com.opencop.processor.technical.spring.dlt;
 
+import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,6 +19,7 @@ import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_PARTIT
 import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_TOPIC;
 
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
+import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopMessageType;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
 import com.opencop.processor.technical.spring.config.broker.KafkaConsumersProperties;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -76,6 +78,22 @@ class DeadLetterFailureIndexerTest {
             observability,
             consumersProperties(DEFAULT_PAYLOAD_RETENTION));
     jdbc.execute("TRUNCATE TABLE processor.processor_dead_letter_record CASCADE");
+  }
+
+  /** Core's records keep their type in the index, so a dead-lettered delete or create is found. */
+  @Test
+  void indexKeepsTheTypeOfCoresRecords() {
+    var dltMessage =
+        dltMessage(DLT_TOPIC, 0, 7L, Instant.parse("2026-06-18T12:34:56Z").toEpochMilli(), PAYLOAD);
+    addHeader(dltMessage.headers(), DeadLetterHeaders.STAGE, "RAW");
+    addHeader(
+        dltMessage.headers(),
+        OPENCOP_TYPE.getName(),
+        OpencopMessageType.OBJECT_GROUP_DELETED.value());
+
+    var persisted = repository.findById(indexer.index(dltMessage)).orElseThrow();
+
+    assertThat(persisted.headersJson()).contains("\"opencop-type\":\"object-group-deleted\"");
   }
 
   @Test
@@ -242,7 +260,7 @@ class DeadLetterFailureIndexerTest {
     verify(batchRepository, never())
         .findByDltCoordinates(eq(DLT_TOPIC), any(Integer.class), any(Long.class));
     assertThat(recordsCaptor.getValue())
-        .extracting(record -> ((DeadLetterRecord) record).dltOffset())
+        .extracting(deadLetter -> ((DeadLetterRecord) deadLetter).dltOffset())
         .containsExactly(10L, 11L);
   }
 

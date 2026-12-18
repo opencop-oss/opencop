@@ -4,11 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Point } from "@opencop/elements";
 import type { ElementMapper, MapperState } from "@opencop/contributions";
-import {
-    __resetContributionFailureLog,
-    nativeOwner,
-    pluginOwner,
-} from "~/features/contributions/contribution-guard";
+import { nativeOwner, pluginOwner } from "~/features/contributions/contribution-guard";
 import {
     getElementMappers,
     getTextSettings,
@@ -16,13 +12,16 @@ import {
     registerElementMapper,
     resolveElementPreview,
     subscribeElementMappers,
-} from "./element-mapper-registry";
+} from "~/test/registries";
+import { ownElementTypes } from "~/test/element-types";
 
 const mapper = (type: string, extra: Partial<ElementMapper> = {}): ElementMapper => ({
     type,
     map: () => [],
     ...extra,
 });
+
+const SHAPES = nativeOwner("opencop.shapes");
 
 const cleanups: (() => void)[] = [];
 const register = (m: ElementMapper, owner = nativeOwner("opencop.test")) => {
@@ -32,8 +31,10 @@ const register = (m: ElementMapper, owner = nativeOwner("opencop.test")) => {
 };
 
 afterEach(() => {
-    cleanups.splice(0).forEach((cleanup) => cleanup());
-    __resetContributionFailureLog();
+    cleanups
+        .splice(0)
+        .reverse()
+        .forEach((cleanup) => cleanup());
 });
 
 const state = {
@@ -75,11 +76,11 @@ describe("element mapper registry", () => {
     it("removes only its own mapper when its disposer runs late", () => {
         const removeFirst = register(mapper("test:radar"));
         removeFirst();
-        register(mapper("test:radar", { textSetting: { labelKey: "second" } }));
+        register(mapper("test:radar", { textSetting: { labelKey: "mapSettings.showAll" } }));
 
         removeFirst();
 
-        expect(mapperFor("test:radar")?.textSetting?.labelKey).toBe("second");
+        expect(mapperFor("test:radar")?.textSetting?.labelKey).toBe("mapSettings.showAll");
     });
 
     it("notifies subscribers of each registration and removal", () => {
@@ -136,19 +137,36 @@ describe("element mapper registry", () => {
 
     it("resolves an element's preview from its type's mapper", () => {
         const image = {} as CanvasImageSource;
-        register(mapper("point", { preview: () => image }));
+        cleanups.push(ownElementTypes({ point: "opencop.shapes" }));
+        register(mapper("point", { preview: () => image }), SHAPES);
 
         expect(resolveElementPreview(Point.create({ position: [0, 0] }))).toBe(image);
     });
 
-    it("lists text toggles by declared order", () => {
-        register(mapper("b", { textSetting: { labelKey: "b", order: 20 } }));
-        register(mapper("a", { textSetting: { labelKey: "a", order: 10 } }));
+    it("resolves no preview for an element whose type no owner holds, and never calls the mapper", () => {
+        const preview = vi.fn(() => ({}) as CanvasImageSource);
+        register(mapper("point", { preview }), SHAPES);
+
+        expect(resolveElementPreview(Point.create({ position: [0, 0] }))).toBeNull();
+        expect(preview).not.toHaveBeenCalled();
+    });
+
+    it("lists text toggles by each owner's own order", () => {
+        register(
+            mapper("b", {
+                textSetting: { labelKey: "mapSettings.hideAll", placement: { order: 20 } },
+            }),
+        );
+        register(
+            mapper("a", {
+                textSetting: { labelKey: "mapSettings.outlineColor", placement: { order: 10 } },
+            }),
+        );
         register(mapper("c"));
 
         expect(getTextSettings()).toEqual([
-            { type: "a", labelKey: "a", order: 10 },
-            { type: "b", labelKey: "b", order: 20 },
+            { type: "opencop.test:a", labelKey: "mapSettings.outlineColor" },
+            { type: "opencop.test:b", labelKey: "mapSettings.hideAll" },
         ]);
         expect(getTextSettings()).toBe(getTextSettings());
     });

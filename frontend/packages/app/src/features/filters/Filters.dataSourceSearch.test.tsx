@@ -9,6 +9,7 @@ import { layerGroupQueries } from "~/features/layer-groups/layer-groups.queries"
 import { layerQueries } from "~/features/layers/layers.queries";
 import { Filters } from "./Filters";
 import { useFilterPanelStore } from "./filter-panel.store";
+import { usePanelSectionsStore } from "~/features/mapbar/panel-sections.store";
 
 const layer = (layerId: string, layerName: string): MyLayerInfo => ({
     layerId,
@@ -48,6 +49,7 @@ const queryData = {
 
 beforeEach(() => {
     useFilterPanelStore.setState(useFilterPanelStore.getInitialState(), true);
+    usePanelSectionsStore.setState({ open: {} });
 });
 
 describe("Filters — data sources section default", () => {
@@ -55,11 +57,11 @@ describe("Filters — data sources section default", () => {
         const user = userEvent.setup();
         render(<Filters />, { queryData });
 
-        const toggle = screen.getByRole("button", { name: /toggle accordion data sources/i });
+        const toggle = screen.getByRole("button", { name: /toggle data sources section/i });
         expect(toggle).toHaveAttribute("aria-expanded", "false");
 
         await user.click(toggle);
-        expect(useFilterPanelStore.getState().expandedSections["data-sources"]).toBe(true);
+        expect(usePanelSectionsStore.getState().open["filters:data-sources"]).toBe(true);
     });
 });
 
@@ -68,10 +70,7 @@ describe("Filters — searching by data source name", () => {
         const user = userEvent.setup();
         render(<Filters />, { queryData });
 
-        await user.type(
-            screen.getByPlaceholderText("Search layers and data sources"),
-            "sample source",
-        );
+        await user.type(screen.getByPlaceholderText("Search layers"), "sample source");
 
         expect(await screen.findByRole("group", { name: "Alpha" })).toBeInTheDocument();
         expect(screen.queryByRole("group", { name: "Beta" })).not.toBeInTheDocument();

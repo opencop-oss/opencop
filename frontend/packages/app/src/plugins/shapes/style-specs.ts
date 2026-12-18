@@ -16,7 +16,7 @@ import type { StyleSpec } from "@opencop/tools";
 export const lineSpec: StyleSpec[] = [
     {
         label: "stroke color",
-        labelKey: "toolbar.strokeColor",
+        labelKey: "shapes:style.strokeColor",
         input: {
             type: "swatch",
             defaultValue: "#ff0000b3",
@@ -29,7 +29,7 @@ export const lineSpec: StyleSpec[] = [
     },
     {
         label: "stroke weight",
-        labelKey: "toolbar.strokeWeight",
+        labelKey: "shapes:style.strokeWeight",
         icon: MdLineWeight,
         input: {
             type: "weight",
@@ -46,7 +46,7 @@ export const lineSpec: StyleSpec[] = [
     },
     {
         label: "stroke pattern",
-        labelKey: "toolbar.strokePattern",
+        labelKey: "shapes:style.strokePattern",
         icon: MdLineStyle,
         input: {
             type: "pattern",
@@ -65,7 +65,7 @@ export const lineSpec: StyleSpec[] = [
 export const shapeSpec: StyleSpec[] = [
     {
         label: "fill color",
-        labelKey: "toolbar.fillColor",
+        labelKey: "shapes:style.fillColor",
         input: {
             type: "swatch",
             defaultValue: "#ff000033",
@@ -86,7 +86,7 @@ export const shapeSpec: StyleSpec[] = [
 export const pointSpec: StyleSpec[] = [
     {
         label: "fill color",
-        labelKey: "toolbar.fillColor",
+        labelKey: "shapes:style.fillColor",
         input: {
             type: "swatch",
             defaultValue: "#ff0000b3",
@@ -97,7 +97,7 @@ export const pointSpec: StyleSpec[] = [
     },
     {
         label: "radius",
-        labelKey: "toolbar.radius",
+        labelKey: "shapes:style.radius",
         icon: LuRadius,
         input: {
             type: "number",

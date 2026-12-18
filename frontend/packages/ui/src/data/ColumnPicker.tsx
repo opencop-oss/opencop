@@ -24,7 +24,7 @@ export function ColumnPicker({ items, onToggle, onReset }: ColumnPickerProps) {
     const { t } = useTranslation();
     return (
         <SettingsPopover
-            title={t("resourceTable.columns")}
+            title={t("ui:resourceTable.columns")}
             placement="bottom-start"
             content={
                 <Stack gap={2} align="flex-start">
@@ -47,16 +47,20 @@ export function ColumnPicker({ items, onToggle, onReset }: ColumnPickerProps) {
                     ))}
                     {onReset && (
                         <Button size="xs" variant="toolbar" onClick={onReset}>
-                            {t("resourceTable.selectAllColumns")}
+                            {t("ui:resourceTable.selectAllColumns")}
                         </Button>
                     )}
                 </Stack>
             }
         >
             <Popover.Trigger asChild>
-                <Button size="xs" variant="toolbar" aria-label={t("resourceTable.chooseColumns")}>
+                <Button
+                    size="xs"
+                    variant="toolbar"
+                    aria-label={t("ui:resourceTable.chooseColumns")}
+                >
                     <FaColumns />
-                    {t("resourceTable.columns")}
+                    {t("ui:resourceTable.columns")}
                 </Button>
             </Popover.Trigger>
         </SettingsPopover>

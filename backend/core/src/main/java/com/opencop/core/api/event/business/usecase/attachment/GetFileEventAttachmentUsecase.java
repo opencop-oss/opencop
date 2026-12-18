@@ -24,7 +24,8 @@ public class GetFileEventAttachmentUsecase implements GetEventAttachment {
   public Optional<AttachmentView> resolve(GetEventAttachmentCommand command) {
     try {
       var view = retrieveMedia.getWithoutAccessCheck(command.attachmentId());
-      return Optional.of(new AttachmentView.File(view.record(), view.url(), view.thumbnails()));
+      return Optional.of(
+          new AttachmentView.File(view.mediaRecord(), view.url(), view.thumbnails()));
     } catch (MediaNotFoundException _) {
       return Optional.empty();
     }

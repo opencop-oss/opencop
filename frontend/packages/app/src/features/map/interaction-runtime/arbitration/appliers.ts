@@ -15,8 +15,9 @@ import { deriveCursor } from "./derive/cursor";
 import { deriveHoverPolicy } from "./derive/hover-policy";
 import { deriveLocks } from "./derive/locks";
 import { currentPointerOwner, subscribePointerOwnership } from "./pointer-owners";
+import type { RuntimeState } from "../state";
 
-export function attachAppliers(host: InteractionHost): () => void {
+export function attachAppliers(rt: RuntimeState, host: InteractionHost): () => void {
     const { sources, actions, environment } = host;
 
     let cursor: string | null = null;
@@ -25,9 +26,9 @@ export function attachAppliers(host: InteractionHost): () => void {
     let hoverClearSuppressed = false;
 
     const apply = () => {
-        const { session } = getInteractionState();
+        const { session } = getInteractionState(rt);
 
-        const hover = deriveHoverPolicy(currentPointerOwner());
+        const hover = deriveHoverPolicy(currentPointerOwner(rt));
         if (hover.suppressClear !== hoverClearSuppressed) {
             hoverClearSuppressed = hover.suppressClear;
             actions.suppressHoverClear(hoverClearSuppressed);
@@ -41,7 +42,7 @@ export function attachAppliers(host: InteractionHost): () => void {
             actions.setCursor(nextCursor);
         }
 
-        const locks = deriveLocks(session, environment.tool, {
+        const locks = deriveLocks(rt, session, environment.tool, {
             hoveringElement: sources.hoveringElement(),
         });
         if (locks.panLocked !== panLocked) {
@@ -56,8 +57,8 @@ export function attachAppliers(host: InteractionHost): () => void {
         }
     };
 
-    const unsubInteraction = subscribeInteraction(apply);
-    const unsubOwnership = subscribePointerOwnership(apply);
+    const unsubInteraction = subscribeInteraction(rt, apply);
+    const unsubOwnership = subscribePointerOwnership(rt, apply);
     const unsubHover = sources.subscribeHover(apply);
     apply();
 

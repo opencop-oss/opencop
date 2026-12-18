@@ -5,7 +5,11 @@ import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import type { MyLayerInfo } from "@opencop/api";
-import { OcRecentsComboBox, type OcRecentsComboboxItem } from "@opencop/ui";
+import {
+    OcRecentsComboBox,
+    type OcRecentsComboboxItem,
+    type OcRecentsComboboxProps,
+} from "@opencop/ui";
 import { isOffered } from "~/features/filters/panel-exclusion.util";
 import { usePanelExcludedIds } from "~/features/filters/use-panel-excluded-ids.hook";
 import { layerQueries } from "./layers.queries";
@@ -19,6 +23,10 @@ export interface LayerComboBoxProps {
     renderItem?: (item: OcRecentsComboboxItem) => ReactNode;
     /** Only show layers that pass this predicate. */
     filter?: (layer: MyLayerInfo) => boolean;
+    /** Control size; `"compact"` matches the 32px compact inputs and selects. */
+    size?: OcRecentsComboboxProps["size"];
+    /** Visual variant; `"flushed"` is the underline-only look of the map-panel forms. */
+    variant?: OcRecentsComboboxProps["variant"];
 }
 
 /**
@@ -33,6 +41,8 @@ export function LayerComboBox({
     renderItem,
     filter,
     storageKey,
+    size,
+    variant,
 }: LayerComboBoxProps) {
     const { t } = useTranslation();
     const { data: layers = [], isLoading } = useQuery(layerQueries.myList());
@@ -55,8 +65,10 @@ export function LayerComboBox({
             ungroupedLabel={t("events.allLayers")}
             placeholder={isLoading ? t("events.loadingLayers") : t("events.searchLayers")}
             disabled={disabled || isLoading}
-            emptyMessage={isLoading ? t("common.loading") : t("events.noLayersAvailable")}
+            emptyMessage={isLoading ? t("common:loading") : t("events.noLayersAvailable")}
             renderItem={renderItem}
+            size={size}
+            variant={variant}
         />
     );
 }

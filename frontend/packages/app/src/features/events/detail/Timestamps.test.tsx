@@ -46,8 +46,8 @@ describe("Timestamps", () => {
 
         const rows = screen.getAllByTestId("timestamp-row").map((row) => row.textContent ?? "");
         expect(rows).toHaveLength(2);
-        expect(rows[0]).toContain("TIME");
-        expect(rows[1]).toContain("STALE");
+        expect(rows[0]).toContain("Time");
+        expect(rows[1]).toContain("Stale");
     });
 
     it("renders translated fallback for missing timestamps", () => {
@@ -63,11 +63,11 @@ describe("Timestamps", () => {
 
         const rows = screen.getAllByTestId("timestamp-row").map((row) => row.textContent);
         expect(rows).toHaveLength(2);
-        expect(rows[0]).toContain("TIME");
+        expect(rows[0]).toContain("Time");
         // Real i18n resolves events.notApplicable → "N/A" (was the raw key under the
         // old react-i18next mock).
         expect(rows[0]).toContain("N/A");
-        expect(rows[1]).toContain("STALE");
+        expect(rows[1]).toContain("Stale");
         expect(rows[1]).not.toContain("N/A");
     });
 });

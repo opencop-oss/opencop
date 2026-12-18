@@ -128,8 +128,8 @@ describe("MyLayers bulk selection", () => {
         expect(screen.getByRole("button", { name: "Disable" })).toBeEnabled();
         const roleGated = [
             i18n.t("mergeLayers.merge"),
-            i18n.t("common.export"),
-            i18n.t("common.delete"),
+            i18n.t("common:export"),
+            i18n.t("common:delete"),
         ];
         for (const name of roleGated) {
             expect(screen.getByRole("button", { name })).toBeDisabled();

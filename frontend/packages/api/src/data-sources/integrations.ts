@@ -108,6 +108,54 @@ export interface IntegrationConnectionSetup {
     protocols: ProtocolSetup[];
 }
 
+/** What one connection setting holds; selects the form control and the members its descriptor carries. */
+export type SettingsFieldKind = "TEXT" | "NUMBER" | "BOOLEAN" | "DURATION" | "CHOICE";
+
+interface SettingsFieldBase {
+    name: string;
+    label: string;
+}
+
+/**
+ * One setting a connection may override, discriminated by `kind`. Every setting is optional: one
+ * left out of a creation request inherits `default`, the deployment's current value. Bounds are
+ * inclusive; DURATION values and bounds are ISO-8601 durations.
+ */
+export type SettingsField =
+    | (SettingsFieldBase & { kind: "TEXT"; maxLength: number; default: string })
+    | (SettingsFieldBase & {
+          kind: "NUMBER";
+          min?: number;
+          max?: number;
+          integer: boolean;
+          default: number;
+      })
+    | (SettingsFieldBase & {
+          kind: "BOOLEAN";
+          default: boolean;
+          /**
+           * Names of the settings in the same section this switch turns on. While it is off they
+           * have no effect: they are not edited, checked or sent. Absent when it controls none.
+           */
+          controls?: string[];
+      })
+    | (SettingsFieldBase & { kind: "DURATION"; min?: string; max?: string; default: string })
+    | (SettingsFieldBase & { kind: "CHOICE"; options: string[]; default: string });
+
+/** A named group of settings; `name` is the key the section travels under in `settings`. */
+export interface SettingsSection {
+    name: string;
+    label: string;
+    fields: SettingsField[];
+}
+
+/** GET /v1/integrations/{id}/versions/{v}/connection/settings — `sections` is empty when there are none. */
+export interface IntegrationConnectionSettings {
+    integrationId: string;
+    schemaVersion: number;
+    sections: SettingsSection[];
+}
+
 /**
  * GET /v1/integrations — with `protocol`, only integrations declaring that transport; without it,
  * the whole catalog, unavailable versions included.
@@ -130,6 +178,18 @@ export async function getIntegrationConnectionSetup(
 ): Promise<IntegrationConnectionSetup> {
     return apiFetch<IntegrationConnectionSetup>(
         `/integrations/${integrationId}/versions/${schemaVersion}/connection/setup`,
+        { signal: options?.signal },
+    );
+}
+
+/** GET /v1/integrations/{id}/versions/{v}/connection/settings */
+export async function getIntegrationConnectionSettings(
+    integrationId: string,
+    schemaVersion: number,
+    options?: FetchOptions,
+): Promise<IntegrationConnectionSettings> {
+    return apiFetch<IntegrationConnectionSettings>(
+        `/integrations/${integrationId}/versions/${schemaVersion}/connection/settings`,
         { signal: options?.signal },
     );
 }

@@ -5,22 +5,16 @@ import { Input, Flex, Text, IconButton, Button, Field } from "@chakra-ui/react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FaPlus, FaLink, FaArrowLeft } from "react-icons/fa";
-import { getErrorMessage, type StreamKind } from "@opencop/api";
+import { ApiError, getErrorMessage, type StreamKind } from "@opencop/api";
 import { OcSelect } from "@opencop/ui";
 import { useAttachmentMutations } from "../use-attachment-mutations.hook";
-import { inferStreamKind } from "./attachment.util";
+import { ATTACHMENT_ACCEPT, checkAttachmentFile, inferStreamKind } from "./attachment.util";
 
 interface AttachmentUploadProps {
     sourceId: string;
     objectId: string;
     disabled?: boolean;
 }
-
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
-
-// Keep this allowlist aligned with formats supported by the backend attachment pipeline.
-// Add new media types only after end-to-end upload support is available.
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/svg+xml"];
 
 type Mode = "file" | "url";
 
@@ -85,15 +79,16 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
         const invalidMessages: string[] = [];
 
         for (const file of files) {
-            if (!ACCEPTED_TYPES.includes(file.type)) {
+            const check = checkAttachmentFile(file);
+            if (check.ok) {
+                validFiles.push(file);
+            } else if (check.reason === "unsupportedType") {
                 invalidMessages.push(`${file.name}: ${t("events.invalidFileType")}`);
-                continue;
+            } else {
+                invalidMessages.push(
+                    `${file.name}: ${t("events.fileTooLarge", { maxMb: check.maxMb })}`,
+                );
             }
-            if (file.size > MAX_FILE_SIZE) {
-                invalidMessages.push(`${file.name}: ${t("events.fileTooLarge")}`);
-                continue;
-            }
-            validFiles.push(file);
         }
 
         if (invalidMessages.length > 0) {
@@ -108,10 +103,12 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                     try {
                         await uploadAttachment(file);
                         return { ok: true as const };
-                    } catch {
+                    } catch (err) {
+                        // The server's reason (wrong contents, macros, size) is more useful than a
+                        // generic failure.
                         return {
                             ok: false as const,
-                            msg: `${file.name}: ${t("events.uploadFailed")}`,
+                            msg: `${file.name}: ${err instanceof ApiError ? err.message : t("events.uploadFailed")}`,
                         };
                     }
                 }),
@@ -195,7 +192,7 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                     <IconButton
                         size="xs"
                         variant="ghost"
-                        aria-label={t("common.back")}
+                        aria-label={t("common:back")}
                         onClick={() => {
                             setMode("file");
                             resetUrlForm();
@@ -241,7 +238,7 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                         />
                         <IconButton
                             size="sm"
-                            aria-label={t("common.add")}
+                            aria-label={t("common:add")}
                             onClick={handleUrlSubmit}
                             disabled={disabled || isRegisteringUrl || !urlInput.trim()}
                             loading={isRegisteringUrl}
@@ -262,35 +259,35 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                 as="label"
                 direction="row"
                 align="center"
-                gap="3"
-                px={4}
-                py={3}
-                borderRadius="xl"
+                gap="2"
+                px="2.5"
+                py="1.5"
+                borderRadius="sm"
                 border="1px dashed"
                 borderColor={fileError ? "red.500" : isDragging ? "border" : "border.muted"}
-                bg={isDragging ? "glass" : "glass.subtle"}
+                bg={isDragging ? "bg.interactive" : "bg.elevated"}
                 cursor={disabled || isUploading ? "not-allowed" : "pointer"}
                 opacity={disabled ? 0.6 : 1}
                 transition="background-color 0.2s ease-out, border-color 0.2s ease-out"
                 _hover={{
                     borderColor: disabled || isUploading ? undefined : "border",
-                    bg: disabled || isUploading ? undefined : "glass",
+                    bg: disabled || isUploading ? undefined : "bg.interactive",
                 }}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
             >
-                <FaPlus size={16} />
-                <Flex direction="column" gap="0.5" minW={0}>
-                    <Text fontSize="sm" color="fg" fontWeight={500} lineHeight="short">
+                <FaPlus size={12} />
+                <Flex direction="column" gap="0" minW={0}>
+                    <Text fontSize="xs" color="fg" fontWeight={600} lineHeight="short">
                         {isUploading
                             ? `${t("events.uploading")} (${successCount}/${uploadingCount})`
                             : isDragging
                               ? t("events.dropToUpload")
                               : t("events.addMedia")}
                     </Text>
-                    <Text fontSize="xs" color="fg.muted" opacity={0.8} lineHeight="short">
-                        {t("events.imageOnly")} • {t("events.maxSize5mb")} •{" "}
+                    <Text fontSize="2xs" color="fg.muted" lineHeight="short">
+                        {t("events.supportedAttachmentTypes")} •{" "}
                         {t("events.multipleFilesSupported")}
                     </Text>
                 </Flex>
@@ -298,7 +295,7 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                 <Input
                     ref={fileInputRef}
                     type="file"
-                    accept={ACCEPTED_TYPES.join(",")}
+                    accept={ATTACHMENT_ACCEPT}
                     onChange={handleFileSelect}
                     disabled={disabled || isUploading}
                     display="none"
@@ -310,21 +307,21 @@ export function AttachmentUpload({ sourceId, objectId, disabled }: AttachmentUpl
                 variant="ghost"
                 w="full"
                 h="auto"
-                px={4}
-                py="2.5"
-                borderRadius="xl"
+                px="2.5"
+                py="1.5"
+                borderRadius="sm"
                 border="1px solid"
-                borderColor="border.muted"
-                bg="glass.subtle"
+                borderColor="border"
+                bg="bg.elevated"
                 justifyContent="flex-start"
-                gap="3"
+                gap="2"
                 disabled={disabled}
-                _hover={{ borderColor: "border", bg: "glass" }}
+                _hover={{ bg: "bg.interactive" }}
                 transition="background-color 0.2s ease-out, border-color 0.2s ease-out"
                 onClick={() => setMode("url")}
             >
-                <FaLink size={14} />
-                <Text fontSize="sm" color="fg" fontWeight={500} lineHeight="short">
+                <FaLink size={12} />
+                <Text fontSize="xs" color="fg" fontWeight={600} lineHeight="short">
                     {t("events.addStreamOrCamera")}
                 </Text>
             </Button>

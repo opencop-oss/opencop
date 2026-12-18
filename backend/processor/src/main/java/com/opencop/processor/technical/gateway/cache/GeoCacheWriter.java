@@ -197,9 +197,15 @@ public class GeoCacheWriter implements GeoCacheGateway {
       byte[] payload;
       try {
         payload = serializer.serialize(feature);
-      } catch (RuntimeException _) {
+      } catch (RuntimeException e) {
         // Preserve best-effort serialization: skip this payload without failing the chunk.
-        // Successful chunks still publish the original notification IDs.
+        // Successful chunks still publish the original notification IDs. The object keeps what
+        // the cache held, so say which one and why.
+        log.warn(
+            "Could not cache object {} of source {}: {}",
+            opencop.getObjectId(),
+            opencop.getSource(),
+            e.toString());
         continue;
       }
 

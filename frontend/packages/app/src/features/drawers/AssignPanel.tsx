@@ -12,7 +12,7 @@ import {
     DrawerSectionHeader,
     OcSelect,
     ResourceTable,
-    Tooltip,
+    OcTooltip,
     type RowSelectionState,
 } from "@opencop/ui";
 import { useToast } from "~/features/notifications/use-toast.hook";
@@ -176,7 +176,7 @@ export function AssignPanel<U extends object, R extends string = string>({
                                 {/* Ark disabled controls emit no pointer events, so the reason
                                     needs a focusable wrapper to hang the tooltip on — same
                                     pattern as DrawerToolbarButton. */}
-                                <Tooltip
+                                <OcTooltip
                                     content={addDisabledReason}
                                     disabled={addDisabledReason == null}
                                 >
@@ -196,7 +196,7 @@ export function AssignPanel<U extends object, R extends string = string>({
                                             <FaPlus /> {addLabel}
                                         </Button>
                                     </Box>
-                                </Tooltip>
+                                </OcTooltip>
                             </>
                         ),
                     }}

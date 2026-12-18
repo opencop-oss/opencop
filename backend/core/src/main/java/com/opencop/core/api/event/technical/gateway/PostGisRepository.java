@@ -14,6 +14,8 @@ import com.opencop.core.api.event.business.model.SourceHistogramResponse;
 import com.opencop.core.api.event.ports.gateway.PostGisService;
 import com.opencop.core.sdk.technical.gateway.db.NotFoundException;
 import com.opencop.core.sdk.technical.gateway.db.PersistenceException;
+import com.opencop.core.sdk.technical.gateway.db.geo.FeatureRowMapper;
+import com.opencop.core.sdk.technical.gateway.db.geo.JdbcLatestFeatureReader;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import java.sql.Timestamp;
@@ -50,12 +52,14 @@ public class PostGisRepository implements PostGisService {
   private final NamedParameterJdbcTemplate histogramJdbc;
   private final ObjectMapper objectMapper;
   private final FeatureRowMapper featureRowMapper = new FeatureRowMapper();
+  private final JdbcLatestFeatureReader latestFeatures;
 
   public PostGisRepository(final NamedParameterJdbcTemplate jdbc, ObjectMapper objectMapper) {
     this.jdbc = jdbc;
     jdbc.getJdbcTemplate().setQueryTimeout(DEFAULT_QUERY_TIMEOUT_SECONDS);
     this.histogramJdbc = new NamedParameterJdbcTemplate(createHistogramJdbcTemplate(jdbc));
     this.objectMapper = objectMapper;
+    this.latestFeatures = new JdbcLatestFeatureReader(jdbc);
   }
 
   private static JdbcTemplate createHistogramJdbcTemplate(NamedParameterJdbcTemplate jdbc) {
@@ -485,7 +489,7 @@ public class PostGisRepository implements PostGisService {
       throws PersistenceException {
     Optional<Feature> feature;
     try {
-      feature = findLatestFeature(sourceId, objectId);
+      feature = latestFeatures.findLatest(sourceId, objectId);
     } catch (JacksonException e) {
       throw unreadable(e);
     }
@@ -541,22 +545,8 @@ public class PostGisRepository implements PostGisService {
 
   @Override
   public Feature getLatestFeature(UUID sourceId, String objectId) throws PersistenceException {
-    return findLatestFeature(sourceId, objectId)
+    return latestFeatures
+        .findLatest(sourceId, objectId)
         .orElseThrow(() -> new NotFoundException("No feature found for object_id: " + objectId));
-  }
-
-  private Optional<Feature> findLatestFeature(UUID sourceId, String objectId) {
-    // JPA won't work here: same geo.features payload read as findEventDetails, latest by
-    // created_at.
-    var sql =
-        """
-        SELECT * FROM geo.features
-        WHERE source = :source AND object_id = :objectId
-        ORDER BY created_at DESC LIMIT 1
-        """;
-    return jdbc
-        .query(sql, Map.of("source", sourceId, "objectId", objectId), featureRowMapper)
-        .stream()
-        .findFirst();
   }
 }

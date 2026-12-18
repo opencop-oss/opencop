@@ -31,11 +31,6 @@ vi.mock("~/features/historical/data-plane/HistoricalDataContext", () => ({
     useHistoricalElement: () => undefined,
 }));
 
-vi.mock("~/features/admin/runtime-features/use-feature-flag.hook", () => ({
-    useFeatureFlagEnabled: () => false,
-    useBackendFeatureEnabled: () => false,
-}));
-
 // Element keys use a NUL separator internally; use getElementKey to produce the correct format.
 const SELECTED_KEY = getElementKey({ source: "test", objectId: "obj-0" });
 

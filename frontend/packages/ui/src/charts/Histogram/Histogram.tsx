@@ -298,7 +298,7 @@ export function Histogram({
         }
         return missing > 0 || incomplete > 0 ? { missing, incomplete } : null;
     }, [chunkRanges]);
-    const baseLabel = t("historical.histogramLabel", "Event activity histogram");
+    const baseLabel = t("ui:historical.histogramLabel", "Event activity histogram");
     // Gated on `showChart`, not just `gapCounts`: with the chart suppressed the
     // gap bars aren't drawn, and `role="img"` makes the children presentational —
     // so an ungated label would be the *only* thing a screen reader gets, and it
@@ -306,7 +306,7 @@ export function Histogram({
     const ariaLabel =
         showChart && gapCounts
             ? t(
-                  "historical.histogramLabelWithGaps",
+                  "ui:historical.histogramLabelWithGaps",
                   "Event activity histogram — {{missing}} missing, {{incomplete}} incomplete chunks",
                   gapCounts,
               )
@@ -344,7 +344,7 @@ export function Histogram({
                     justifyContent="center"
                 >
                     <Text fontSize="xs" color="fg.muted">
-                        {emptyText ?? t("historical.noData", "No data for this time range")}
+                        {emptyText ?? t("ui:historical.noData", "No data for this time range")}
                     </Text>
                 </Box>
             )}

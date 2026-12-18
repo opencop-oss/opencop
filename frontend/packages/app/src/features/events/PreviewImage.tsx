@@ -59,9 +59,11 @@ function sizeOf(source: CanvasImageSource): { width: number; height: number } {
 
 /**
  * Draws a contributed thumbnail — any image a canvas can draw — into a
- * `size`×`size` box at the screen's pixel density, scaled to fit. An image that
- * is still loading is drawn when it loads. With no source, or an image that fails
- * to load, it renders `fallback` instead.
+ * `size`×`size` box at the screen's pixel density, scaled to fit. With `fill`,
+ * the canvas takes its parent's size instead, so it can never overflow it, and
+ * `size` sets only the drawing resolution. An image that is still loading is
+ * drawn when it loads. With no source, or an image that fails to load, it
+ * renders `fallback` instead.
  */
 export function PreviewImage(props: PreviewImageProps): ReactElement {
     const { source, fallback } = props;
@@ -71,8 +73,13 @@ export function PreviewImage(props: PreviewImageProps): ReactElement {
 
 export interface PreviewImageProps {
     readonly source: CanvasImageSource | null;
-    /** The box's side, in CSS pixels. */
+    /** The box's side, in CSS pixels; with `fill`, the side the image is drawn at. */
     readonly size: number;
+    /**
+     * Size the canvas to its parent (border-box, so `style` padding stays inside)
+     * instead of to `size`. Match `size` to the space left inside for a sharp image.
+     */
+    readonly fill?: boolean;
     /** The image's accessible name; without one it is decorative. */
     readonly label?: string;
     readonly fallback: ReactNode;
@@ -86,6 +93,7 @@ function SourceCanvas({
     label,
     fallback,
     style,
+    fill = false,
 }: PreviewImageProps & { readonly source: CanvasImageSource }): ReactElement {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const subscribe = useMemo(() => subscribeTo(source), [source]);
@@ -121,7 +129,13 @@ function SourceCanvas({
             role={label ? "img" : undefined}
             aria-label={label}
             aria-hidden={label ? undefined : true}
-            style={{ ...style, width: size, height: size, display: "block" }}
+            style={{
+                ...style,
+                ...(fill
+                    ? { width: "100%", height: "100%", boxSizing: "border-box" }
+                    : { width: size, height: size }),
+                display: "block",
+            }}
         />
     );
 }

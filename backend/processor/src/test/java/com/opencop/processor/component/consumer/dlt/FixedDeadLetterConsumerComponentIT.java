@@ -16,6 +16,7 @@ import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_PARTIT
 import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_TOPIC;
 
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.config.BaseKafkaConfig;
 import com.opencop.core.sdk.technical.gateway.db.FlywayGeoFeaturesPlaceholders;
 import com.opencop.processor.component.support.AbstractProcessorKafkaDatabaseIT;
@@ -87,7 +88,7 @@ import tools.jackson.databind.ObjectMapper;
 @EmbeddedKafka(
     partitions = 1,
     topics = {
-      "opencop.event.external.raw.dlt",
+      FixedDeadLetterConsumerComponentIT.RAW_DLT_TOPIC,
       "opencop.geo.mapped.dlt",
       "opencop.geo.validated.dlt",
       "opencop.notification",
@@ -103,7 +104,7 @@ class FixedDeadLetterConsumerComponentIT extends AbstractProcessorKafkaDatabaseI
   private static final String NOTIFICATION_DLT_TOPIC = NOTIFICATION_TOPIC + ".dlt";
   private static final String VALIDATED_TOPIC = "opencop.geo.validated";
   private static final String VALIDATED_DLT_TOPIC = VALIDATED_TOPIC + ".dlt";
-  private static final String RAW_DLT_TOPIC = "opencop.event.external.raw.dlt";
+  static final String RAW_DLT_TOPIC = KafkaNaming.RAW_TOPIC + KafkaNaming.DLT_SUFFIX;
   private static final String MAPPED_DLT_TOPIC = "opencop.geo.mapped.dlt";
   private static final String JOBS_DLT_TOPIC = "opencop.jobs.dlt";
   private static final String HISTORY_DLT_TOPIC = "opencop.history.jobs.dlt";
@@ -130,7 +131,7 @@ class FixedDeadLetterConsumerComponentIT extends AbstractProcessorKafkaDatabaseI
 
   @Test
   void nonAllowlistedFixedDltTopicIsNotIndexed() throws Exception {
-    var record =
+    var producerRecord =
         KafkaTestRecords.byteArrayRecord(
             NOTIFICATION_DLT_TOPIC,
             "notification-dlt-" + UUID.randomUUID(),
@@ -147,7 +148,7 @@ class FixedDeadLetterConsumerComponentIT extends AbstractProcessorKafkaDatabaseI
                 DLT_EXCEPTION_MESSAGE,
                 "bad notification"));
 
-    kafkaTemplate.send(record).get();
+    kafkaTemplate.send(producerRecord).get();
     kafkaTemplate.flush();
 
     awaitStableFailureCount(0L);

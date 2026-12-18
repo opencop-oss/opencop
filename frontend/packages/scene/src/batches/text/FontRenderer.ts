@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import type { FontSettings } from "./FontAtlas";
+import type { FontSettings } from "./FontSettings";
 
 /** Measurement dimensions of a given character. */
 export type FontMeasurement = {

@@ -200,7 +200,7 @@ async function openChangeRoleDialog(user: ReturnType<typeof userEvent.setup>, ro
 }
 
 const applyButton = () =>
-    screen.getByRole("button", { name: i18n.t("common.apply") }) as HTMLButtonElement;
+    screen.getByRole("button", { name: i18n.t("common:apply") }) as HTMLButtonElement;
 
 const changeRoleButton = () =>
     screen.getByRole("button", { name: i18n.t("adminDialogs.changeRole") }) as HTMLButtonElement;
@@ -290,7 +290,7 @@ describe("LayerMembersSection — change role", () => {
         await openChangeRoleDialog(user, ["u1", "u2"]);
         expect(screen.getByText("Selected users (2)")).toBeTruthy();
 
-        await user.click(screen.getByRole("button", { name: i18n.t("common.close") }));
+        await user.click(screen.getByRole("button", { name: i18n.t("common:close") }));
 
         // Back in the list: the panel is gone and the member rows are shown again.
         expect(screen.queryByText("Selected users (2)")).toBeNull();

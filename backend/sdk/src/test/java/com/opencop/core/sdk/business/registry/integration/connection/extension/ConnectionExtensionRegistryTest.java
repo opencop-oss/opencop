@@ -8,10 +8,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
-import com.opencop.core.sdk.business.model.integration.connection.extension.AccessLevel;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionBody;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionDescriptor;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
 import com.opencop.core.sdk.ports.integration.connection.extension.ConnectionExtensionCapability;
@@ -238,12 +238,11 @@ class ConnectionExtensionRegistryTest {
         extension(
             SCHEMA,
             EXTENSION_ID,
-            ExtensionOperation.of(
+            ExtensionOperation.read(
                 ExtensionMethod.GET,
                 "/missions",
-                AccessLevel.READ,
                 ExtensionBody.json(String.class),
-                ExtensionBody.none(),
+                ExtensionResponse.none(),
                 (context, request) -> null));
 
     assertThatThrownBy(() -> registry(extension))
@@ -285,13 +284,8 @@ class ConnectionExtensionRegistryTest {
 
   private static ExtensionOperation<NoConnectionSettings, Void, Void> operation(
       ExtensionMethod method, String path) {
-    return ExtensionOperation.of(
-        method,
-        path,
-        AccessLevel.READ,
-        ExtensionBody.none(),
-        ExtensionBody.none(),
-        (context, request) -> null);
+    return ExtensionOperation.read(
+        method, path, ExtensionBody.none(), ExtensionResponse.none(), (context, request) -> null);
   }
 
   private record TestExtension(

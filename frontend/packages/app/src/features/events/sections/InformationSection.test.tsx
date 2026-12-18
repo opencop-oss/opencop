@@ -1,8 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { API_BASE, HttpResponse, http, render, screen, server } from "~/test";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { API_BASE, HttpResponse, http, render, screen, server, userEvent, within } from "~/test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { noop } from "lodash";
 import {
     CircleGeometry,
@@ -13,14 +13,15 @@ import {
     PolygonGeometry,
     PolylineGeometry,
 } from "@opencop/elements";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
-import { installNativeSubjects } from "~/features/contributions/native-install";
+
 import { installShapes } from "~/plugins/shapes/install-shapes";
 import type { EventDetails } from "@opencop/api";
 import type { Geometry } from "geojson";
 import { CoordFormatProvider } from "~/features/coordinates/CoordFormatContext";
 import { HostDisplayPreferences } from "~/features/preferences/HostDisplayPreferences";
 import { InformationSection } from "./InformationSection";
+import { testHost } from "~/test/host";
+import { nativeOwner } from "@opencop/contributions/containment";
 
 /**
  * Characterization: pins what the information tab shows. The per-type
@@ -64,12 +65,12 @@ function elementOf(type: string, geometry: Geometry): Element {
     });
 }
 
-function renderSection(type: string, geometry: Geometry) {
+function renderSection(type: string, geometry: Geometry, overrides: Partial<EventDetails> = {}) {
     return render(
         <CoordFormatProvider>
             <HostDisplayPreferences>
                 <InformationSection
-                    details={makeDetails(type)}
+                    details={{ ...makeDetails(type), ...overrides }}
                     geometry={geometry}
                     element={elementOf(type, geometry)}
                 />
@@ -79,13 +80,13 @@ function renderSection(type: string, geometry: Geometry) {
 }
 
 let disposeShapes = noop;
-beforeAll(() => {
-    disposeShapes = installNativeSubjects(
+beforeEach(() => {
+    disposeShapes = testHost().natives.install(
         [{ id: "opencop.shapes", install: installShapes }],
-        contributionContextFor,
+        (id) => testHost().contextFor(nativeOwner(id)),
     );
 });
-afterAll(() => disposeShapes());
+afterEach(() => disposeShapes());
 
 const POINT: Geometry = { type: "Point", coordinates: [10, 20] };
 const LINE: Geometry = {
@@ -161,5 +162,55 @@ describe("InformationSection — the coordinates row today", () => {
         );
         expect(order.every((index) => index >= 0)).toBe(true);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+});
+
+describe("InformationSection — motion and contacts", () => {
+    beforeEach(() => {
+        server.use(
+            http.get(`${API_BASE}/me/layers`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/me/sources`, () => HttpResponse.json([])),
+        );
+    });
+
+    it("shows motion as label and value rows", () => {
+        renderSection("point", POINT, {
+            element: { type: "point", speed: 3, course: 90, heading: 45.5 },
+        } as Partial<EventDetails>);
+        const motion = screen.getByRole("region", { name: "Motion" });
+        const rows = within(motion).getAllByRole("row");
+        expect(rows.map((row) => row.textContent)).toEqual([
+            "Speed3.00 m/s",
+            "Course90.00deg",
+            "Heading45.50deg",
+        ]);
+    });
+
+    it("shows each contact as a row named by username that opens onto its details", async () => {
+        renderSection("point", POINT, {
+            contacts: [
+                {
+                    userId: "u-1",
+                    username: "jdoe",
+                    firstName: "Jane",
+                    lastName: "Doe",
+                    email: "jane@example.com",
+                    phone: "555-0100",
+                },
+            ],
+        });
+        const card = screen.getByRole("group", { name: "jdoe" });
+        expect(within(card).queryByText("jane@example.com")).not.toBeInTheDocument();
+
+        await userEvent.click(within(card).getByRole("button", { expanded: false }));
+
+        expect(within(card).getByText("jane@example.com")).toBeVisible();
+        expect(within(card).getByText("Jane")).toBeVisible();
+        expect(within(card).getByText("555-0100")).toBeVisible();
+    });
+
+    it("shows no contacts section when the event has none", () => {
+        renderSection("point", POINT, { contacts: [] });
+        expect(screen.queryByRole("region", { name: "Contacts" })).not.toBeInTheDocument();
     });
 });

@@ -8,11 +8,14 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.opencop.core.api.general.technical.endpoint.connection.extension.ExtensionResponseWriter;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
-import com.opencop.core.sdk.business.model.integration.connection.extension.AccessLevel;
+import com.opencop.core.sdk.business.model.integration.connection.extension.BinaryContent;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionBody;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionDescriptor;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionQueryParameter;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.business.registry.integration.connection.extension.ConnectionExtensionRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
@@ -29,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class ConnectionExtensionOpenApiCustomizerTest {
 
@@ -82,6 +86,15 @@ class ConnectionExtensionOpenApiCustomizerTest {
 
     assertThat(root.getResponses()).containsKey("204").doesNotContainKey("200");
     assertThat(root.getRequestBody()).isNull();
+  }
+
+  @Test
+  void anOperationThatStartsWorkAnswersAcceptedWithItsBody() {
+    var refresh = document.getPaths().get(EXTENSION + "/subscriptions/{name}").getPost();
+
+    assertThat(refresh.getResponses()).containsKey("202").doesNotContainKey("200");
+    assertThat(refresh.getResponses().get("202").getContent().get(JSON).getSchema().get$ref())
+        .isEqualTo("#/components/schemas/Subscribed");
   }
 
   @Test
@@ -202,9 +215,44 @@ class ConnectionExtensionOpenApiCustomizerTest {
                     .forEach(
                         operation ->
                             assertThat(operation.getParameters())
+                                .filteredOn(parameter -> "path".equals(parameter.getIn()))
                                 .extracting(Parameter::getName)
                                 .as(path)
                                 .containsExactlyElementsOf(variablesOf(path))));
+  }
+
+  /**
+   * The query parameters an operation reads follow its path variables, with the values it accepts;
+   * an operation declaring none publishes only its path variables.
+   */
+  @Test
+  void anOperationPublishesTheQueryParametersItReads() {
+    var file = document.getPaths().get(EXTENSION + "/files/{name}").getGet();
+
+    assertThat(file.getParameters())
+        .extracting(Parameter::getName, Parameter::getIn, Parameter::getRequired)
+        .containsExactly(
+            tuple("sourceId", "path", true),
+            tuple("name", "path", true),
+            tuple("format", "query", true),
+            tuple("revision", "query", false));
+    assertThat(file.getParameters().get(2).getSchema().getEnum()).containsExactly("zip", "raw");
+    assertThat(file.getParameters().get(3).getSchema().getEnum()).isNull();
+  }
+
+  @Test
+  void aDownloadIsPublishedAsTheMediaTypeItsOperationDeclares() {
+    var file = document.getPaths().get(EXTENSION + "/files/{name}").getGet();
+
+    assertThat(file.getResponses().get("200").getContent()).containsOnlyKeys("application/zip");
+    assertThat(
+            file.getResponses()
+                .get("200")
+                .getContent()
+                .get("application/zip")
+                .getSchema()
+                .getFormat())
+        .isEqualTo("binary");
   }
 
   /**
@@ -263,61 +311,72 @@ class ConnectionExtensionOpenApiCustomizerTest {
                 new Extension(
                     V1,
                     List.of(
-                        ExtensionOperation.<NoConnectionSettings, Void, Void>of(
+                        ExtensionOperation.<NoConnectionSettings, Void, Void>read(
                             ExtensionMethod.GET,
                             "/",
-                            AccessLevel.READ,
                             ExtensionBody.none(),
-                            ExtensionBody.none(),
+                            ExtensionResponse.none(),
                             (context, request) -> null),
-                        ExtensionOperation.<NoConnectionSettings, Void, String[]>of(
+                        ExtensionOperation.<NoConnectionSettings, Void, String[]>read(
                             ExtensionMethod.GET,
                             "/missions",
-                            AccessLevel.READ,
                             ExtensionBody.none(),
-                            ExtensionBody.json(String[].class),
+                            ExtensionResponse.json(String[].class),
                             (context, request) -> new String[0]),
-                        ExtensionOperation.<NoConnectionSettings, Subscribe, Subscribed>of(
+                        ExtensionOperation.<NoConnectionSettings, Subscribe, Subscribed>manage(
                             ExtensionMethod.PUT,
                             "/subscriptions/{name}",
-                            AccessLevel.MANAGE,
                             ExtensionBody.json(Subscribe.class),
-                            ExtensionBody.json(Subscribed.class),
+                            ExtensionResponse.json(Subscribed.class),
+                            (context, request) -> null),
+                        ExtensionOperation.<NoConnectionSettings, Void, Subscribed>manage(
+                            ExtensionMethod.POST,
+                            "/subscriptions/{name}",
+                            ExtensionBody.none(),
+                            ExtensionResponse.accepted(Subscribed.class),
                             (context, request) -> null),
                         read("/items/{name}"),
-                        ExtensionOperation.<NoConnectionSettings, Void, Void>of(
+                        ExtensionOperation.<NoConnectionSettings, Void, Void>manage(
                             ExtensionMethod.DELETE,
                             "/items/{key}",
-                            AccessLevel.MANAGE,
                             ExtensionBody.none(),
-                            ExtensionBody.none(),
+                            ExtensionResponse.none(),
                             (context, request) -> null),
                         read("/things/{id}"),
-                        read("/things/id"))),
+                        read("/things/id"),
+                        ExtensionOperation.<NoConnectionSettings, Void, BinaryContent>read(
+                                ExtensionMethod.GET,
+                                "/files/{name}",
+                                ExtensionBody.none(),
+                                ExtensionResponse.binary("application/zip"),
+                                (context, request) -> null)
+                            .withQuery(
+                                ExtensionQueryParameter.required("format", "zip", "raw"),
+                                ExtensionQueryParameter.optional("revision")))),
                 new Extension(V2, List.of(missions(), read("/items/{item}"))),
                 new Extension(OTHER, List.of(missions()))),
             new ConnectionSettingsRegistry(schemas, List.of()));
-    new ConnectionExtensionOpenApiCustomizer(registry).customise(document);
+    new ConnectionExtensionOpenApiCustomizer(
+            registry, new ExtensionResponseWriter(new ObjectMapper()))
+        .customise(document);
     return document;
   }
 
   private static ExtensionOperation<NoConnectionSettings, Void, String[]> missions() {
-    return ExtensionOperation.of(
+    return ExtensionOperation.read(
         ExtensionMethod.GET,
         "/missions",
-        AccessLevel.READ,
         ExtensionBody.none(),
-        ExtensionBody.json(String[].class),
+        ExtensionResponse.json(String[].class),
         (context, request) -> new String[0]);
   }
 
   private static ExtensionOperation<NoConnectionSettings, Void, Void> read(String path) {
-    return ExtensionOperation.of(
+    return ExtensionOperation.read(
         ExtensionMethod.GET,
         path,
-        AccessLevel.READ,
         ExtensionBody.none(),
-        ExtensionBody.none(),
+        ExtensionResponse.none(),
         (context, request) -> null);
   }
 

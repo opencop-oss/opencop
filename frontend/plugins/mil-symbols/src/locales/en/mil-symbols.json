@@ -1,0 +1,113 @@
+{
+    "filter": {
+        "fields": {
+            "sidc": "SIDC",
+            "standardIdentity": "SIDC: Standard Identity",
+            "symbol": "Symbol (2525D/E)",
+            "symbolSet": "SIDC: Symbol Set"
+        },
+        "noValuesFound": "No matching values",
+        "pattern": {
+            "any": "Any",
+            "anyEntity": "Any entity",
+            "anySymbol": "Any symbol",
+            "edit": "Edit symbol condition",
+            "editionsNotice": "Matches 2525D and 2525E symbols only. 2525C symbols, including many TAK tracks, never match, so a negated condition keeps them.",
+            "entityHint": "Choose a symbol set, or search, to pick an entity.",
+            "title": "Symbol condition"
+        },
+        "standardIdentities": {
+            "assumedFriend": "Assumed Friend",
+            "friend": "Friend",
+            "hostile": "Hostile/Faker",
+            "neutral": "Neutral",
+            "pending": "Pending",
+            "suspect": "Suspect/Joker",
+            "unknown": "Unknown"
+        },
+        "symbolSetLegacyIsBroad": "This can also match other symbol sets in older data — 2525C only records a broad battle dimension, not the specific set you chose.",
+        "symbolSets": {
+            "activities": "Activities",
+            "air": "Air",
+            "airMissile": "Air Missile",
+            "controlMeasure": "Control Measure",
+            "cyberspace": "Cyberspace",
+            "landCivilian": "Land Civilian",
+            "landEquipment": "Land Equipment",
+            "landInstallation": "Land Installation",
+            "landUnits": "Land Units",
+            "meteorologicalAtmospheric": "Meteorological - Atmospheric",
+            "meteorologicalOceanographic": "Meteorological - Oceanographic",
+            "meteorologicalSpace": "Meteorological - Space",
+            "mineWarfare": "Mine Warfare",
+            "seaSubsurface": "Sea Subsurface",
+            "seaSurface": "Sea Surface",
+            "signalsIntelligenceAir": "Signals Intelligence - Air",
+            "signalsIntelligenceLand": "Signals Intelligence - Land",
+            "signalsIntelligenceSpace": "Signals Intelligence - Space",
+            "signalsIntelligenceSubsurface": "Signals Intelligence - Subsurface",
+            "signalsIntelligenceSurface": "Signals Intelligence - Surface",
+            "space": "Space",
+            "spaceMissile": "Space Missile"
+        },
+        "symbolValuePlaceholder": "Select a value"
+    },
+    "history": {
+        "enterLabel": "Enter a label for this symbol (optional)",
+        "labelHelper": "Add a custom name to easily identify this symbol later",
+        "noFavorites": "No favorite symbols yet",
+        "noFavoritesHint": "Click the star button in the preview section to save symbols",
+        "noRecents": "No recent symbols yet",
+        "noRecentsHint": "Symbols you select will appear here",
+        "noSearchResults": "No symbols match your search"
+    },
+    "symbolWizard": {
+        "amplifier": "Amplifier",
+        "classification": "Classification",
+        "condition": "Condition",
+        "conditionDamaged": "Damaged",
+        "conditionDestroyed": "Destroyed",
+        "conditionFullToCapacity": "Full to Capacity",
+        "conditionFullyCapable": "Fully Capable",
+        "conditionUnspecified": "Unspecified",
+        "context": "Context",
+        "contextExercise": "Exercise",
+        "contextReality": "Reality",
+        "contextSimulation": "Simulation",
+        "descriptor": "Descriptor",
+        "designation": "Designation",
+        "entity": "Entity",
+        "hqtfFeintDummy": "Feint/Dummy",
+        "hqtfHeadquarters": "Headquarters",
+        "hqtfTaskForce": "Task Force",
+        "identityAssumedFriend": "Assumed Friend",
+        "identityFriend": "Friend",
+        "identityHostileFaker": "Hostile/Faker",
+        "identityNeutral": "Neutral",
+        "identitySuspectJoker": "Suspect/Joker",
+        "identityUnknown": "Unknown",
+        "legacy2525cReadOnly": "This code is in the older 2525C format, so the Symbol Editor is read-only — editing would overwrite it.",
+        "modifier1": "Modifier 1",
+        "modifier2": "Modifier 2",
+        "notFoundReadOnly": "This symbol was not found, so this editor is read-only — editing would overwrite its code.",
+        "notInCatalogReadOnly": "This symbol isn't in the Symbol Editor's catalog, so the editor is read-only — editing would overwrite its code.",
+        "sidc": "SIDC",
+        "standardIdentity": "Standard Identity",
+        "status": "Status",
+        "statusAnticipated": "Anticipated",
+        "statusPresent": "Present",
+        "symbolEditor": "Symbol Editor",
+        "symbolSet": "Symbol Set",
+        "unspecified": "Unspecified",
+        "validation": {
+            "invalid": "SIDC invalid",
+            "notFound": "Symbol not found"
+        }
+    },
+    "textLabels": {
+        "symbol": "Symbol Text"
+    },
+    "toolbar": {
+        "symbol": "Symbol"
+    }
+}

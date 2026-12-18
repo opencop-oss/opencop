@@ -31,7 +31,7 @@ export function EntityIconBox({
             align="center"
             justify="center"
             flexShrink={0}
-            overflowY="hidden"
+            overflow="hidden"
             color={color}
             fontSize={fontSize}
         >

@@ -500,6 +500,20 @@ class UserHistoryEventHandlerTest {
     }
 
     @Override
+    public boolean sendToSession(
+        String sessionId,
+        String destination,
+        byte[] event,
+        Map<String, String> headers,
+        boolean compress) {
+      return false;
+    }
+
+    @Override
+    public void broadcast(
+        String destination, byte[] event, Map<String, String> headers, boolean compress) {}
+
+    @Override
     public void broadcast(String topic, byte[] event, boolean compress) {}
 
     private record SentEvent(

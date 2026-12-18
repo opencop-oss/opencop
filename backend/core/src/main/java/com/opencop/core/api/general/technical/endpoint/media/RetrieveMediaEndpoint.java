@@ -46,7 +46,7 @@ public class RetrieveMediaEndpoint {
     var isAdmin = authz.isAdmin(authentication);
     var view = retrieveMedia(mediaId, isAdmin, authentication.internalUserId());
 
-    if (wantsRedirect(accept, view.record().contentType())) {
+    if (wantsRedirect(accept, view.mediaRecord().contentType())) {
       return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(view.url())).build();
     }
     return ResponseEntity.ok((Object) view);

@@ -1,11 +1,19 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import type { InteractionHost } from "./contract";
 import { attachHost, getHost } from "./host";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
-/** One host at a time: the single-map assumption every runtime singleton rests on, made loud. */
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
+
+/** One host per runtime: a runtime belongs to the one map it is attached to, made loud. */
 
 const hostA = { a: true } as unknown as InteractionHost;
 const hostB = { b: true } as unknown as InteractionHost;
@@ -17,31 +25,31 @@ afterEach(() => {
 
 describe("attachHost", () => {
     it("attaches, and the disposer clears the slot", () => {
-        const dispose = attachHost(hostA);
-        expect(getHost()).toBe(hostA);
+        const dispose = attachHost(rt, hostA);
+        expect(getHost(rt)).toBe(hostA);
         dispose();
-        expect(getHost()).toBeNull();
+        expect(getHost(rt)).toBeNull();
     });
 
-    it("a second, different host over a bound one throws — one map per app", () => {
-        disposers.push(attachHost(hostA));
-        expect(() => attachHost(hostB)).toThrow(/one map per app/);
-        expect(getHost()).toBe(hostA);
+    it("a second, different host over a bound one throws — one host per runtime", () => {
+        disposers.push(attachHost(rt, hostA));
+        expect(() => attachHost(rt, hostB)).toThrow(/Detach the first/);
+        expect(getHost(rt)).toBe(hostA);
     });
 
     it("re-attaching the same host is allowed, and a detached slot takes a new host", () => {
-        const first = attachHost(hostA);
-        disposers.push(attachHost(hostA));
+        const first = attachHost(rt, hostA);
+        disposers.push(attachHost(rt, hostA));
         first();
-        disposers.push(attachHost(hostB));
-        expect(getHost()).toBe(hostB);
+        disposers.push(attachHost(rt, hostB));
+        expect(getHost(rt)).toBe(hostB);
     });
 
     it("a stale disposer leaves a newer host alone", () => {
-        const disposeA = attachHost(hostA);
+        const disposeA = attachHost(rt, hostA);
         disposeA();
-        disposers.push(attachHost(hostB));
+        disposers.push(attachHost(rt, hostB));
         disposeA();
-        expect(getHost()).toBe(hostB);
+        expect(getHost(rt)).toBe(hostB);
     });
 });

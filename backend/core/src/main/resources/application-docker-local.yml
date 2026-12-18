@@ -33,8 +33,6 @@ opencop:
   media:
     max-attachments-per-event: ${MEDIA_MAX_ATTACHMENTS_PER_EVENT:20}
   core:
-    startup-leader:
-      enabled: ${OPENCOP_LEADER_ELECTION_ENABLED:false}
     auto-start-enabled-data-sources-on-startup:
       expected-connect-instances: ${EXPECTED_CONNECT_INSTANCES:1}
       connect-ready-timeout-seconds: ${CONNECT_READY_TIMEOUT_SECONDS:600}
@@ -53,6 +51,7 @@ opencop:
     media:
       container-name: opencop-common
       sas-expiry-minutes: ${MEDIA_SAS_EXPIRY_MINUTES:10}
+      upload-cors-origins: http://localhost:3000,http://localhost
   messaging-broker:
     provider: local
     properties:

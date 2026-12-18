@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ComboboxRootProps } from "@chakra-ui/react";
 import { createContext, use, useMemo, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { createStore, useStore } from "zustand";
@@ -131,6 +132,10 @@ export interface OcRecentsComboboxProps {
     maxItems?: number;
     placeholder?: string;
     disabled?: boolean;
+    /** Control size; `"compact"` matches the 32px compact inputs and selects. */
+    size?: ComboboxRootProps["size"];
+    /** Visual variant; `"flushed"` is the underline-only look of the map-panel forms. */
+    variant?: ComboboxRootProps["variant"];
     showTags?: boolean;
     emptyMessage?: string;
     renderItem?: (item: OcRecentsComboboxItem) => ReactNode;
@@ -173,7 +178,7 @@ function OcRecentsComboBoxInner({
     }, [items, recentItems, maxItems]);
 
     const groups = useMemo(
-        () => [{ id: RECENTS_GROUP_ID, label: recentsLabel ?? t("common.recents") }],
+        () => [{ id: RECENTS_GROUP_ID, label: recentsLabel ?? t("common:recents") }],
         [recentsLabel, t],
     );
 

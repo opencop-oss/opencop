@@ -12,7 +12,7 @@ import {
     Text,
 } from "@chakra-ui/react";
 import type { TargetField, TransformOperation, TransformStep } from "@opencop/api";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import {
     DndContext,
     closestCenter,
@@ -292,7 +292,7 @@ function SortableTransformStep({
 
                 <Box flex="1" />
 
-                <Tooltip content={t("mapperBuilder.removeTransform")}>
+                <OcTooltip content={t("mapperBuilder.removeTransform")}>
                     <IconButton
                         aria-label={t("mapperBuilder.removeTransform")}
                         size="2xs"
@@ -301,7 +301,7 @@ function SortableTransformStep({
                     >
                         <LuX />
                     </IconButton>
-                </Tooltip>
+                </OcTooltip>
             </Flex>
 
             {/* Brief description for operations that have one */}
@@ -514,7 +514,7 @@ function MapValuesForm({ step, index, onUpdate }: TransformStepFormProps) {
                         value={value}
                         onChange={(e) => handleValueChange(id, e.target.value)}
                     />
-                    <Tooltip content={t("mapperBuilder.removeEntry")}>
+                    <OcTooltip content={t("mapperBuilder.removeEntry")}>
                         <IconButton
                             aria-label={t("mapperBuilder.removeEntry")}
                             size="2xs"
@@ -523,7 +523,7 @@ function MapValuesForm({ step, index, onUpdate }: TransformStepFormProps) {
                         >
                             <LuX />
                         </IconButton>
-                    </Tooltip>
+                    </OcTooltip>
                 </Flex>
             ))}
             <Flex gap="2" align="center" mt="1">

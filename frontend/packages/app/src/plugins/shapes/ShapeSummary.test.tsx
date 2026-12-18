@@ -23,7 +23,6 @@ import {
 } from "@opencop/utils";
 import type { DisplayPreferences } from "@opencop/ui";
 import { createTestHost } from "@opencop/plugin-sdk/testing";
-import { HOST_TRANSLATIONS } from "~/test/host-translations";
 import { installShapes } from "./install-shapes";
 import { ShapeSummary } from "./ShapeSummary";
 
@@ -32,7 +31,6 @@ const shapesHost = () =>
     createTestHost({
         id: "opencop.shapes",
         install: installShapes,
-        translations: [HOST_TRANSLATIONS],
     });
 
 // The summary reads the display preferences the host provides around the map.
@@ -70,7 +68,7 @@ describe("ShapeSummary", () => {
         const [area, perimeter] = summarizePolygon(polygon.geometry, "METRIC")!;
         expect(screen.getByText(area)).toBeInTheDocument();
         expect(screen.getByText(perimeter)).toBeInTheDocument();
-        expect(screen.queryByText("RADIUS")).not.toBeInTheDocument();
+        expect(screen.queryByText("Radius")).not.toBeInTheDocument();
     });
 
     // Rectangles share PolygonGeometry with polygons — this is the case that broke
@@ -87,8 +85,8 @@ describe("ShapeSummary", () => {
         });
         renderShape(rectangle);
 
-        expect(screen.getByText("AREA")).toBeInTheDocument();
-        expect(screen.getByText("PERIMETER")).toBeInTheDocument();
+        expect(screen.getByText("Area")).toBeInTheDocument();
+        expect(screen.getByText("Perimeter")).toBeInTheDocument();
     });
 
     it("shows length for a line", () => {
@@ -111,7 +109,7 @@ describe("ShapeSummary", () => {
         const arrow = Arrow.create({ start, end });
         renderShape(arrow);
 
-        expect(screen.getByText("LENGTH")).toBeInTheDocument();
+        expect(screen.getByText("Length")).toBeInTheDocument();
     });
 
     it("shows both segment lengths and the angle for an angle element", () => {
@@ -132,7 +130,9 @@ describe("ShapeSummary", () => {
     it("is registered for the shape types, not a graphic, whose control points are also a Polyline", () => {
         const { details } = shapesHost().contributions;
         const summaryFor = (type: string) =>
-            details.resolveInfoSections(type).some(({ id }) => id === "opencop.shapes.summary");
+            details
+                .resolveInfoSections(type)
+                .some((entry) => "item" in entry && entry.item.id === "opencop.shapes:summary");
         expect(summaryFor("line")).toBe(true);
         expect(summaryFor("polygon")).toBe(true);
         expect(summaryFor("graphic")).toBe(false);
@@ -158,7 +158,7 @@ describe("ShapeSummary", () => {
         // compare with a tolerance instead of exact string equality — an exact match
         // only holds by rounding luck at the current boundary resolution and would
         // break if that shared constant were ever tuned for an unrelated reason.
-        expect(readMeters("PERIMETER")).toBeCloseTo(2 * Math.PI * 500, -2);
+        expect(readMeters("Perimeter")).toBeCloseTo(2 * Math.PI * 500, -2);
     });
 
     it("renders nothing for an ellipse with a degenerate (zero) axis", () => {
@@ -184,7 +184,7 @@ describe("ShapeSummary", () => {
         const h = ((major - minor) / (major + minor)) ** 2;
         const approxPerimeter =
             Math.PI * (major + minor) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
-        expect(readMeters("PERIMETER")).toBeCloseTo(approxPerimeter, -2);
+        expect(readMeters("Perimeter")).toBeCloseTo(approxPerimeter, -2);
     });
 });
 

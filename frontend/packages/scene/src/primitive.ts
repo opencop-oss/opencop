@@ -94,6 +94,12 @@ export type IconStyle = {
     width: number;
     /** Icon height in pixels. */
     height: number;
+    /**
+     * The image point placed on the icon's position, in the source image's pixels; the image
+     * centre when omitted.
+     */
+    anchorX?: number;
+    anchorY?: number;
     /** Rotation angle in degrees. */
     angle?: number;
     /** Optional icon size multiplier. */
@@ -110,6 +116,12 @@ export type TextStyle = {
     type: "text";
     text: string;
     size: number;
+    /**
+     * What `size` is measured in. Default `"pixels"`. `"common"` is deck.gl common
+     * space, which scales with the map on the GPU, so text sized to a geographic
+     * object needs no re-map per zoom.
+     */
+    sizeUnits?: "pixels" | "common";
     color: Color;
     billboard?: boolean;
     angle?: number;

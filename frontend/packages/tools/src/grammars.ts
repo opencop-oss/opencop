@@ -85,7 +85,7 @@ export function createPointGrammar<D extends DraftObject>(
                 if (!object) return;
                 draft.onPlace(object);
                 draft.setLocked(draft.getLocked() + 1);
-                draft.onComplete(object);
+                draft.finish(object);
             }),
         ],
         hints: () => [{ key: "drawHints.point.place" }],
@@ -127,7 +127,7 @@ export function createSequentialGrammar<D extends DraftObject>(
             const completeIfEnough = () => {
                 const object = current<D>(draft);
                 if (object && (min ?? 0) <= object.geometry.numPositions) {
-                    draft.onComplete(object);
+                    draft.finish(object);
                 }
             };
             const subs: DrawSubscription[] = [
@@ -145,7 +145,7 @@ export function createSequentialGrammar<D extends DraftObject>(
                     const locked = draft.getLocked() + 1;
                     draft.setLocked(locked);
                     if (locked >= (max ?? Infinity)) {
-                        draft.onComplete(object);
+                        draft.finish(object);
                         return;
                     }
                     draft.onUpdate();
@@ -226,7 +226,7 @@ export function createParametricGrammar<D extends DraftObject>(
                 phases[draft.getLocked()]!.preview(object, ev.lngLat);
                 const locked = draft.getLocked() + 1;
                 draft.setLocked(locked);
-                if (locked >= phases.length) draft.onComplete(object);
+                if (locked >= phases.length) draft.finish(object);
             }),
         ],
         hints: (state) => [phases[state.placed]?.hint ?? { key: "drawHints.parametric.next" }],
@@ -251,7 +251,7 @@ export interface TraceGrammarConfig<D extends DraftObject = DraftObject> extends
  * document, so a pointer that leaves the canvas mid-trace still completes; a
  * right-click mid-press abandons the draft.
  *
- * @remarks provisional — removal is free while `SDK_API_VERSION` is 1.
+ * @remarks provisional — removal is free until a plugin is built outside this repository.
  */
 export function createTraceGrammar<D extends DraftObject>(
     config: TraceGrammarConfig<D>,
@@ -295,7 +295,7 @@ export function createTraceGrammar<D extends DraftObject>(
                     // If the pointer barely moved, the map synthesizes a click from the
                     // press–release pair; it must never reach ambient picking.
                     input.consumeNextClick();
-                    draft.onComplete(object);
+                    draft.finish(object);
                 }),
             ];
         },

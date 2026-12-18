@@ -9,7 +9,8 @@ import java.util.List;
 
 /**
  * One Watchbox event-property predicate. Offset is 0-based and used only by SUBSTRING_IN.
- * caseInsensitive applies to EQUALS, IN, and SUBSTRING_IN comparisons and is ignored by EXISTS.
+ * caseInsensitive applies to EQUALS, IN, SUBSTRING_IN, and MATCHES_MASK comparisons and is ignored
+ * by EXISTS.
  */
 public record WatchboxFilterPredicate(
     String path,

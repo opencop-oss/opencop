@@ -1,0 +1,28 @@
+{
+    "editor": {
+        "colorLabel": "Text color",
+        "contentLabel": "Text",
+        "contentPlaceholder": "Type the box contents…",
+        "sizeInvalid": "Text size must be a number, optionally followed by {{unit}}.",
+        "sizeLabelWithUnit": "Text size ({{unit}})",
+        "sizePresets": "Size presets",
+        "sizeUnitInfo": "Measured on the map (Web Mercator), not the ground: it matches ground distance at the equator and covers less toward the poles — about half at 60° — so the text stays in proportion to its box.",
+        "sizeUnitInfoLabel": "About text size units",
+        "title": "TEXTBOX",
+        "visibleDescription": "Hide the text without deleting it.",
+        "visibleLabel": "Show text"
+    },
+    "editorPanel": {
+        "collapse": "Collapse panel",
+        "expand": "Expand panel"
+    },
+    "style": {
+        "fillColor": "Fill Color",
+        "strokeColor": "Stroke Color",
+        "strokePattern": "Stroke Pattern",
+        "strokeWeight": "Stroke Weight"
+    },
+    "toolbar": {
+        "textbox": "Textbox"
+    }
+}

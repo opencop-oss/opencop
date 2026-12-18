@@ -2,18 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Element, IconStyle, PointGeometry } from "@opencop/elements";
-import { parseFilter, type FilterCombinator, type PredicateDraft } from "@opencop/ui";
-import { getRegisteredFilterFields } from "~/features/contributions/filter-field-registry";
+import {
+    draftFromFilter,
+    parseFilter,
+    type FilterCombinator,
+    type PredicateDraft,
+} from "@opencop/ui";
+
 import { withPlugins } from "~/test/plugins";
 import { compile } from "./compiled-filter.model";
 import type { MapFilter } from "./map-filter.store";
+import { getRegisteredFilterFields } from "~/test/registries";
 
 /**
- * Drives the symbology plugin's SIDC fields end to end — a picked value through
+ * Drives the MIL-STD symbols plugin's SIDC fields end to end — a picked value through
  * `parseFilter` into the compiled expression the map evaluates — against SIDCs captured
  * from a live CoT feed.
  */
-withPlugins(["opencop.symbology"]);
+withPlugins(["opencop.mil-symbols"]);
 
 type Field = "standardIdentity" | "symbolSet";
 const D_HOSTILE_AIR = "10060100001100000000";
@@ -39,8 +45,8 @@ function buildFilter(
 ): MapFilter {
     const fields = getRegisteredFilterFields();
     const predicates = conditions.map(([name, value], index): PredicateDraft => {
-        const field = fields.find((candidate) => candidate.id === `opencop.symbology:${name}`);
-        const draft = field?.newDraft?.(`p${index}`);
+        const field = fields.find((candidate) => candidate.id === `opencop.mil-symbols:${name}`);
+        const draft = field && field.newDraft?.(`p${index}`, field.id);
         if (draft?.operator !== "SUBSTRING_IN")
             throw new Error(`${name} is not a SIDC slice field`);
         return { ...draft, negate, value: { ...draft.value, value: [value] } };
@@ -95,5 +101,55 @@ describe("symbol-backed field filters", () => {
         const compiled = compile(buildFilter([["standardIdentity", "6"]], "ANY", true));
 
         expect(compiled.execute({ element: elementWithCode(D_HOSTILE_AIR) })).toBe(true);
+    });
+});
+
+/**
+ * A filter saved while the SIDC fields belonged to the `opencop.symbology` plugin. Saved
+ * filters store property paths and offsets, never a field id, so this is byte-for-byte what
+ * that plugin saved for "Standard Identity is Hostile" — and what the backend holds for a
+ * watchbox rule. It must evaluate, and reopen on today's field, with no migration.
+ */
+const SAVED_BEFORE_THE_PLUGIN_RENAME: MapFilter = {
+    name: "hostile",
+    combine: "ANY",
+    predicates: [
+        {
+            path: "properties.opencop.element.symbol",
+            operation: "SUBSTRING_IN",
+            values: ["6"],
+            offset: 3,
+            length: 1,
+        },
+        {
+            path: "properties.opencop.element.symbol",
+            operation: "SUBSTRING_IN",
+            values: ["H", "K"],
+            offset: 1,
+            length: 1,
+        },
+    ],
+};
+
+describe("a filter saved before the SIDC fields' owner was renamed", () => {
+    it("still evaluates against both encodings", () => {
+        const compiled = compile(SAVED_BEFORE_THE_PLUGIN_RENAME);
+        const execute = (sidc: string) => compiled.execute({ element: elementWithCode(sidc) });
+
+        expect(execute(D_HOSTILE_AIR)).toBe(true);
+        expect(execute(C_HOSTILE_AIR)).toBe(true);
+        expect(execute(D_FRIEND_LAND)).toBe(false);
+        expect(execute(C_NEUTRAL_GROUND)).toBe(false);
+    });
+
+    it("reopens as one Standard Identity row on today's field", () => {
+        const draft = draftFromFilter(SAVED_BEFORE_THE_PLUGIN_RENAME, getRegisteredFilterFields());
+
+        expect(draft.predicates).toHaveLength(1);
+        expect(draft.predicates[0]).toMatchObject({
+            field: "opencop.mil-symbols:standardIdentity",
+            operator: "SUBSTRING_IN",
+            value: { value: ["6"] },
+        });
     });
 });

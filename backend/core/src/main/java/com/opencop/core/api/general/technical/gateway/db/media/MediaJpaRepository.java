@@ -3,11 +3,14 @@
 
 package com.opencop.core.api.general.technical.gateway.db.media;
 
+import com.opencop.core.sdk.model.media.MediaStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -27,4 +30,10 @@ public interface MediaJpaRepository
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("SELECT m FROM MediaEntity m WHERE m.id = :id")
   Optional<MediaEntity> findByIdForUpdate(@Param("id") UUID id);
+
+  @Query(
+      "SELECT m FROM MediaEntity m WHERE m.status = :status AND m.attachment.createdAt < :before"
+          + " ORDER BY m.attachment.createdAt")
+  List<MediaEntity> findByStatusCreatedBefore(
+      @Param("status") MediaStatus status, @Param("before") Instant before, Limit limit);
 }

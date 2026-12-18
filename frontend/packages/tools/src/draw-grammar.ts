@@ -84,8 +84,11 @@ export interface DraftRefs {
     isPlaced(): boolean;
     /** Record the first locked point — the draft becomes the session's product. */
     onPlace(draft: DraftObject): void;
-    /** The draw is over — the host moves the session to edit (or runs the tool's `onComplete`). */
-    onComplete(draft: DraftObject): void;
+    /**
+     * The draw is finished — the host moves the session to edit, or runs the tool's
+     * `onComplete` (the tool's outcome, a different thing from this signal).
+     */
+    finish(draft: DraftObject): void;
     /** The operator abandoned the in-flight draft. */
     onAbort(): void;
     /** The draft's geometry changed in a way that should re-apply style values. */

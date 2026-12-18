@@ -4,12 +4,13 @@
 import { useRef } from "react";
 import { IconButton, useDisclosure } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { MdEdit } from "react-icons/md";
 import { DataSourceWarningDialog } from "./DataSourceWarningDialog";
 import { usePickedElement } from "~/features/map/use-picked-element.hook";
 import { startEdit } from "~/features/map/interaction-runtime/session/commands";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 export function EditButton({
     disabled,
@@ -20,6 +21,7 @@ export function EditButton({
     disabledReason?: string;
     showDataSourceWarning?: boolean;
 }): ReactElement {
+    const interaction = useInteractionRuntime();
     const { t } = useTranslation();
     const { open, onOpen, onClose } = useDisclosure();
     const pickedElement = usePickedElement();
@@ -32,28 +34,29 @@ export function EditButton({
             capturedElementRef.current = pickedElement;
             onOpen();
         } else if (pickedElement) {
-            startEdit(pickedElement, false);
+            startEdit(interaction, pickedElement, false);
         }
     };
 
     const handleConfirm = () => {
         onClose();
-        if (capturedElementRef.current) startEdit(capturedElementRef.current, false);
+        if (capturedElementRef.current) startEdit(interaction, capturedElementRef.current, false);
     };
 
     return (
         <>
-            <Tooltip content={disabled && disabledReason ? disabledReason : t("events.edit")}>
+            <OcTooltip content={disabled && disabledReason ? disabledReason : t("events.edit")}>
                 <IconButton
                     disabled={disabled}
-                    size="md"
+                    size="panelIcon"
+                    variant="ghost"
                     color="active"
                     onClick={handleClick}
                     aria-label={t("events.edit")}
                 >
                     <MdEdit />
                 </IconButton>
-            </Tooltip>
+            </OcTooltip>
 
             <DataSourceWarningDialog
                 open={open}

@@ -77,6 +77,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.geojson.Feature;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,6 +164,12 @@ class LayersEndpointIT extends AbstractWebIT {
     when(connectInstanceResolver.getRoutableInstances(any()))
         .thenReturn(
             List.of(new ConnectInstanceInfo(CONNECT_INSTANCE, Instant.now(), 0, "reg-1", 1)));
+  }
+
+  @AfterEach
+  void tearDown() {
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   // Happy path

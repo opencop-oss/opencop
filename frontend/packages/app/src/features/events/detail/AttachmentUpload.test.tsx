@@ -110,7 +110,7 @@ describe("AttachmentUpload URL form", () => {
         await openUrlForm();
         await userEvent.type(
             screen.getByRole("textbox", { name: "URL" }),
-            "srt://relay.local:9000?streamid=compass",
+            "srt://relay.local:9000?streamid=feed1",
         );
         expect(typeSelect().value).toBe("SRT");
     });

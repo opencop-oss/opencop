@@ -34,11 +34,10 @@ const FIELDS: FilterFields = {
     fields: [
         {
             id: "displayName",
-            labelKey: "filter.fields.displayName",
+            labelKey: "contributions:element.displayName",
             path: "properties.opencop.displayName",
-            order: 20,
         },
-        { id: "code", labelText: "Code", path: "properties.opencop.code", order: 30 },
+        { id: "code", labelText: "Code", path: "properties.opencop.code" },
     ] satisfies FilterField[],
     defaultFieldId: "displayName",
 };

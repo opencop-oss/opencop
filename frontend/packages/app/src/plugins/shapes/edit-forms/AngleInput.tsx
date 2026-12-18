@@ -4,7 +4,7 @@
 import { useGeometrySubscription } from "@opencop/ingest";
 import type { AngleElement, Position2D } from "@opencop/elements";
 import { Angle } from "@opencop/elements";
-import { Checkbox, Field, HStack, NumberInput, VisuallyHidden, VStack } from "@chakra-ui/react";
+import { Box, Checkbox, Field, NumberInput, VisuallyHidden, VStack } from "@chakra-ui/react";
 import { MercatorCoordinate } from "maplibre-gl";
 import type { TFunction } from "i18next";
 import { useId } from "react";
@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import * as turf from "@turf/turf";
 import {
     OcSelect,
+    PanelField,
     CoordinateInputField,
     useCoordinateInput,
     useDisplayPreferences,
@@ -55,8 +56,8 @@ const formatOneDecimal = (v: number) => v.toFixed(1);
 
 function angleUnitItems(t: TFunction): { label: string; value: AngleValueUnit }[] {
     return [
-        { label: t("mapSettings.angleUnitsShort.degrees"), value: "degrees" },
-        { label: t("mapSettings.angleUnitsShort.mils"), value: "mils" },
+        { label: t("shapes:mapSettings.angleUnitsShort.degrees"), value: "degrees" },
+        { label: t("shapes:mapSettings.angleUnitsShort.mils"), value: "mils" },
     ];
 }
 
@@ -192,39 +193,41 @@ export function AngleInput({
     return (
         <>
             <CoordinateInputField
-                label={t("coordinates.position")}
+                inline
+                size="panel"
+                variant="flushed"
+                label={t("shapes:coordinates.position")}
                 error={vertexError}
                 showFormatSelector
                 readOnly={readOnly}
                 {...vertexInputProps}
             />
 
-            <VStack w="full" gap="1.5" alignItems="stretch">
-                <HStack w="full" alignItems="end">
-                    <NumberField
-                        label={t("coordinates.segment1")}
-                        field={leg0Length}
-                        readOnly={readOnly}
-                    />
+            <VStack w="full" gap="2" alignItems="stretch">
+                <NumberField
+                    label={t("shapes:coordinates.segment1")}
+                    field={leg0Length}
+                    readOnly={readOnly}
+                />
 
-                    <NumberField
-                        label={t("coordinates.segment2")}
-                        field={leg1Length}
-                        readOnly={readOnly || lengthsLinked}
-                        readOnlyHint={
-                            lengthsLinked ? t("coordinates.segment2LinkedHint") : undefined
-                        }
-                    />
+                <NumberField
+                    label={t("shapes:coordinates.segment2")}
+                    field={leg1Length}
+                    readOnly={readOnly || lengthsLinked}
+                    readOnlyHint={
+                        lengthsLinked ? t("shapes:coordinates.segment2LinkedHint") : undefined
+                    }
+                />
 
-                    <LabeledSelect
-                        label={t("coordinates.unit")}
-                        value={lengthUnit}
-                        items={LENGTH_UNIT_ITEMS}
-                        onChange={setLengthUnit}
-                    />
-                </HStack>
+                <LabeledSelect
+                    label={t("shapes:coordinates.unit")}
+                    value={lengthUnit}
+                    items={LENGTH_UNIT_ITEMS}
+                    onChange={setLengthUnit}
+                />
 
                 <Checkbox.Root
+                    size="xs"
                     checked={lengthsLinked}
                     readOnly={readOnly}
                     onCheckedChange={(e) => {
@@ -234,42 +237,35 @@ export function AngleInput({
                 >
                     <Checkbox.HiddenInput />
                     <Checkbox.Control borderColor="fg.muted" />
-                    <Checkbox.Label fontSize="sm" fontWeight="normal" color="fg.muted">
-                        {t("coordinates.matchLengths")}
+                    <Checkbox.Label textStyle="xs" fontWeight="normal" color="fg.muted">
+                        {t("shapes:coordinates.matchLengths")}
                     </Checkbox.Label>
                 </Checkbox.Root>
             </VStack>
 
-            <HStack w="full" alignItems="end">
+            <VStack w="full" gap="2" alignItems="stretch">
                 <NumberField
-                    grow
-                    label={t("coordinates.segment1Bearing")}
+                    label={t("shapes:coordinates.segment1Bearing")}
                     field={leg0BearingInput}
                     readOnly={readOnly}
                 />
                 <NumberField
-                    grow
-                    label={t("coordinates.segment2Bearing")}
+                    label={t("shapes:coordinates.segment2Bearing")}
                     field={leg1BearingInput}
                     readOnly={readOnly}
                 />
-            </HStack>
-
-            <HStack w="full" alignItems="end">
                 <NumberField
-                    grow
-                    label={t("coordinates.angle")}
+                    label={t("shapes:coordinates.angle")}
                     field={angleInput}
                     readOnly={readOnly}
                 />
                 <LabeledSelect
-                    grow
-                    label={t("coordinates.angleUnit")}
+                    label={t("shapes:coordinates.angleUnit")}
                     value={angleUnit}
                     items={angleUnits}
                     onChange={setAngleUnit}
                 />
-            </HStack>
+            </VStack>
         </>
     );
 }
@@ -277,14 +273,11 @@ export function AngleInput({
 function NumberField({
     label,
     field,
-    grow,
     readOnly,
     readOnlyHint,
 }: {
     label: string;
     field: ReturnType<typeof useNumericInput>;
-    /** Grow to share the row's width evenly with sibling `grow` fields. */
-    grow?: boolean;
     /**
      * Render non-editable — e.g. a value driven by another field. Deliberately `readOnly` rather
      * than `disabled`: the value is still meaningful, so it stays focusable, copyable, and in the
@@ -294,25 +287,30 @@ function NumberField({
     /** Why the field is read-only. Announced via `aria-describedby` while `readOnly` is set. */
     readOnlyHint?: string;
 }) {
-    const inputId = useId();
     const hintId = useId();
     const describedBy = readOnly && readOnlyHint ? hintId : undefined;
     return (
-        <Field.Root flex={grow ? "1" : undefined} readOnly={readOnly}>
-            <Field.Label htmlFor={inputId} color="fg.muted" textStyle="xs">
-                {label}
-            </Field.Label>
-            <NumberInput.Root
-                ids={{ input: inputId }}
-                min={0}
-                readOnly={readOnly}
-                width={grow ? "full" : undefined}
-                {...field}
+        <Field.Root readOnly={readOnly}>
+            <PanelField
+                controlWidth="wide"
+                label={label}
+                inset={false}
+                hint={
+                    describedBy && <VisuallyHidden id={describedBy}>{readOnlyHint}</VisuallyHidden>
+                }
             >
-                {!readOnly && <NumberInput.Control />}
-                <NumberInput.Input aria-describedby={describedBy} />
-            </NumberInput.Root>
-            {describedBy && <VisuallyHidden id={describedBy}>{readOnlyHint}</VisuallyHidden>}
+                <NumberInput.Root
+                    size="panel"
+                    variant="flushed"
+                    min={0}
+                    readOnly={readOnly}
+                    w="full"
+                    {...field}
+                >
+                    {!readOnly && <NumberInput.Control />}
+                    <NumberInput.Input aria-describedby={describedBy} />
+                </NumberInput.Root>
+            </PanelField>
         </Field.Root>
     );
 }
@@ -322,28 +320,25 @@ function LabeledSelect<T extends string>({
     value,
     items,
     onChange,
-    grow,
 }: {
     label: string;
     value: T;
     items: { label: string; value: T }[];
     onChange: (value: T) => void;
-    /** Grow to share the row's width evenly with sibling `grow` fields. */
-    grow?: boolean;
 }) {
     return (
-        <Field.Root flex={grow ? "1" : undefined}>
-            <Field.Label color="fg.muted" textStyle="xs" gap="1">
-                {label}
-            </Field.Label>
-            <OcSelect
-                value={value}
-                items={items}
-                size="md"
-                variant="outline"
-                controlProps={{ bg: "transparent" }}
-                onValueChange={(v) => onChange(v as T)}
-            />
+        <Field.Root>
+            <PanelField controlWidth="wide" label={label} inset={false}>
+                <Box w="full">
+                    <OcSelect
+                        value={value}
+                        items={items}
+                        size="panel"
+                        variant="flushed"
+                        onValueChange={(v) => onChange(v as T)}
+                    />
+                </Box>
+            </PanelField>
         </Field.Root>
     );
 }

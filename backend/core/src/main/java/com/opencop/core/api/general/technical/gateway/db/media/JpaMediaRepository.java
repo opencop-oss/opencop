@@ -7,14 +7,17 @@ import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.api.general.ports.usecase.media.MediaListFilter;
 import com.opencop.core.api.general.ports.usecase.media.MediaPage;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.technical.gateway.db.media.MediaAttachmentEntity;
 import com.opencop.core.sdk.technical.gateway.db.media.MediaAttachmentJpaRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -36,10 +39,10 @@ public class JpaMediaRepository implements MediaRepository {
 
   @Override
   @Transactional
-  public MediaRecord save(MediaRecord record) {
+  public MediaRecord save(MediaRecord mediaRecord) {
     // media_attachment must be inserted before media_file (FK constraint)
-    var attachment = toAttachmentEntity(record);
-    var entity = toEntity(record);
+    var attachment = toAttachmentEntity(mediaRecord);
+    var entity = toEntity(mediaRecord);
     attachmentJpa.save(attachment);
     jpa.save(entity);
     // open-in-view binds a single EntityManager to the HTTP request, so the L1 cache survives
@@ -50,7 +53,7 @@ public class JpaMediaRepository implements MediaRepository {
     entityManager.flush();
     entityManager.detach(entity);
     entityManager.detach(attachment);
-    return record;
+    return mediaRecord;
   }
 
   @Override
@@ -88,10 +91,20 @@ public class JpaMediaRepository implements MediaRepository {
   @Override
   @Transactional
   public void deleteById(UUID id) {
+    // media_file.thumbnail_of has no ON DELETE CASCADE, so thumbnails go first.
+    for (var thumbnail : jpa.findByThumbnailOf(id)) {
+      deleteFileAndAttachment(thumbnail.getId());
+    }
+    deleteFileAndAttachment(id);
+  }
+
+  private void deleteFileAndAttachment(UUID id) {
     // media_file (child) deleted first so FK to media_attachment is released,
     // then media_attachment deletion cascades to event_attachment.
     jpa.deleteById(id);
+    jpa.flush();
     attachmentJpa.deleteById(id);
+    attachmentJpa.flush();
   }
 
   @Override
@@ -104,6 +117,22 @@ public class JpaMediaRepository implements MediaRepository {
   @Transactional(readOnly = true)
   public List<MediaRecord> findThumbnailsOf(UUID originalMediaId) {
     return jpa.findByThumbnailOf(originalMediaId).stream()
+        .map(JpaMediaRepository::toRecord)
+        .toList();
+  }
+
+  @Override
+  @Transactional
+  public void markReady(UUID id) {
+    jpa.findById(id)
+        .orElseThrow(() -> new IllegalStateException("Media not found: " + id))
+        .setStatus(MediaStatus.READY);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<MediaRecord> findUploadingBefore(Instant before, int limit) {
+    return jpa.findByStatusCreatedBefore(MediaStatus.UPLOADING, before, Limit.of(limit)).stream()
         .map(JpaMediaRepository::toRecord)
         .toList();
   }
@@ -129,6 +158,7 @@ public class JpaMediaRepository implements MediaRepository {
     e.setMimeType(r.mimeType());
     e.setAttributes(r.attributes());
     e.setThumbnailOf(r.thumbnailOf());
+    e.setStatus(r.status());
     return e;
   }
 
@@ -147,6 +177,7 @@ public class JpaMediaRepository implements MediaRepository {
         e.getMimeType(),
         e.getAttributes(),
         e.getThumbnailOf(),
-        a.getUsage());
+        a.getUsage(),
+        e.getStatus());
   }
 }

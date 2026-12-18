@@ -11,6 +11,7 @@ import com.opencop.core.sdk.business.model.integration.connection.settings.Setti
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.security.NoSecurity;
 import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,8 +30,9 @@ class ConnectorCreationContextTest {
   @Test
   void retainsTheExactOptionalIntegrationReference() {
     var withIntegration =
-        new ConnectorCreationContext(SOURCE_ID, SPEC, INTEGRATION, Optional.empty());
-    var withoutIntegration = new ConnectorCreationContext(SOURCE_ID, SPEC, null, Optional.empty());
+        new ConnectorCreationContext(SOURCE_ID, SPEC, INTEGRATION, Optional.empty(), List.of());
+    var withoutIntegration =
+        new ConnectorCreationContext(SOURCE_ID, SPEC, null, Optional.empty(), List.of());
 
     assertThat(withIntegration.integration()).isEqualTo(INTEGRATION);
     assertThat(withoutIntegration.integration()).isNull();
@@ -39,10 +41,12 @@ class ConnectorCreationContextTest {
   @Test
   void rejectsMissingRequiredValues() {
     assertThatNullPointerException()
-        .isThrownBy(() -> new ConnectorCreationContext(null, SPEC, null, Optional.empty()))
+        .isThrownBy(
+            () -> new ConnectorCreationContext(null, SPEC, null, Optional.empty(), List.of()))
         .withMessage("sourceId");
     assertThatNullPointerException()
-        .isThrownBy(() -> new ConnectorCreationContext(SOURCE_ID, null, null, Optional.empty()))
+        .isThrownBy(
+            () -> new ConnectorCreationContext(SOURCE_ID, null, null, Optional.empty(), List.of()))
         .withMessage("spec");
   }
 
@@ -51,7 +55,8 @@ class ConnectorCreationContextTest {
     var overrides = new SettingsOverrides(Map.of("presence", Map.of("callsign", "Alpha")));
 
     var context =
-        new ConnectorCreationContext(SOURCE_ID, SPEC, INTEGRATION, Optional.of(overrides));
+        new ConnectorCreationContext(
+            SOURCE_ID, SPEC, INTEGRATION, Optional.of(overrides), List.of());
 
     assertThat(context.overrides()).contains(overrides);
   }
@@ -59,7 +64,8 @@ class ConnectorCreationContextTest {
   @Test
   void rejectsMissingOverrides() {
     assertThatNullPointerException()
-        .isThrownBy(() -> new ConnectorCreationContext(SOURCE_ID, SPEC, INTEGRATION, null))
+        .isThrownBy(
+            () -> new ConnectorCreationContext(SOURCE_ID, SPEC, INTEGRATION, null, List.of()))
         .withMessage("overrides");
   }
 }

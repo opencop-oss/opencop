@@ -124,12 +124,13 @@ class JsonExtractorTest {
     DynamicMapper profile = profileWithRecordPointer("/Tracks/0");
     JsonExtractor extractor = JsonExtractor.fromProfile(profile);
 
-    JsonNode record = extractor.selectRecords(bytes(JSON), profile).getFirst();
+    JsonNode recordNode = extractor.selectRecords(bytes(JSON), profile).getFirst();
 
     MappingRule badRule = ruleWithPointer("Lat"); // invalid pointer
 
     MapperEngineException ex =
-        assertThrows(MapperEngineException.class, () -> extractor.selectString(record, badRule));
+        assertThrows(
+            MapperEngineException.class, () -> extractor.selectString(recordNode, badRule));
 
     assertEquals("JSON_POINTER_COMPILE_ERROR", ex.getCode());
   }
@@ -153,9 +154,9 @@ class JsonExtractorTest {
     DynamicMapper profile = profileWithRecordPointer("/Tracks/0");
     JsonExtractor extractor = JsonExtractor.fromProfile(profile);
 
-    JsonNode record = extractor.selectRecords(bytes(JSON), profile).getFirst();
+    JsonNode recordNode = extractor.selectRecords(bytes(JSON), profile).getFirst();
 
-    byte[] out = extractor.toBytes(record);
+    byte[] out = extractor.toBytes(recordNode);
 
     assertNotNull(out);
     String text = new String(out, StandardCharsets.UTF_8);

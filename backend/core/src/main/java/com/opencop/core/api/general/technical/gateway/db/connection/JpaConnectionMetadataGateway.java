@@ -31,15 +31,21 @@ public class JpaConnectionMetadataGateway implements ConnectionMetadataGateway {
 
   @Override
   public ConnectionMetadata lockById(UUID sourceId) {
-    var entity =
-        entityManager.find(
-            PatchableDataSourceEntity.class, sourceId, LockModeType.PESSIMISTIC_WRITE);
+    return read(sourceId, LockModeType.PESSIMISTIC_WRITE);
+  }
+
+  @Override
+  public ConnectionMetadata findById(UUID sourceId) {
+    return read(sourceId, LockModeType.NONE);
+  }
+
+  private ConnectionMetadata read(UUID sourceId, LockModeType lock) {
+    var entity = entityManager.find(PatchableDataSourceEntity.class, sourceId, lock);
     if (entity == null) {
       throw new GlobalOpenCopException("Data source not found: " + sourceId, HttpStatus.NOT_FOUND);
     }
     // open-in-view keeps one EntityManager for the whole request, so a row an earlier transaction
-    // of the request loaded comes back with the fields it was loaded with: re-read them under the
-    // lock.
+    // of the request loaded comes back with the fields it was loaded with: re-read them.
     entityManager.refresh(entity);
     return entity.toMetadata();
   }

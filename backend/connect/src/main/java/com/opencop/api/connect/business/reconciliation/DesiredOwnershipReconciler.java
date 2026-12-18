@@ -39,6 +39,7 @@ public class DesiredOwnershipReconciler {
   private final SourceRestartEpochReader restartEpochReader;
   private final DesiredStateOutagePolicy outagePolicy;
   private final AtomicBoolean running = new AtomicBoolean(false);
+  private final AtomicBoolean rerunRequested = new AtomicBoolean(false);
   // Mutable reconciliation state below is serialized by reconcileOnce() through the running guard.
   // Per-source terminal recovery backoff. recoveryMinInterval is intentionally distinct from the
   // scheduler tick interval, and is usually longer, so one flapping source is not restarted every
@@ -149,17 +150,38 @@ public class DesiredOwnershipReconciler {
     return reconcileOnce(ReconciliationMode.NORMAL);
   }
 
+  /**
+   * A normal pass asked for while another runs is run once that one ends, by whichever caller holds
+   * the guard then: the running pass may have read desired state before the change that asked for
+   * it committed. Requests made meanwhile share that one extra pass. A full pass asked for while
+   * another runs is skipped, as its caller tries it again on its own schedule.
+   */
   public ReconciliationResult reconcileOnce(ReconciliationMode mode) {
-    if (!running.compareAndSet(false, true)) {
-      log.debug("Desired ownership reconciliation already running for {}", instanceId);
-      return ReconciliationResult.skippedResult();
+    var requested = mode == null ? ReconciliationMode.NORMAL : mode;
+    if (requested == ReconciliationMode.NORMAL) {
+      rerunRequested.set(true);
     }
-
-    try {
-      return doReconcileOnce(mode == null ? ReconciliationMode.NORMAL : mode);
-    } finally {
-      running.set(false);
+    var result = ReconciliationResult.skippedResult();
+    var next = requested;
+    while (running.compareAndSet(false, true)) {
+      try {
+        if (next == ReconciliationMode.NORMAL && !rerunRequested.getAndSet(false)) {
+          return result;
+        }
+        if (next == ReconciliationMode.FULL) {
+          rerunRequested.set(false);
+        }
+        result = doReconcileOnce(next);
+      } finally {
+        running.set(false);
+      }
+      if (!rerunRequested.get()) {
+        return result;
+      }
+      next = ReconciliationMode.NORMAL;
     }
+    log.debug("Desired ownership reconciliation already running for {}", instanceId);
+    return result;
   }
 
   private ReconciliationResult doReconcileOnce(ReconciliationMode mode) {
@@ -302,7 +324,7 @@ public class DesiredOwnershipReconciler {
 
       if (!shouldRecover(runtime.state())) {
         lifecycleService.applyDesiredAccess(desired.source());
-        applyDesiredSettings(desired);
+        applyDesiredBehavior(desired);
         clearRecoveryAttempt(sourceId);
         return SourceReconciliationResult.none();
       }
@@ -324,18 +346,20 @@ public class DesiredOwnershipReconciler {
   }
 
   /**
-   * Swaps a running connector's behavior plan when its effective settings changed. Settings never
-   * restart the socket, so a failure here is logged and leaves the runtime, its restart epoch and
+   * Brings a running connector's integration behavior in line with its desired settings. That never
+   * restarts the socket, so a failure here is logged and leaves the runtime, its restart epoch and
    * its recovery schedule untouched.
    */
-  private void applyDesiredSettings(DesiredSocketSource desired) {
+  private void applyDesiredBehavior(DesiredSocketSource desired) {
     try {
-      if (lifecycleService.applyDesiredSettings(desired)) {
-        log.info("Applied changed integration settings to connection {}", desired.id());
+      if (lifecycleService.applyDesiredBehavior(desired)) {
+        log.info(
+            "Applied changed integration settings or extension records to connection {}",
+            desired.id());
       }
     } catch (Exception e) {
       log.warn(
-          "Could not apply integration settings to connection {}: {}",
+          "Could not apply integration settings or extension records to connection {}: {}",
           desired.id(),
           e.getMessage(),
           e);

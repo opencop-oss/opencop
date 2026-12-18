@@ -21,11 +21,12 @@
  * reactions — down with it.
  *
  * Host-internal. A plugin that needs "tell me when an edit ends" gets a
- * `PluginContext` capability through the plugin-capabilities checklist, not
+ * `PluginInstallContext` capability through the growing-the-surface checklist, not
  * this list.
  */
 import Logger from "js-logger";
 import type { DrawSession, EditSession } from "./session";
+import type { RuntimeState } from "../state";
 
 const logger = Logger.get("interaction");
 
@@ -67,13 +68,14 @@ export type SessionLifecycleEvent =
 
 export type SessionLifecycleListener = (event: SessionLifecycleEvent) => void;
 
-const listeners = new Set<SessionLifecycleListener>();
-
 /** Hear every session-lifecycle event until the returned disposer runs. */
-export function subscribeSessionLifecycle(listener: SessionLifecycleListener): () => void {
-    listeners.add(listener);
+export function subscribeSessionLifecycle(
+    rt: RuntimeState,
+    listener: SessionLifecycleListener,
+): () => void {
+    rt.lifecycleListeners.add(listener);
     return () => {
-        listeners.delete(listener);
+        rt.lifecycleListeners.delete(listener);
     };
 }
 
@@ -81,9 +83,9 @@ export function subscribeSessionLifecycle(listener: SessionLifecycleListener): (
  * Deliver one event to every subscriber, synchronously, in subscription
  * order. For the commands — nothing else emits.
  */
-export function emitSessionLifecycle(event: SessionLifecycleEvent): void {
+export function emitSessionLifecycle(rt: RuntimeState, event: SessionLifecycleEvent): void {
     // A copy: a listener may unsubscribe (itself or another) while we iterate.
-    for (const listener of [...listeners]) {
+    for (const listener of [...rt.lifecycleListeners]) {
         try {
             listener(event);
         } catch (err) {

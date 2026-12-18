@@ -3,7 +3,7 @@
 
 import { Accordion, Alert, Flex, HStack, Icon, IconButton, Text } from "@chakra-ui/react";
 import type { MappedRecord, MappingError, MappingResponse, MappingWarning } from "@opencop/api";
-import { JsonTreeView, Tooltip } from "@opencop/ui";
+import { JsonTreeView, OcTooltip } from "@opencop/ui";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -311,7 +311,7 @@ function PreviewAccordion({
                                         })}
                                     </Text>
                                     <HStack gap="0.5" ms="auto">
-                                        <Tooltip content={t("mapperBuilder.previousRecord")}>
+                                        <OcTooltip content={t("mapperBuilder.previousRecord")}>
                                             <IconButton
                                                 aria-label={t("mapperBuilder.previousRecord")}
                                                 size="2xs"
@@ -321,14 +321,14 @@ function PreviewAccordion({
                                             >
                                                 <LuChevronLeft />
                                             </IconButton>
-                                        </Tooltip>
+                                        </OcTooltip>
                                         <Text fontSize="xs" color="fg.subtle">
                                             {t("mapperBuilder.recordXOfY", {
                                                 current: currentPage + 1,
                                                 total: totalRecords,
                                             })}
                                         </Text>
-                                        <Tooltip content={t("mapperBuilder.nextRecord")}>
+                                        <OcTooltip content={t("mapperBuilder.nextRecord")}>
                                             <IconButton
                                                 aria-label={t("mapperBuilder.nextRecord")}
                                                 size="2xs"
@@ -338,7 +338,7 @@ function PreviewAccordion({
                                             >
                                                 <LuChevronRight />
                                             </IconButton>
-                                        </Tooltip>
+                                        </OcTooltip>
                                     </HStack>
                                 </HStack>
 

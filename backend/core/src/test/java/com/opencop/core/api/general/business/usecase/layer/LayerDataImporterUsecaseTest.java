@@ -3,11 +3,11 @@
 
 package com.opencop.core.api.general.business.usecase.layer;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -21,8 +21,6 @@ import com.opencop.core.api.general.business.model.audit.AuditEntry.EntityType;
 import com.opencop.core.api.general.business.model.audit.AuditEntry.Operation;
 import com.opencop.core.api.general.business.model.audit.AuditEvent;
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
-import com.opencop.core.api.general.ports.gateway.media.LayerMediaRepository;
-import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.api.general.technical.model.data.DataImportRequest;
 import com.opencop.core.api.iam.ports.usecase.access.layer.LayerManager;
 import com.opencop.core.sdk.business.model.iam.access.Layer;
@@ -36,11 +34,12 @@ import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.iam.AccessRepository;
 import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
-import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerLifecycleState;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
 import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders;
+import java.io.InputStream;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,10 +60,7 @@ class LayerDataImporterUsecaseTest {
   private AccessRepository<LayerRole> layerAccess;
   private LayerManager<Layer, LayerMember> layerManager;
   private MessageBrokerProducer<byte[]> brokerProducer;
-  private MediaStore mediaStore;
   private BlobClient blobClient;
-  private MediaRepository mediaRepository;
-  private LayerMediaRepository layerMediaRepository;
   private ObjectMapper objectMapper;
   private LayerImportProperties properties;
   private AuditRecorder auditRecorder;
@@ -76,10 +72,7 @@ class LayerDataImporterUsecaseTest {
     layerAccess = mock(AccessRepository.class);
     layerManager = mock(LayerManager.class);
     brokerProducer = mock(MessageBrokerProducer.class);
-    mediaStore = mock(MediaStore.class);
     blobClient = mock(BlobClient.class);
-    mediaRepository = mock(MediaRepository.class);
-    layerMediaRepository = mock(LayerMediaRepository.class);
     objectMapper = mock(ObjectMapper.class);
     auditRecorder = mock(AuditRecorder.class);
     properties = new LayerImportProperties();
@@ -90,10 +83,7 @@ class LayerDataImporterUsecaseTest {
             mapperService,
             layerAccess,
             brokerProducer,
-            mediaStore,
             blobClient,
-            mediaRepository,
-            layerMediaRepository,
             objectMapper,
             properties,
             layerManager,
@@ -166,7 +156,34 @@ class LayerDataImporterUsecaseTest {
     verify(brokerProducer).send(eq(new byte[] {9, 9}), headersCaptor.capture());
     assertEquals(
         LAYER_ID.toString(), headersCaptor.getValue().get(OpencopKafkaHeaders.LAYER_ID.getName()));
-    verify(mediaStore, never()).upload(any(), any(), anyLong(), any(), any());
+  }
+
+  /** The processor keeps a KMZ's icons as it maps it, so the KMZ goes as it came. */
+  @Test
+  void importData_sendsAKmzWholeForTheProcessorToKeepItsIcons() throws Exception {
+    var kmz = new byte[] {'P', 'K', 3, 4, 1, 2, 3};
+    var request =
+        new DataImportRequest(MAPPER_ID, kmz, "overlay.kmz", "application/vnd.google-earth.kmz");
+    when(mapperService.getLatestMapperProfileMeta(MAPPER_ID)).thenReturn(ingressMapper());
+    when(layerAccess.userRole(USER_ID, LAYER_ID)).thenReturn(LayerRole.ADMIN);
+    when(objectMapper.writeValueAsBytes(any(ImportEnvelope.class))).thenReturn(new byte[] {9});
+
+    usecase.importData(ACTOR, LAYER_ID, request);
+
+    var uploaded = ArgumentCaptor.forClass(InputStream.class);
+    verify(blobClient).upload(any(), uploaded.capture());
+    assertArrayEquals(kmz, uploaded.getValue().readAllBytes());
+    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
+    verify(brokerProducer).send(any(), headersCaptor.capture());
+    assertEquals(
+        Set.of(
+            OpencopKafkaHeaders.CONTENT_KIND.getName(),
+            OpencopKafkaHeaders.SOURCE_ID.getName(),
+            OpencopKafkaHeaders.LAYER_ID.getName(),
+            OpencopKafkaHeaders.OBJECT_ID.getName(),
+            OpencopKafkaHeaders.MAPPER_ID.getName(),
+            OpencopKafkaHeaders.IMPORT_ID.getName()),
+        headersCaptor.getValue().keySet());
   }
 
   /**
@@ -232,9 +249,6 @@ class LayerDataImporterUsecaseTest {
 
     assertEquals(HttpStatus.CONFLICT, exception.getHttpStatus());
     verify(blobClient, never()).upload(any(), any());
-    verify(mediaStore, never()).upload(any(), any(), anyLong(), any(), any());
-    verify(mediaRepository, never()).save(any());
-    verify(layerMediaRepository, never()).save(any(), any());
     verify(brokerProducer, never()).send(any(), any());
   }
 
@@ -259,9 +273,6 @@ class LayerDataImporterUsecaseTest {
 
     assertEquals(HttpStatus.CONFLICT, exception.getHttpStatus());
     verify(blobClient, never()).upload(any(), any());
-    verify(mediaStore, never()).upload(any(), any(), anyLong(), any(), any());
-    verify(mediaRepository, never()).save(any());
-    verify(layerMediaRepository, never()).save(any(), any());
     verify(brokerProducer, never()).send(any(), any());
   }
 

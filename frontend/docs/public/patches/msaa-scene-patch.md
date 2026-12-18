@@ -1,10 +1,10 @@
-# @deck.gl/core@9.3.1 — MSAA post-process scene patch
+# @deck.gl/core@9.3.11 — MSAA post-process scene patch
 
-- **Patch file:** `patches/@deck.gl+core+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+core+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/core/src/lib/deck-renderer.ts` (+ built `dist/lib/deck-renderer.js`)
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 6/24/2026
-- **Last reviewed against upstream:** 7/16/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issues**:
     1. [\[Bug\] PostProcessEffects do not have MSAA (WebGL)](https://github.com/visgl/deck.gl/issues/10404) (Open)
     2. [\[Question/Bug\]: Texture.samples ignored in WebGL backend – no MSAA for offscreen Framebuffers](https://github.com/visgl/luma.gl/issues/2702) (Closed)

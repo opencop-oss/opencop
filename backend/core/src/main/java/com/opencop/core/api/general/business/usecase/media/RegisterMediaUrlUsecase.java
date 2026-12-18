@@ -80,11 +80,11 @@ public class RegisterMediaUrlUsecase implements RegisterMediaUrl {
     }
 
     var mediaUrlId = UUID.randomUUID();
-    var record =
+    var mediaUrlRecord =
         new MediaUrlRecord(
             mediaUrlId, storedUrl, kind, access, userId, userId, Instant.now(), usage);
 
-    var saved = mediaUrlRepository.save(record);
+    var saved = mediaUrlRepository.save(mediaUrlRecord);
     // No url: it may carry a signed/tokenized query string (e.g. an HLS auth token).
     log.debug(
         "URL media registered: id={}, streamKind={}, usage={}, userId={}",

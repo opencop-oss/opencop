@@ -37,7 +37,7 @@ import com.opencop.websocket.business.usecase.notification.UserNotificationHandl
 import com.opencop.websocket.business.usecase.watchbox.WatchboxSubscribeAccessPolicy;
 import com.opencop.websocket.ports.business.usecase.event.EventHandler;
 import com.opencop.websocket.ports.business.usecase.event.LiveEventAccessAuthorizer;
-import com.opencop.websocket.ports.business.usecase.event.UserEventHandler;
+import com.opencop.websocket.ports.business.usecase.event.SessionEventHandler;
 import com.opencop.websocket.ports.business.usecase.history.HistoryEventHandler;
 import com.opencop.websocket.ports.business.usecase.notification.NotificationHandler;
 import com.opencop.websocket.ports.business.usecase.watchbox.WatchboxSubscribeAuthorizer;
@@ -46,12 +46,16 @@ import com.opencop.websocket.ports.gateway.history.HistoricalChunkPayloadGateway
 import com.opencop.websocket.ports.gateway.iam.LiveEventResourceAccessGateway;
 import com.opencop.websocket.ports.gateway.watchbox.WatchboxAccessGateway;
 import com.opencop.websocket.ports.gateway.websocket.SocketProducer;
+import com.opencop.websocket.technical.concurrent.OrderedLane;
 import com.opencop.websocket.technical.gateway.history.RedisHistoricalChunkPayloadGateway;
 import com.opencop.websocket.technical.gateway.iam.SdkLiveEventResourceAccessGateway;
 import com.opencop.websocket.technical.gateway.watchbox.DatabaseWatchboxAccessGateway;
+import com.opencop.websocket.technical.gateway.websocket.EventTopicSubscriber;
 import com.opencop.websocket.technical.gateway.websocket.WebSocketProducer;
 import com.opencop.websocket.technical.spring.websocket.OCMPMessagingTemplate;
 import com.opencop.websocket.technical.spring.websocket.SessionExpiryKiller;
+import com.opencop.websocket.technical.spring.websocket.SessionLanes;
+import com.opencop.websocket.technical.spring.websocket.SessionSubscriptionRevoker;
 import com.opencop.websocket.technical.spring.websocket.UserSessionFactory;
 import com.opencop.websocket.technical.spring.websocket.WsSessionRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -61,6 +65,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Bean;
@@ -125,6 +130,23 @@ public class AppConfig {
       ObjectProvider<RedisSessionRepository> sessionRepositoryProvider,
       UserSessionFactory userSessionFactory) {
     return new WsSessionRegistry(sessionRepositoryProvider.getIfAvailable(), userSessionFactory);
+  }
+
+  @Bean
+  SessionSubscriptionRevoker subscriptionRevoker(
+      WsSessionRegistry registry,
+      SessionExpiryKiller sessionExpiryKiller,
+      MeterRegistry meterRegistry) {
+    return new SessionSubscriptionRevoker(registry, sessionExpiryKiller, meterRegistry);
+  }
+
+  @Bean
+  SessionLanes sessionLanes(
+      OrderedLane orderedLane,
+      WsSessionRegistry registry,
+      OCMPMessagingTemplate ocmpTemplate,
+      SessionSubscriptionRevoker subscriptionRevoker) {
+    return new SessionLanes(orderedLane, registry, ocmpTemplate, subscriptionRevoker);
   }
 
   @Bean
@@ -212,12 +234,22 @@ public class AppConfig {
   }
 
   @Bean("retrieveAllEventsHandler")
-  UserEventHandler<String> createOnConnectEventHandler(
+  SessionEventHandler<String> createOnConnectEventHandler(
       final GeoEventReader reader,
       final SocketProducer webSocketProducer,
       final ObjectMapper objectMapper) {
     return WebSocketEventHandlerFactory.onConnectEventHandler(
         reader, webSocketProducer, objectMapper);
+  }
+
+  /**
+   * Sends the cached first load to a session that subscribes to a source's event topic. It has no
+   * order, so it runs after the topic's ordered subscribers, on the subscribing thread.
+   */
+  @Bean
+  EventTopicSubscriber firstLoadSubscriber(
+      @Qualifier("retrieveAllEventsHandler") SessionEventHandler<String> retrieveAllEventsHandler) {
+    return retrieveAllEventsHandler::handle;
   }
 
   @Bean

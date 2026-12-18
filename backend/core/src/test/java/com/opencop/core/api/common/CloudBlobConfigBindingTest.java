@@ -4,12 +4,14 @@
 package com.opencop.core.api.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobServiceClient;
+import com.opencop.core.sdk.model.media.MediaDelivery;
 import com.opencop.core.sdk.ports.gateway.blob.BlobClient;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import com.opencop.core.sdk.technical.gateway.blob.BlobConfig;
@@ -19,6 +21,7 @@ import com.opencop.core.sdk.technical.gateway.blob.azure.AzureProperties;
 import com.opencop.core.sdk.technical.gateway.media.azure.AzureBlobMediaStore;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -26,7 +29,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.test.util.ReflectionTestUtils;
 
 class CloudBlobConfigBindingTest {
 
@@ -34,6 +36,9 @@ class CloudBlobConfigBindingTest {
       "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
   private static final String INTERNAL_ENDPOINT = "http://azurite:10000/devstoreaccount1";
   private static final String PUBLIC_ENDPOINT = "http://localhost:10000/devstoreaccount1";
+  private static final String BLOB_PATH = "media/2026/11/05/icon.png";
+  private static final String BLOB_URL_PATH = "/opencop-common/" + BLOB_PATH;
+  private static final String SAS = "sv=2026-06-06&sp=r&sig=signed";
 
   private final ApplicationContextRunner contextRunner =
       new ApplicationContextRunner()
@@ -72,12 +77,13 @@ class CloudBlobConfigBindingTest {
               var blobClient = context.getBean(BlobClient.class);
               assertThat(blobClient).isInstanceOf(AzureBlobStorageClient.class);
 
+              assertThat(blobClient.readLink(BLOB_PATH, "icon.png", Duration.ofMinutes(5)))
+                  .hasToString(PUBLIC_ENDPOINT + BLOB_URL_PATH + "?" + SAS);
+
               var mediaStore = context.getBean(MediaStore.class);
               assertThat(mediaStore).isInstanceOf(AzureBlobMediaStore.class);
-              assertThat(ReflectionTestUtils.getField(mediaStore, "internalEndpoint"))
-                  .isEqualTo(INTERNAL_ENDPOINT);
-              assertThat(ReflectionTestUtils.getField(mediaStore, "publicEndpoint"))
-                  .isEqualTo(PUBLIC_ENDPOINT);
+              assertThat(mediaStore.resolve(BLOB_PATH, new MediaDelivery(false, null, false, null)))
+                  .isEqualTo(PUBLIC_ENDPOINT + BLOB_URL_PATH + "?" + SAS);
             });
   }
 
@@ -96,7 +102,8 @@ class CloudBlobConfigBindingTest {
 
           var mediaStore = context.getBean(MediaStore.class);
           assertThat(mediaStore).isInstanceOf(AzureBlobMediaStore.class);
-          assertThat(ReflectionTestUtils.getField(mediaStore, "publicEndpoint")).isEqualTo("");
+          assertThat(mediaStore.resolve(BLOB_PATH, new MediaDelivery(false, null, false, null)))
+              .isEqualTo(INTERNAL_ENDPOINT + BLOB_URL_PATH + "?" + SAS);
         });
   }
 
@@ -109,7 +116,11 @@ class CloudBlobConfigBindingTest {
     public BlobServiceClient blobServiceClient(AzureProperties azureProperties) {
       var blobServiceClient = mock(BlobServiceClient.class);
       var containerClient = mock(BlobContainerClient.class);
+      var blob = mock(com.azure.storage.blob.BlobClient.class);
       when(blobServiceClient.getBlobContainerClient(anyString())).thenReturn(containerClient);
+      when(containerClient.getBlobClient(anyString())).thenReturn(blob);
+      when(blob.getBlobUrl()).thenReturn(INTERNAL_ENDPOINT + BLOB_URL_PATH);
+      when(blob.generateSas(any())).thenReturn(SAS);
       return blobServiceClient;
     }
   }

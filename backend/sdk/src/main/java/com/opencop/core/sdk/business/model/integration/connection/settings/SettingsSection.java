@@ -25,6 +25,37 @@ public record SettingsSection(String name, String label, List<SettingsField> fie
         throw new IllegalArgumentException("Duplicate settings field " + name + "." + field.name());
       }
     }
+    requireValidControls(name, fields);
+  }
+
+  /**
+   * Each switch may control only declared, non-BOOLEAN fields of this section, and each field
+   * answers to at most one switch, so a client always knows which switch disables it.
+   */
+  private static void requireValidControls(String section, List<SettingsField> fields) {
+    var controlled = new HashSet<String>();
+    for (var field : fields) {
+      if (!(field instanceof SettingsField.BooleanField toggle)) {
+        continue;
+      }
+      for (var target : toggle.controls()) {
+        var declared =
+            fields.stream().filter(candidate -> candidate.name().equals(target)).findFirst();
+        if (declared.isEmpty() || declared.get() instanceof SettingsField.BooleanField) {
+          throw new IllegalArgumentException(
+              "Switch "
+                  + SettingsField.path(section, toggle.name())
+                  + " must control a declared non-BOOLEAN field of its section: "
+                  + target);
+        }
+        if (!controlled.add(target)) {
+          throw new IllegalArgumentException(
+              "Settings field "
+                  + SettingsField.path(section, target)
+                  + " is controlled by more than one switch");
+        }
+      }
+    }
   }
 
   public Optional<SettingsField> field(String fieldName) {

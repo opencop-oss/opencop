@@ -1,33 +1,30 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { VStack, Flex, Box, HStack, Text } from "@chakra-ui/react";
+import { VStack, Flex, Text } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
-import {
-    AccentHeading,
-    SearchInput,
-    ResourceTypeFilterTab,
-    ResizeHandle,
-    Divider,
-    computeFlexSizes,
-} from "@opencop/ui";
+import { Fragment, useCallback, useMemo, useState } from "react";
+import { PanelHeader, ResourceTypeFilterTab, PanelSections, Divider } from "@opencop/ui";
 import type { ResourceTypeFilterOption } from "@opencop/ui";
 import { useHistoricalMode } from "~/features/historical/data-plane/historical.store";
 import { layerQueries } from "~/features/layers/layers.queries";
 import { layerGroupQueries } from "~/features/layer-groups/layer-groups.queries";
 import { dataSourceQueries } from "~/features/data-sources/data-sources.queries";
-import { useFilterPanelStore } from "./filter-panel.store";
+import { usePanelHeights } from "~/features/mapbar/panel-sections.store";
+import { LAYERS_AND_SOURCES_PANEL_ID, useFilterPanelStore } from "./filter-panel.store";
 import { dataSourceMatchesSearch, isOffered } from "./panel-exclusion.util";
 import { usePanelExcludedIds } from "./use-panel-excluded-ids.hook";
 import type { SortOrder, VisibilityFilter } from "./filter-panel.store";
 import { useShallow } from "zustand/react/shallow";
-import { FilterSection } from "./FilterSection";
+import { useFilterSection } from "./use-filter-section.hook";
 import { SourceFilter } from "./SourceFilter";
 import { LayerGroupFilter } from "./LayerGroupFilter";
 import { useFilterPanelActions } from "./filter-panel.actions";
 import { difference, partition, union } from "lodash";
+import { matchesSearch } from "@opencop/utils";
+import { useObjectGroupsOf } from "@opencop/ingest";
+import type { HiddenObjectGroup } from "./filter-panel.store";
 
 const SORT_CYCLE: SortOrder[] = ["none", "name-asc", "name-desc"];
 
@@ -50,14 +47,12 @@ function filterAndSort<T>(
     isVisible: (id: string) => boolean,
     matchesSearchExtra?: (item: T) => boolean,
 ): T[] {
-    const lowerSearch = searchTerm.toLowerCase();
     let filtered = items;
 
-    if (searchTerm) {
+    if (searchTerm.trim()) {
         filtered = filtered.filter(
             (item) =>
-                getName(item).toLowerCase().includes(lowerSearch) ||
-                (matchesSearchExtra?.(item) ?? false),
+                matchesSearch(getName(item), searchTerm) || (matchesSearchExtra?.(item) ?? false),
         );
     }
 
@@ -90,9 +85,6 @@ function filterAndSort<T>(
     return sorted;
 }
 
-type SectionId = "layers" | "data-sources";
-
-const HANDLE_HEIGHT = 8; // matches sizeMap.sm.handleH in ResizeHandle
 const LAYERS = "layers" as const;
 const DATA_SOURCES = "data-sources" as const;
 /** Open state of the Data Sources section until the user has toggled it. */
@@ -115,9 +107,7 @@ function FiltersUnavailable() {
     const { t } = useTranslation();
     return (
         <VStack w="full" h="full" align="start">
-            <Box mb="2">
-                <AccentHeading>{t("mapbar.layersAndSources")}</AccentHeading>
-            </Box>
+            <PanelHeader title={t("mapbar.layersAndSources")} />
             <Flex flex="1" w="full" align="center" justify="center" px="6">
                 <Text fontSize="sm" color="fg.muted" textAlign="center">
                     {t(
@@ -135,6 +125,7 @@ function FiltersUnavailable() {
  * plus data sources, with visibility toggles, search, sort, and hide/show all controls.
  */
 function FiltersContent() {
+    const panelHeights = usePanelHeights(LAYERS_AND_SOURCES_PANEL_ID);
     const { t } = useTranslation();
 
     // ── Data fetching ──────────────────────────────────────────────────────────
@@ -168,7 +159,6 @@ function FiltersContent() {
         layerSortOrder,
         dsSortOrder,
         visibilityFilter,
-        expandedSections,
     } = useFilterPanelStore(
         useShallow((s) => ({
             hiddenSources: s.hiddenSources,
@@ -177,10 +167,11 @@ function FiltersContent() {
             layerSortOrder: s.layerSortOrder,
             dsSortOrder: s.dataSourceSortOrder,
             visibilityFilter: s.visibilityFilter,
-            expandedSections: s.expandedSections,
         })),
     );
     const setTextVisibleSources = useFilterPanelStore((s) => s.setTextVisibleSources);
+    const hiddenObjectGroups = useFilterPanelStore((s) => s.hiddenObjectGroups);
+    const setHiddenObjectGroups = useFilterPanelStore((s) => s.setHiddenObjectGroups);
 
     const hiddenSet = useMemo(() => new Set(hiddenSources), [hiddenSources]);
     const {
@@ -196,7 +187,9 @@ function FiltersContent() {
         setVisibilityFilter,
     } = useFilterPanelActions();
 
-    const [searchTerm, setSearchTerm] = useState("");
+    // Each section searches its own list, so the two never filter each other's rows.
+    const [layerSearch, setLayerSearch] = useState("");
+    const [dsSearch, setDsSearch] = useState("");
 
     const visibilityFilterOptions: ResourceTypeFilterOption<VisibilityFilter>[] = useMemo(
         () => [
@@ -213,7 +206,7 @@ function FiltersContent() {
 
     // ── Data sources per layer (only fetched while searching) ──────────────────
 
-    const searching = searchTerm !== "";
+    const searching = layerSearch !== "";
     const combineLayerDataSources = useCallback(
         (results: { data?: { serverId: string; serverName: string | null }[] }[]) =>
             new Map(
@@ -228,14 +221,13 @@ function FiltersContent() {
         queries: layerIds.map((id) => ({ ...layerQueries.dataSources(id), enabled: searching })),
         combine: combineLayerDataSources,
     });
-    const lowerSearch = searchTerm.toLowerCase();
     const layerMatchesViaDataSource = useCallback(
         (layerId: string) =>
             searching &&
             (layerDataSourcesById.get(layerId) ?? []).some((ds) =>
-                dataSourceMatchesSearch(ds, lowerSearch),
+                dataSourceMatchesSearch(ds, layerSearch),
             ),
-        [searching, layerDataSourcesById, lowerSearch],
+        [searching, layerDataSourcesById, layerSearch],
     );
 
     // ── Group layer maps (from embedded layers in myList response) ────────────
@@ -281,7 +273,7 @@ function FiltersContent() {
                 layers,
                 (l) => l.layerName,
                 (l) => l.layerId,
-                searchTerm,
+                layerSearch,
                 visibilityFilter,
                 layerSortOrder,
                 (id) => !hiddenSet.has(id),
@@ -289,7 +281,7 @@ function FiltersContent() {
             ),
         [
             layers,
-            searchTerm,
+            layerSearch,
             visibilityFilter,
             layerSortOrder,
             hiddenSet,
@@ -301,20 +293,18 @@ function FiltersContent() {
     const displayGroups = useMemo(() => {
         // Pinned mode lists pinned items only, and those render outside their groups.
         if (visibilityFilter === "pinned") return [];
-        const lower = searchTerm.toLowerCase();
         return layerGroups.flatMap((g) => {
             const gLayers = groupLayerMap.get(g.id) ?? [];
             const toggleLayerIds = gLayers.map((l) => l.layerId);
             // A group whose layers were all removed from the panel has nothing left to show.
             if (gLayers.length === 0 && g.layers.length > 0) return [];
-            if (searchTerm === "") {
+            if (layerSearch === "") {
                 return [{ group: g, layers: gLayers, toggleLayerIds, autoExpand: false }];
             }
-            const nameMatches = g.name.toLowerCase().includes(lower);
+            const nameMatches = matchesSearch(g.name, layerSearch);
             const layerMatches = gLayers.filter(
                 (l) =>
-                    l.layerName.toLowerCase().includes(lower) ||
-                    layerMatchesViaDataSource(l.layerId),
+                    matchesSearch(l.layerName, layerSearch) || layerMatchesViaDataSource(l.layerId),
             );
             if (!nameMatches && layerMatches.length === 0) return [];
             // If matched by group name, show all layers; if matched by layer, show only matches
@@ -327,7 +317,7 @@ function FiltersContent() {
                 },
             ];
         });
-    }, [layerGroups, groupLayerMap, searchTerm, visibilityFilter, layerMatchesViaDataSource]);
+    }, [layerGroups, groupLayerMap, layerSearch, visibilityFilter, layerMatchesViaDataSource]);
 
     const pinnedSet = useMemo(() => new Set(pinnedSources), [pinnedSources]);
 
@@ -363,12 +353,12 @@ function FiltersContent() {
                 dataSources,
                 (ds) => ds.serverName ?? ds.serverId,
                 (ds) => ds.serverId,
-                searchTerm,
+                dsSearch,
                 visibilityFilter,
                 dsSortOrder,
                 (id) => !hiddenSet.has(id),
             ),
-        [dataSources, searchTerm, visibilityFilter, dsSortOrder, hiddenSet],
+        [dataSources, dsSearch, visibilityFilter, dsSortOrder, hiddenSet],
     );
 
     const [pinnedDataSources, otherDataSources] = useMemo(() => {
@@ -428,32 +418,33 @@ function FiltersContent() {
         setTextVisibleSources((prev) => difference(prev, ids));
     };
 
+    // Hide all acts on the Object Groups of the listed data sources that hold objects; a retired
+    // group holds none, so there is nothing to hide in it. Show all also acts on a retired group
+    // hidden earlier, as its eye does, so the menu and the pill agree on what is hidden.
+    const heldObjectGroups = useObjectGroupsOf(listedDataSourceIds);
+    const isGroupHidden = (group: HiddenObjectGroup) =>
+        hiddenObjectGroups.some(([sourceId, id]) => sourceId === group[0] && id === group[1]);
+    const hideableObjectGroups: HiddenObjectGroup[] = [];
+    const showableObjectGroups: HiddenObjectGroup[] = [];
+    for (const [sourceId, groups] of heldObjectGroups)
+        for (const group of groups) {
+            const pair: HiddenObjectGroup = [sourceId, group.id];
+            if (!group.retired) hideableObjectGroups.push(pair);
+            if (!group.retired || isGroupHidden(pair)) showableObjectGroups.push(pair);
+        }
+    const objectGroupsVisibility = {
+        anyVisible: hideableObjectGroups.some((group) => !isGroupHidden(group)),
+        anyHidden: showableObjectGroups.some(isGroupHidden),
+        showAll: () => setHiddenObjectGroups(showableObjectGroups, false),
+        hideAll: () => setHiddenObjectGroups(hideableObjectGroups, true),
+    };
+
     const allLayersVisible = allVisible(listedLayerIds);
     const anyLayerSyncing = anySyncing(listedLayerIds);
     const allDSVisible = allVisible(listedDataSourceIds);
     const anyDSSyncing = anySyncing(listedDataSourceIds);
     const anyLayersVisible = anyVisible(listedLayerIds);
     const anyDSVisible = anyVisible(listedDataSourceIds);
-
-    // ── Resize state ───────────────────────────────────────────────────────────
-
-    const [sectionSizes, setSectionSizes] = useState<Record<SectionId, number>>({
-        layers: 1,
-        "data-sources": 1,
-    });
-    const containerRef = useRef<HTMLDivElement | null>(null);
-
-    const layersOpen = expandedSections[LAYERS] ?? true;
-    const dataSourcesOpen = expandedSections[DATA_SOURCES] ?? DATA_SOURCES_DEFAULT_OPEN;
-
-    const layersDsResizeHandler = (delta: number) => {
-        const el = containerRef.current;
-        if (!el) return;
-        const totalH = el.clientHeight - HANDLE_HEIGHT;
-        setSectionSizes(
-            (prev) => computeFlexSizes(prev, delta, LAYERS, DATA_SOURCES, totalH) ?? prev,
-        );
-    };
 
     const showAllLayers = () => {
         if (pinnedMode) return showSources(listedLayerIds);
@@ -473,152 +464,131 @@ function FiltersContent() {
         });
     };
 
-    return (
-        <VStack w="full" h="full" align="start">
-            {/* Flex with space-between intentional: aligns header row with other panels.
-                A second element (e.g. action button) will slot in here once the shared
-                PanelHeading primitive lands. */}
-            <Flex
-                direction="row"
-                justifyContent="space-between"
-                alignItems="center"
-                mb="2"
-                w="full"
-                flexWrap="nowrap"
-            >
-                <AccentHeading>{t("mapbar.layersAndSources")}</AccentHeading>
-            </Flex>
-
-            <HStack gap={2} px="1" mb="1" w="full">
-                <Box flex={1}>
-                    <SearchInput
-                        value={searchTerm}
-                        onChange={setSearchTerm}
-                        size="sm"
-                        placeholder={t("filters.searchPlaceholder")}
-                    />
-                </Box>
-                <ResourceTypeFilterTab
-                    options={visibilityFilterOptions}
-                    value={visibilityFilter}
-                    onChange={setVisibilityFilter}
-                    aria-label={t("filters.title")}
-                />
-            </HStack>
-
-            <Flex
-                ref={containerRef}
-                direction="column"
-                flex="1 1 0"
-                minH="0px"
-                overflow="hidden"
-                px="1"
-                pb="1"
-                userSelect="none"
-                w="full"
-            >
-                <FilterSection
-                    id={LAYERS}
-                    label={t("sidebar.layers")}
-                    emptyMessage={pinnedMode ? t("filters.noPinned") : t("filters.noLayers")}
-                    isLoading={isLoadingLayersAll}
-                    itemCount={layerRows.length}
-                    allVisible={allLayersVisible}
-                    anyVisible={anyLayersVisible}
-                    anySyncing={anyLayerSyncing}
-                    anyTextVisible={anyLayerTextVisible}
-                    anyTextHidden={anyLayerTextHidden}
-                    sortOrder={layerSortOrder}
-                    sortDisabled={pinnedMode}
-                    flexSize={sectionSizes[LAYERS]}
-                    showAllItems={showAllLayers}
-                    hideAllItems={hideAllLayers}
-                    showAllText={showAllText(listedLayerIds)}
-                    hideAllText={hideAllText(listedLayerIds)}
-                    onToggleSort={() => setLayerSortOrder(nextSort(layerSortOrder))}
-                >
-                    {layerRows.map((row, i) => {
-                        const divider = i === pinnedLayers.length - 1 && i < layerRows.length - 1;
-                        return (
-                            <Fragment
-                                key={
-                                    row.type === "group"
-                                        ? `group:${row.entry.group.id}`
-                                        : `layer:${row.layer.layerId}`
-                                }
-                            >
-                                {row.type === "group" ? (
-                                    <LayerGroupFilter
-                                        group={row.entry.group}
-                                        layers={row.entry.layers}
-                                        toggleLayerIds={row.entry.toggleLayerIds}
-                                        defaultExpanded={row.entry.autoExpand}
-                                        searchTerm={searchTerm}
-                                    />
-                                ) : (
-                                    <SourceFilter
-                                        sourceId={row.layer.layerId}
-                                        sourceName={row.layer.layerName}
-                                        accessScope={row.layer.accessScope}
-                                        kind="layer"
-                                        searchTerm={searchTerm}
-                                        inPinnedBlock={row.pinnedBlock}
-                                    />
-                                )}
-                                {divider && <Divider my={1} />}
-                            </Fragment>
-                        );
-                    })}
-                </FilterSection>
-
-                {layersOpen && dataSourcesOpen && (
-                    <ResizeHandle
-                        onResize={layersDsResizeHandler}
-                        label={t("filters.resizeHandle")}
-                        valueMin={0}
-                        valueMax={100}
-                        valueNow={Math.round(
-                            (sectionSizes[LAYERS] /
-                                (sectionSizes[LAYERS] + sectionSizes[DATA_SOURCES])) *
-                                100,
-                        )}
-                    />
-                )}
-
-                <FilterSection
-                    id={DATA_SOURCES}
-                    defaultExpanded={DATA_SOURCES_DEFAULT_OPEN}
-                    label={t("sidebar.data-sources")}
-                    emptyMessage={pinnedMode ? t("filters.noPinned") : t("filters.noDataSources")}
-                    isLoading={isLoadingDataSources}
-                    itemCount={dataSourceRows.length}
-                    allVisible={allDSVisible}
-                    anyVisible={anyDSVisible}
-                    anySyncing={anyDSSyncing}
-                    anyTextVisible={anyDSTextVisible}
-                    anyTextHidden={anyDSTextHidden}
-                    sortOrder={dsSortOrder}
-                    sortDisabled={pinnedMode}
-                    flexSize={sectionSizes[DATA_SOURCES]}
-                    showAllItems={() => showSources(listedDataSourceIds)}
-                    hideAllItems={() => hideSources(listedDataSourceIds)}
-                    showAllText={showAllText(listedDataSourceIds)}
-                    hideAllText={hideAllText(listedDataSourceIds)}
-                    onToggleSort={() => setDataSourceSortOrder(nextSort(dsSortOrder))}
-                >
-                    {dataSourceRows.map(({ ds, pinnedBlock }, i) => (
-                        <Fragment key={ds.serverId}>
-                            <SourceFilter
-                                sourceId={ds.serverId}
-                                sourceName={ds.serverName ?? ds.serverId}
-                                kind="dataSource"
-                                inPinnedBlock={pinnedBlock}
-                            />
-                            {i === pinnedDataSources.length - 1 &&
-                                i < dataSourceRows.length - 1 && <Divider my={1} />}
+    const layersSection = useFilterSection({
+        id: LAYERS,
+        label: t("sidebar.layers"),
+        search: {
+            value: layerSearch,
+            onChange: setLayerSearch,
+            placeholder: t("filters.searchLayers"),
+        },
+        emptyMessage: pinnedMode ? t("filters.noPinned") : t("filters.noLayers"),
+        isLoading: isLoadingLayersAll,
+        itemCount: layerRows.length,
+        visibility: {
+            allVisible: allLayersVisible,
+            anyVisible: anyLayersVisible,
+            anySyncing: anyLayerSyncing,
+            anyTextVisible: anyLayerTextVisible,
+            anyTextHidden: anyLayerTextHidden,
+            showAll: showAllLayers,
+            hideAll: hideAllLayers,
+            showAllText: showAllText(listedLayerIds),
+            hideAllText: hideAllText(listedLayerIds),
+        },
+        sortOrder: layerSortOrder,
+        sortDisabled: pinnedMode,
+        onToggleSort: () => setLayerSortOrder(nextSort(layerSortOrder)),
+        children: (
+            <>
+                {layerRows.map((row, i) => {
+                    const divider = i === pinnedLayers.length - 1 && i < layerRows.length - 1;
+                    return (
+                        <Fragment
+                            key={
+                                row.type === "group"
+                                    ? `group:${row.entry.group.id}`
+                                    : `layer:${row.layer.layerId}`
+                            }
+                        >
+                            {row.type === "group" ? (
+                                <LayerGroupFilter
+                                    group={row.entry.group}
+                                    layers={row.entry.layers}
+                                    toggleLayerIds={row.entry.toggleLayerIds}
+                                    defaultExpanded={row.entry.autoExpand}
+                                    searchTerm={layerSearch}
+                                />
+                            ) : (
+                                <SourceFilter
+                                    sourceId={row.layer.layerId}
+                                    sourceName={row.layer.layerName}
+                                    accessScope={row.layer.accessScope}
+                                    kind="layer"
+                                    searchTerm={layerSearch}
+                                    inPinnedBlock={row.pinnedBlock}
+                                />
+                            )}
+                            {divider && <Divider my={1} />}
                         </Fragment>
-                    ))}
-                </FilterSection>
+                    );
+                })}
+            </>
+        ),
+    });
+
+    const dataSourcesSection = useFilterSection({
+        id: DATA_SOURCES,
+        defaultExpanded: DATA_SOURCES_DEFAULT_OPEN,
+        label: t("sidebar.data-sources"),
+        search: {
+            value: dsSearch,
+            onChange: setDsSearch,
+            placeholder: t("filters.searchDataSources"),
+        },
+        emptyMessage: pinnedMode ? t("filters.noPinned") : t("filters.noDataSources"),
+        isLoading: isLoadingDataSources,
+        itemCount: dataSourceRows.length,
+        visibility: {
+            allVisible: allDSVisible,
+            anyVisible: anyDSVisible,
+            anySyncing: anyDSSyncing,
+            anyTextVisible: anyDSTextVisible,
+            anyTextHidden: anyDSTextHidden,
+            showAll: () => showSources(listedDataSourceIds),
+            hideAll: () => hideSources(listedDataSourceIds),
+            showAllText: showAllText(listedDataSourceIds),
+            hideAllText: hideAllText(listedDataSourceIds),
+            objectGroups: objectGroupsVisibility,
+        },
+        sortOrder: dsSortOrder,
+        sortDisabled: pinnedMode,
+        onToggleSort: () => setDataSourceSortOrder(nextSort(dsSortOrder)),
+        children: (
+            <>
+                {dataSourceRows.map(({ ds, pinnedBlock }, i) => (
+                    <Fragment key={ds.serverId}>
+                        <SourceFilter
+                            sourceId={ds.serverId}
+                            sourceName={ds.serverName ?? ds.serverId}
+                            kind="dataSource"
+                            inPinnedBlock={pinnedBlock}
+                        />
+                        {i === pinnedDataSources.length - 1 && i < dataSourceRows.length - 1 && (
+                            <Divider my={1} />
+                        )}
+                    </Fragment>
+                ))}
+            </>
+        ),
+    });
+
+    return (
+        <VStack w="full" h="full" align="start" gap="1">
+            <PanelHeader
+                title={t("mapbar.layersAndSources")}
+                actions={
+                    <ResourceTypeFilterTab
+                        options={visibilityFilterOptions}
+                        value={visibilityFilter}
+                        onChange={setVisibilityFilter}
+                        aria-label={t("filters.title")}
+                    />
+                }
+            />
+
+            <Flex direction="column" flex="1 1 0" minH="0px" w="full" userSelect="none">
+                <PanelSections sections={[layersSection, dataSourcesSection]} {...panelHeights} />
             </Flex>
         </VStack>
     );

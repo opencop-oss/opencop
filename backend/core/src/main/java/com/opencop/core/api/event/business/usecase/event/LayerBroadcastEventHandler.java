@@ -3,7 +3,6 @@
 
 package com.opencop.core.api.event.business.usecase.event;
 
-import static com.opencop.core.api.event.ports.business.usecase.EventExceptionCodes.INTERNAL_ERROR;
 import static com.opencop.core.api.event.ports.business.usecase.EventExceptionCodes.MISSING_INFORMATION;
 
 import com.opencop.core.api.event.business.policy.BroadcastEventValidation;
@@ -99,16 +98,7 @@ public class LayerBroadcastEventHandler implements EventBroadcaster<UUID> {
       throw e;
     }
 
-    OpenCopProperties properties = OpenCopPropertiesParser.readFromFeature(latestFeature);
-    if (properties == null) {
-      throw new GlobalOpenCopException(
-          INTERNAL_ERROR.code(), "Could not parse properties", HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-    BroadcastEventValidation.assertSourceMatching(targetLayer, "target layer", properties);
-    publisher.assertObjectIdMatching(objectIdStr, properties);
-
-    publisher.markStaleAndPublish(
-        targetLayer, objectIdStr, latestFeature, properties, FeatureSourceKind.LAYER);
+    publisher.markStaleAndPublish(targetLayer, objectIdStr, latestFeature, FeatureSourceKind.LAYER);
   }
 
   private OpenCopProperties requireCreateProperties(Feature event) {
@@ -117,6 +107,7 @@ public class LayerBroadcastEventHandler implements EventBroadcaster<UUID> {
       throw new OpencopEventException(MISSING_INFORMATION, HttpStatus.BAD_REQUEST);
     }
     BroadcastEventValidation.assertTimestampzValid(properties, true);
+    BroadcastEventValidation.assertElementPresent(properties);
     return properties;
   }
 }

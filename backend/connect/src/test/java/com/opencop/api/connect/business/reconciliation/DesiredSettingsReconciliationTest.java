@@ -63,7 +63,9 @@ class DesiredSettingsReconciliationTest {
           true);
   private static final DesiredSocketSource DESIRED =
       new DesiredSocketSource(
-          ROW, Optional.of(new SettingsOverrides(Map.of("presence", Map.of("callsign", "Bravo")))));
+          ROW,
+          Optional.of(new SettingsOverrides(Map.of("presence", Map.of("callsign", "Bravo")))),
+          List.of());
 
   private final ConnectionManager manager = mock(ConnectionManager.class);
   private final DesiredSocketSourceRepository repository =
@@ -84,12 +86,12 @@ class DesiredSettingsReconciliationTest {
   @Test
   void appliesTheDesiredSettingsToARunningConnectorEveryPass() {
     givenRunning(ConnectorState.CONNECTED);
-    when(lifecycle.applyDesiredSettings(DESIRED)).thenReturn(true, false);
+    when(lifecycle.applyDesiredBehavior(DESIRED)).thenReturn(true, false);
 
     reconciler.reconcileOnce();
     var second = reconciler.reconcileOnce();
 
-    verify(lifecycle, times(2)).applyDesiredSettings(DESIRED);
+    verify(lifecycle, times(2)).applyDesiredBehavior(DESIRED);
     assertThat(second.startedCount()).isZero();
     assertThat(second.lifecycleFailureCount()).isZero();
   }
@@ -100,13 +102,13 @@ class DesiredSettingsReconciliationTest {
 
     reconciler.reconcileOnce();
 
-    verify(lifecycle).applyDesiredSettings(DESIRED);
+    verify(lifecycle).applyDesiredBehavior(DESIRED);
   }
 
   @Test
   void aFailedSettingsSwapNeitherRestartsNorCountsAsALifecycleFailure() {
     givenRunning(ConnectorState.CONNECTED);
-    when(lifecycle.applyDesiredSettings(DESIRED)).thenThrow(new IllegalStateException("boom"));
+    when(lifecycle.applyDesiredBehavior(DESIRED)).thenThrow(new IllegalStateException("boom"));
 
     var result = reconciler.reconcileOnce();
 
@@ -119,7 +121,7 @@ class DesiredSettingsReconciliationTest {
   @Test
   void settingsNeverTouchTheRestartEpoch() {
     givenRunning(ConnectorState.CONNECTED);
-    when(lifecycle.applyDesiredSettings(DESIRED)).thenReturn(true);
+    when(lifecycle.applyDesiredBehavior(DESIRED)).thenReturn(true);
 
     reconciler.reconcileOnce();
 
@@ -133,7 +135,7 @@ class DesiredSettingsReconciliationTest {
 
     reconciler.reconcileOnce();
 
-    verify(lifecycle, never()).applyDesiredSettings(any());
+    verify(lifecycle, never()).applyDesiredBehavior(any());
   }
 
   private void givenRunning(ConnectorState state) {

@@ -4,7 +4,6 @@
 package com.opencop.core.api.general.technical.gateway.db.connection;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -13,7 +12,6 @@ import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.transport.RtspConfig;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -87,8 +85,9 @@ class DataSourceRowMapperTest {
     assertThat(rtsp.getPort()).isEqualTo(8554);
   }
 
+  /** Credentials in the URL are refused, so the stored setup cannot be read and is left out. */
   @Test
-  void rejectsRtspUserInfoDuringRowMapping() throws Exception {
+  void leavesOutAnRtspRowWhoseUrlCarriesUserInfo() throws Exception {
     var result =
         rtspResult(
             """
@@ -100,10 +99,13 @@ class DataSourceRowMapperTest {
             }
             """);
 
-    assertThatThrownBy(() -> mapper.mapRow(result, 0))
-        .isInstanceOf(SQLException.class)
-        .hasMessageContaining("Failed to deserialize connection spec JSON")
-        .hasStackTraceContaining("userinfo");
+    assertThat(mapper.mapRow(result, 0)).isNull();
+  }
+
+  @Test
+  void leavesOutASocketRowStoredWithoutASetup() throws Exception {
+    assertThat(mapper.mapRow(rtspResult("null"), 0)).isNull();
+    assertThat(mapper.mapRow(rtspResult(null), 0)).isNull();
   }
 
   private ResultSet rtspResult(String specJson) throws Exception {

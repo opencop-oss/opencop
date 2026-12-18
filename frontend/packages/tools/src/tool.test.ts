@@ -12,7 +12,7 @@ import { resolveGrammar, type ToolDescriptor } from "./tool";
  * host default and is pinned where the host applies it.
  */
 
-const bare: ToolDescriptor = { id: "t", label: "t", icon: () => null };
+const bare = { id: "t", produces: { store: "things" } };
 
 describe("resolveGrammar", () => {
     const create = () => ({}) as never;
@@ -37,9 +37,5 @@ describe("resolveGrammar", () => {
         };
 
         expect(resolveGrammar(descriptor, { sidc: "X" })).toBe(derived);
-    });
-
-    it("returns undefined for a content-only (popover) tool with no grammar", () => {
-        expect(resolveGrammar({ ...bare, content: () => null }, {})).toBeUndefined();
     });
 });

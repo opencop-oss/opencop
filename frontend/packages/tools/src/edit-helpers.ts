@@ -11,16 +11,12 @@
  * host's own default model (`genericDragModel`) is assembled from exactly
  * these three.
  */
+import { Vector2 } from "@math.gl/core";
 import * as turf from "@turf/turf";
 import type { DraftObject } from "@opencop/elements";
-import type { ControlPoint, EditIntent, ScreenProjector } from "./edit-model";
+import type { ControlPoint, EditIntent, HitTolerance, ScreenProjector } from "./edit-model";
+import { fromMapOffset, MercatorVector } from "./MercatorVector";
 import { dist, pointToSegmentDistance, positionPairs } from "./screen-math";
-
-/**
- * Pixel radius that counts as "on the body" for a point geometry (an icon),
- * which has no area to test against.
- */
-const POINT_BODY_TOLERANCE_PX = 20;
 
 /** One `vertex` control point per position — the handle set of every plain geometry. */
 export function vertexControlPoints(draft: DraftObject): ControlPoint[] {
@@ -31,17 +27,50 @@ export function vertexControlPoints(draft: DraftObject): ControlPoint[] {
     }));
 }
 
+/** Mercator step used to find which way a handle's map-laid pixel offset points on screen. */
+const OFFSET_PROBE = 1e-7;
+
+/**
+ * Where a control point is drawn on screen: its projected position, plus its
+ * `pixelOffset` turned to the map's bearing.
+ *
+ * Exact on a flat map. On a pitched one deck foreshortens the drawn offset and this does
+ * not, so the hit point sits further out than the dot — by up to about half the offset at
+ * 60° pitch. Exact would need the viewport's zoom, which {@link ScreenProjector} lacks.
+ */
+function screenPositionOf(
+    cp: ControlPoint,
+    project: ScreenProjector,
+): [number, number] | undefined {
+    const anchor = project(cp.position);
+    if (!anchor || !cp.pixelOffset) return anchor;
+
+    const length = Math.hypot(...cp.pixelOffset);
+    if (length === 0) return anchor;
+
+    const probe = MercatorVector.fromLngLat(cp.position).add(
+        fromMapOffset(cp.pixelOffset).scale(OFFSET_PROBE / length),
+    );
+    const ahead = project(probe.toLngLat().slice(0, 2) as [number, number]);
+    if (!ahead) return anchor;
+
+    const step = new Vector2(ahead).subtract(anchor);
+    if (step.len() === 0) return anchor;
+    const [x, y] = step.scale(length / step.len()).add(anchor);
+    return [x, y];
+}
+
 /** Nearest vertex control point within the host's grab tolerance, else undefined. */
 export function hitControlPoint(
     controlPoints: readonly ControlPoint[],
     screen: readonly [number, number],
     project: ScreenProjector,
-    tolerance: number,
+    tolerance: HitTolerance,
 ): ControlPoint | undefined {
     let nearest: ControlPoint | undefined;
-    let nearestDist = tolerance;
+    let nearestDist = tolerance.grabPx;
     for (const cp of controlPoints) {
-        const projected = project(cp.position);
+        const projected = screenPositionOf(cp, project);
         if (!projected) continue;
         const d = dist(projected, screen);
         if (d <= nearestDist) {
@@ -52,13 +81,16 @@ export function hitControlPoint(
     return nearest;
 }
 
-/** Geometric body test for translate: inside a polygon, near a line, on a point. */
+/**
+ * Geometric body test for translate: inside a polygon, within `grabPx` of a line, within
+ * `pointBodyPx` of a point (an icon has no area to test against).
+ */
 export function hitBody(
     draft: DraftObject,
     screen: readonly [number, number],
     lngLat: readonly [number, number],
     project: ScreenProjector,
-    tolerancePx: number,
+    tolerance: HitTolerance,
 ): boolean {
     let geo: GeoJSON.Geometry;
     try {
@@ -76,7 +108,7 @@ export function hitBody(
         for (let i = 0; i + 1 < screenVertices.length; i++) {
             if (
                 pointToSegmentDistance(screen, screenVertices[i], screenVertices[i + 1]) <=
-                tolerancePx
+                tolerance.grabPx
             ) {
                 return true;
             }
@@ -85,7 +117,7 @@ export function hitBody(
     }
     if (geo.type === "Point") {
         const projected = project([geo.coordinates[0], geo.coordinates[1]]);
-        return projected !== undefined && dist(projected, screen) <= POINT_BODY_TOLERANCE_PX;
+        return projected !== undefined && dist(projected, screen) <= tolerance.pointBodyPx;
     }
     return false;
 }

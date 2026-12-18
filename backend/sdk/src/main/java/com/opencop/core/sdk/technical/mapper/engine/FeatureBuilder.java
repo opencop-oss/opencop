@@ -26,7 +26,8 @@ import static com.opencop.core.sdk.model.mapper.rules.TargetField.UPDATED_AT;
 
 import com.opencop.core.sdk.model.mapper.MappingWarning;
 import com.opencop.core.sdk.model.mapper.rules.TargetField;
-import com.opencop.core.sdk.technical.gateway.extractor.KmzIconRef;
+import com.opencop.core.sdk.model.media.IconUrls;
+import com.opencop.core.sdk.technical.gateway.extractor.ArchivePaths;
 import com.opencop.core.sdk.technical.mapper.MappingProperties;
 import com.opencop.core.sdk.technical.mapper.engine.session.SessionField;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
@@ -44,6 +45,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.geojson.Feature;
 import org.geojson.GeoJsonObject;
@@ -62,6 +64,9 @@ public class FeatureBuilder {
   public static final int DEFAULT_STALE_DAYS_OFFSET = 365;
 
   private static final ObjectMapper mapper = new ObjectMapper();
+
+  /** An image carried in the href itself; its type is all a browser needs to draw it. */
+  private static final String INLINE_IMAGE_PREFIX = "data:image/";
 
   private final int index;
   private final List<MappingWarning> warnings;
@@ -94,7 +99,7 @@ public class FeatureBuilder {
     var objectId =
         fields.get(OBJECT_ID.path()) != null
             ? fields.get(OBJECT_ID.path()).value().toString()
-            : UUID.randomUUID().toString();
+            : null;
     properties.setObjectId(objectId);
 
     SessionField displayNameField = fields.get(DISPLAY_NAME.path());
@@ -242,16 +247,9 @@ public class FeatureBuilder {
           .type(ElementTypes.SYMBOL)
           .build();
     }
-    if (fields.containsKey(ELEMENT_ICON_LOCATION.path())) {
-      SessionField field = fields.get(ELEMENT_ICON_LOCATION.path());
-      if (field == null || !(field.value() instanceof String iconLocation)) {
-        throw new MapperEngineException(
-            "ICON_LOCATION_ERROR",
-            "Tried to map the event as a media icon but the icon location was null",
-            null,
-            index);
-      }
-      return new MediaIconElement.Builder().href(resolveIconHref(iconLocation)).build();
+    var icon = iconHrefOf(fields.get(ELEMENT_ICON_LOCATION.path()));
+    if (icon.isPresent()) {
+      return new MediaIconElement.Builder().href(icon.get()).build();
     }
     String color =
         normalizeHexColor(
@@ -301,31 +299,48 @@ public class FeatureBuilder {
   }
 
   /**
-   * Resolves a raw icon href to a media icon's {@link MediaIconElement#HREF}. Looks up the manifest
-   * (if present) to convert local archive-relative hrefs to opencop:media:{mediaId} URIs.
+   * The media icon's {@link MediaIconElement#HREF} for the icon location mapped, when it names one
+   * OpenCOP shows: an image the mapped file bundles, pointed at where Core serves it, whatever the
+   * mapper's format; one Core already serves; or an image inline. None mapped, or any other, as a
+   * URL elsewhere or a script, leaves the default point marker: a viewer's browser never fetches
+   * from, nor runs, what a mapped file names.
    */
-  private String resolveIconHref(String rawHref) {
-    // Already-resolved hrefs and external URLs pass through as-is. This also makes processing
-    // idempotent — if a message is replayed, opencop:media:{id} values won't be re-looked-up.
-    if (rawHref.startsWith("https://")
-        || rawHref.startsWith("http://")
-        || rawHref.startsWith("opencop:")) {
-      return rawHref;
+  private Optional<String> iconHrefOf(SessionField field) {
+    if (field == null || !(field.value() instanceof String location)) {
+      return Optional.empty();
     }
-
-    // Manifest lookup: convert archive-relative hrefs to opencop:media:{mediaId}
-    if (!properties.iconManifest().isEmpty()) {
-      KmzIconRef ref = KmzIconRef.lookupByHref(properties.iconManifest(), rawHref);
-      if (ref != null) {
-        String symbolValue = ref.toSymbolValue();
-        if (symbolValue != null) {
-          return symbolValue;
-        }
-      }
+    var href =
+        IconUrls.isServed(location) || isInlineImage(location) ? location : bundled(location);
+    if (href == null) {
+      warnings.add(
+          new MappingWarning(
+              "ICON_LOCATION_NOT_SHOWN",
+              "The icon location names no image OpenCOP shows, so the default marker is used",
+              List.of(field.rule().id()),
+              index));
+      return Optional.empty();
     }
+    return Optional.of(href);
+  }
 
-    // Fallback: no manifest or unresolved — pass raw href as-is (degrades to missing icon)
-    return rawHref;
+  /**
+   * Where Core serves the image the mapped file bundles under that path, or, when it bundles none
+   * there, under the path differing only in case; null for none.
+   */
+  private String bundled(String location) {
+    var bundled = properties.bundledIcons();
+    var paths = ArchivePaths.candidates(bundled.documents(), location);
+    return paths.stream()
+        .flatMap(path -> bundled.at(path).stream())
+        .findFirst()
+        .or(() -> paths.stream().flatMap(path -> bundled.atIgnoringCase(path).stream()).findFirst())
+        .map(IconUrls::of)
+        .orElse(null);
+  }
+
+  /** An image carried in the href itself, which no browser fetches from anywhere. */
+  private static boolean isInlineImage(String location) {
+    return location.regionMatches(true, 0, INLINE_IMAGE_PREFIX, 0, INLINE_IMAGE_PREFIX.length());
   }
 
   private <T> T getPropertyOrDefault(TargetField field, Class<T> valueType, T defaultValue)

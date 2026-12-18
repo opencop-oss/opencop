@@ -83,7 +83,7 @@ class DeleteUrlEventAttachmentUsecaseTest {
         .thenReturn(Optional.of(urlRecord(urlId, UUID.randomUUID(), "rtsp://camera.local/stream")));
     doThrow(new GlobalOpenCopException("forbidden", HttpStatus.FORBIDDEN))
         .when(attachmentPolicy)
-        .assertOwnerOrAdmin(any(OpenCopPrincipal.class), any(UUID.class));
+        .assertCanRemoveAttachment(any(OpenCopPrincipal.class), any(UUID.class));
 
     var resolved = usecase.resolve(command(urlId)).orElseThrow();
 
@@ -103,7 +103,7 @@ class DeleteUrlEventAttachmentUsecaseTest {
     var resolved = usecase.resolve(command(urlId)).orElseThrow();
 
     resolved.delete();
-    verify(attachmentPolicy).assertOwnerOrAdmin(any(OpenCopPrincipal.class), eq(ownerId));
+    verify(attachmentPolicy).assertCanRemoveAttachment(any(OpenCopPrincipal.class), eq(ownerId));
     verify(mediaUrlRepository).deleteById(urlId);
     verify(eventAttachmentRepository).delete(SOURCE_ID, OBJECT_ID, urlId);
   }

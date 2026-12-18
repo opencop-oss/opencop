@@ -24,7 +24,7 @@ import {
     layerGroupQueries,
 } from "~/features/layer-groups/layer-groups.queries";
 import type { LayerGroupRole, MyLayerGroup } from "~/features/layer-groups/layer-groups.queries";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import {
     MY_LAYERS_ROLE_DESCRIPTIONS,
     ACCESS_SCOPE_DESCRIPTIONS,
@@ -569,7 +569,7 @@ function MyLayersContent() {
                 ? []
                 : [
                       {
-                          label: t("common.create"),
+                          label: t("common:create"),
                           icon: <FaPlus />,
                           showLabel: true,
                           menuItems: [
@@ -628,7 +628,7 @@ function MyLayersContent() {
                       },
                       {
                           id: "toggle-visibility",
-                          label: allSelectedHidden ? t("common.show") : t("common.hide"),
+                          label: allSelectedHidden ? t("common:show") : t("common:hide"),
                           icon: allSelectedHidden ? <FaEye /> : <FaEyeSlash />,
                           onClick: handleToggleVisibility,
                           disabled: anySelectedPanelExcluded || anySyncing(selectedLayerIds),
@@ -648,7 +648,7 @@ function MyLayersContent() {
                           onClick: handleTogglePanelExclusion,
                       },
                       {
-                          label: t("common.export"),
+                          label: t("common:export"),
                           icon: <FaDownload />,
                           showLabel: true,
                           onClick: () =>
@@ -659,7 +659,7 @@ function MyLayersContent() {
                           disabled: !allSelectedExportableLayers,
                       },
                       {
-                          label: t("common.delete"),
+                          label: t("common:delete"),
                           icon: <FaTrash />,
                           onClick: handleBulkDelete,
                           colorPalette: "red",

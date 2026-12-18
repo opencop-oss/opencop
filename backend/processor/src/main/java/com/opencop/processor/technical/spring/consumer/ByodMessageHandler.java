@@ -3,6 +3,7 @@
 
 package com.opencop.processor.technical.spring.consumer;
 
+import com.opencop.core.sdk.business.policy.event.EventPartitionKeyPolicy;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance.FeatureSourceKind;
 import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
@@ -11,19 +12,17 @@ import com.opencop.core.sdk.ports.gateway.mapping.ingress.DecodedMappingResult;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProvenanceHeaders;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.EventDecoderRegistry;
 import com.opencop.core.sdk.technical.mapper.MappingProperties;
-import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
-import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import com.opencop.processor.business.model.mapping.MappingResourceKind;
 import com.opencop.processor.business.model.mapping.MappingResourceRef;
 import com.opencop.processor.business.model.mapping.RealtimeMappingAttempt;
 import com.opencop.processor.business.model.mapping.RealtimeMappingEntry;
-import com.opencop.processor.business.usecase.event.EventPartitionKeys;
 import com.opencop.processor.ports.business.observability.mapping.MappingObservationFailureSink;
 import com.opencop.processor.ports.business.observability.mapping.RealtimeMappingOutcomeObserver;
 import com.opencop.processor.technical.spring.config.PipelinePublishProperties;
 import java.time.Instant;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.geojson.Feature;
 import org.slf4j.Logger;
@@ -31,7 +30,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.listener.MessageListener;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
 
 /**
  * Processes BYOD Kafka records: decode raw bytes → GeoJSON features → mapped producer. Shared
@@ -54,6 +52,7 @@ public class ByodMessageHandler implements MessageListener<String, byte[]> {
   private final RealtimeMappingOutcomeObserver mappingObservability;
   private final MappingObservationFailureSink observationFailureReporter;
   private final boolean keyedPublish;
+  private final Set<SourceMapper> warnedGroupChanges = ConcurrentHashMap.newKeySet();
 
   ByodMessageHandler(
       EventDecoderRegistry registry,
@@ -98,9 +97,13 @@ public class ByodMessageHandler implements MessageListener<String, byte[]> {
     observeMapping(sourceId, consumerRecord.partition(), consumerRecord.offset(), result);
     result.throwIfErrorDiagnostic();
     var features = result.features();
+    warnIfGroupChangesIgnored(sourceId, result);
     if (!features.isEmpty()) {
       var headers = ProvenanceHeaders.toHeaders(provenanceFor(consumerRecord, result));
-      producer.sendAll(features.stream().map(feature -> mappedMessage(feature, headers)).toList());
+      producer.sendAll(
+          features.stream()
+              .map(feature -> BrokerMessage.withKey(partitionKey(feature), feature, headers))
+              .toList());
     }
     log.debug(
         "BYOD message processed successfully: topic={}, sourceId={}, bytes={}, featureCount={}",
@@ -113,11 +116,32 @@ public class ByodMessageHandler implements MessageListener<String, byte[]> {
     runtimeObservationCoalescer.recordSuccess(sourceId, Instant.now(), ingressId(consumerRecord));
   }
 
-  private BrokerMessage<Feature> mappedMessage(Feature feature, Map<String, String> headers) {
-    var key = keyedPublish ? EventPartitionKeys.keyFor(mappedProperties(feature)) : null;
-    return key == null
-        ? BrokerMessage.of(feature, headers)
-        : BrokerMessage.withKey(key, feature, headers);
+  /**
+   * BYOD sources carry no Object Groups: a customer topic gives the host no single writer per
+   * source, which recording memberships in order relies on. A mapper that reports Group Changes on
+   * one is warned about once per source and mapper, since the condition is a fact of the source's
+   * configuration rather than of each message.
+   */
+  private void warnIfGroupChangesIgnored(UUID sourceId, DecodedMappingResult result) {
+    if (result.reports().groupChanges().isEmpty()
+        || !warnedGroupChanges.add(new SourceMapper(sourceId, result.mapperId()))) {
+      return;
+    }
+    log.warn(
+        "Ignoring Group Changes from mapper {} on BYOD source {}: BYOD sources carry no Object"
+            + " Groups, so none of its Memberships are recorded",
+        result.mapperId(),
+        sourceId);
+  }
+
+  private record SourceMapper(UUID sourceId, UUID mapperId) {}
+
+  /** No key leaves placement to the broker, which spreads the record across partitions. */
+  private String partitionKey(Feature feature) {
+    if (!keyedPublish) {
+      return null;
+    }
+    return EventPartitionKeyPolicy.keyFor(feature);
   }
 
   /**
@@ -164,23 +188,6 @@ public class ByodMessageHandler implements MessageListener<String, byte[]> {
       topic = topic.substring(0, MAX_TOPIC_LENGTH);
     }
     return topic + ":" + consumerRecord.partition() + ":" + consumerRecord.offset();
-  }
-
-  // KLV/mapper-engine decoders attach the parsed properties POJO, which the instanceof check
-  // returns without conversion; GeoJSON passthrough attaches the producer's raw map and pays a
-  // Jackson conversion here. Key derivation must be total: a malformed producer-controlled node
-  // falls back to an unkeyed publish and still fails, exactly as before keying, at the validation
-  // stage that owns feature rejection.
-  private static OpenCopProperties mappedProperties(Feature feature) {
-    Object node = feature.getProperty(OpenCopPropertiesParser.OPENCOP_NODE);
-    if (node instanceof OpenCopProperties properties) {
-      return properties;
-    }
-    try {
-      return OpenCopPropertiesParser.readFromFeature(feature);
-    } catch (JacksonException | IllegalArgumentException _) {
-      return null;
-    }
   }
 
   private void observeMapping(

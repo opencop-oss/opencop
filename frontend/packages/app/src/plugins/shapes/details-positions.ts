@@ -18,7 +18,7 @@ export function arrowPosition(element: Element): DetailsPosition | null {
             element.geometry.getPos(0) as Position2D,
             element.geometry.getPos(1) as Position2D,
         ),
-        labelKey: "events.fieldCentralLocation",
+        labelKey: "shapes:events.fieldCentralLocation",
     };
 }
 
@@ -26,5 +26,5 @@ export function arrowPosition(element: Element): DetailsPosition | null {
 export function centerPosition(element: Element): DetailsPosition | null {
     if (element.geometry.numPositions < 1) return null;
     const [lng, lat] = element.geometry.getPos(0);
-    return { position: [lng, lat], labelKey: "events.fieldCenterPoint" };
+    return { position: [lng, lat], labelKey: "shapes:events.fieldCenterPoint" };
 }

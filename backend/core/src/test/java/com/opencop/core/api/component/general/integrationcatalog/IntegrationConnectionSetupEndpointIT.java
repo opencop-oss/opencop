@@ -54,13 +54,13 @@ class IntegrationConnectionSetupEndpointIT extends AbstractWebIT {
   @Autowired private JdbcTemplate jdbc;
 
   @BeforeEach
-  void resetCatalog() {
-    jdbc.update("DELETE FROM config.integration_connection_schema");
-    jdbc.update("DELETE FROM config.integration");
-  }
-
   @AfterEach
-  void cleanCatalog() {
+  void resetCatalog() {
+    // Connections bind to a catalog schema version and mappers contributed from code to their
+    // integration, so clear any of either that another suite left.
+    jdbc.update("DELETE FROM profiles.data_source");
+    jdbc.update("DELETE FROM profiles.data_mapper");
+    jdbc.update("DELETE FROM profiles.mapper");
     jdbc.update("DELETE FROM config.integration_connection_schema");
     jdbc.update("DELETE FROM config.integration");
   }

@@ -3,8 +3,9 @@
 
 package com.opencop.core.api.general.business.service;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,13 +24,13 @@ public class ConnectInstanceFailover {
   private static final Logger log = LoggerFactory.getLogger(ConnectInstanceFailover.class);
   private static final Duration SETTLE_WAIT = Duration.ofSeconds(3);
 
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   private final ConnectRoutingTargetResolver routingTargetResolver;
   private final DataSourceRepository dataSourceRepository;
   private final DataSourceRuntimeService runtimeService;
 
   public ConnectInstanceFailover(
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       ConnectRoutingTargetResolver routingTargetResolver,
       DataSourceRepository dataSourceRepository,
       DataSourceRuntimeService runtimeService) {
@@ -135,7 +136,7 @@ public class ConnectInstanceFailover {
 
   private void publishReconciliationNudge(UUID sourceId) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Desired state for source {} was persisted, but Postgres reconciliation nudge failed: {}",

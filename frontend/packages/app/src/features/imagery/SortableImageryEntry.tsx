@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ReactNode } from "react";
-import { useId } from "react";
 import { DateTime } from "luxon";
 import { SortableLayerEntry } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
-import { ImageryEntryRow } from "./ImageryEntryRow";
-import { ImageryEntryDetails } from "./ImageryEntryDetails";
+import { FaImages } from "react-icons/fa6";
+import { OverlayRow } from "~/features/overlays/OverlayRow";
+import { ImageryTimeControls } from "./ImageryTimeControls";
 
 interface SortableImageryEntryProps {
     id: string;
@@ -16,10 +16,8 @@ interface SortableImageryEntryProps {
     nameTooltip?: ReactNode;
     opacity: number;
     visible: boolean;
-    canMoveUp: boolean;
-    canMoveDown: boolean;
-    onMoveUp: () => void;
-    onMoveDown: () => void;
+    /** Locks the eye and opacity while terrain is drawn. */
+    suspended: boolean;
     onOpacityChange: (value: number) => void;
     onVisibleChange: (visible: boolean) => void;
     hasTimeControls: boolean;
@@ -39,10 +37,7 @@ export function SortableImageryEntry({
     nameTooltip,
     opacity,
     visible,
-    canMoveUp,
-    canMoveDown,
-    onMoveUp,
-    onMoveDown,
+    suspended,
     onOpacityChange,
     onVisibleChange,
     hasTimeControls,
@@ -55,42 +50,37 @@ export function SortableImageryEntry({
     onDetailsOpenChange,
 }: SortableImageryEntryProps) {
     const { t } = useTranslation();
-    const detailsId = useId();
 
     return (
-        <SortableLayerEntry
-            id={id}
-            canMoveUp={canMoveUp}
-            canMoveDown={canMoveDown}
-            onMoveUp={onMoveUp}
-            onMoveDown={onMoveDown}
-            dragAriaLabel={t("imagery.overlay.dragToReorder")}
-            moveUpAriaLabel={t("imagery.overlay.moveUp")}
-            moveDownAriaLabel={t("imagery.overlay.moveDown")}
-        >
-            <ImageryEntryRow
-                name={name}
-                nameTooltip={nameTooltip}
-                kindLabel={kindLabel}
-                visible={visible}
-                onVisibleChange={onVisibleChange}
-                detailsOpen={detailsOpen}
-                detailsId={detailsId}
-                onDetailsOpenChange={onDetailsOpenChange}
-            />
-            <ImageryEntryDetails
-                id={detailsId}
-                open={detailsOpen}
-                name={name}
-                opacity={opacity}
-                onOpacityChange={onOpacityChange}
-                hasTimeControls={hasTimeControls}
-                time={time}
-                timeMin={timeMin}
-                timeMax={timeMax}
-                step={step}
-                onTimeChange={onTimeChange}
-            />
+        <SortableLayerEntry id={id} dragAriaLabel={t("imagery.overlay.dragToReorder")}>
+            {(handle) => (
+                <OverlayRow
+                    name={name}
+                    icon={<FaImages size={13} />}
+                    meta={kindLabel}
+                    titleTooltip={nameTooltip}
+                    visible={visible}
+                    onVisibleChange={onVisibleChange}
+                    opacity={opacity}
+                    onOpacityChange={onOpacityChange}
+                    opacityLabel={t("imagery.overlay.opacity")}
+                    suspended={suspended}
+                    handle={handle}
+                    open={detailsOpen}
+                    onOpenChange={onDetailsOpenChange}
+                >
+                    {hasTimeControls && (
+                        <ImageryTimeControls
+                            name={name}
+                            time={time}
+                            timeMin={timeMin}
+                            timeMax={timeMax}
+                            step={step}
+                            onTimeChange={onTimeChange}
+                        />
+                    )}
+                </OverlayRow>
+            )}
         </SortableLayerEntry>
     );
 }

@@ -41,9 +41,15 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 public final class TestMtlsPki {
 
   private static final String PASSWORD = "opencop-test-pki";
+  private static final String LOCALHOST = "localhost";
+
+  /** The loopback address, which only the shared server identity names. */
+  public static final String LOOPBACK_ADDRESS = "127.0.0.1";
+
   private static final TestMtlsPki SHARED = generate();
 
   private final byte[] serverKeyStore;
+  private final byte[] serverKeyStoreNamingLocalhostAlone;
   private final byte[] clientKeyStore;
   private final byte[] trustStore;
   private final String clientKeyStoreBase64;
@@ -62,13 +68,34 @@ public final class TestMtlsPki {
     X500Name caName = new X500Name("CN=OpenCOP Test CA");
     X509Certificate ca = caCertificate(provider, caName, caKeyPair, notBefore, notAfter);
     X509Certificate server =
-        serverCertificate(provider, caName, caKeyPair, serverKeyPair, notBefore, notAfter);
+        serverCertificate(
+            provider,
+            caName,
+            caKeyPair,
+            serverKeyPair,
+            notBefore,
+            notAfter,
+            BigInteger.TWO,
+            new GeneralName(GeneralName.dNSName, LOCALHOST),
+            new GeneralName(GeneralName.iPAddress, LOOPBACK_ADDRESS));
+    X509Certificate serverNamingLocalhostAlone =
+        serverCertificate(
+            provider,
+            caName,
+            caKeyPair,
+            serverKeyPair,
+            notBefore,
+            notAfter,
+            BigInteger.valueOf(4),
+            new GeneralName(GeneralName.dNSName, LOCALHOST));
     X509Certificate client =
         clientCertificate(provider, caName, caKeyPair, clientKeyPair, notBefore, notAfter);
 
     char[] password = PASSWORD.toCharArray();
     try {
       serverKeyStore = keyStore("server", serverKeyPair, server, ca, password);
+      serverKeyStoreNamingLocalhostAlone =
+          keyStore("server", serverKeyPair, serverNamingLocalhostAlone, ca, password);
       clientKeyStore = keyStore("client", clientKeyPair, client, ca, password);
       trustStore = trustStore(ca, password);
     } finally {
@@ -84,6 +111,14 @@ public final class TestMtlsPki {
 
   public InputStream serverKeyStore() {
     return new ByteArrayInputStream(serverKeyStore);
+  }
+
+  /**
+   * The server identity under a certificate naming {@code localhost} alone: reached at {@value
+   * #LOOPBACK_ADDRESS}, the server is under a name its certificate does not hold, on any machine.
+   */
+  public InputStream serverKeyStoreNamingLocalhostAlone() {
+    return new ByteArrayInputStream(serverKeyStoreNamingLocalhostAlone);
   }
 
   public InputStream clientKeyStore() {
@@ -139,15 +174,17 @@ public final class TestMtlsPki {
       KeyPair caKeyPair,
       KeyPair serverKeyPair,
       Date notBefore,
-      Date notAfter)
+      Date notAfter,
+      BigInteger serial,
+      GeneralName... names)
       throws IOException, GeneralSecurityException, OperatorCreationException {
     var builder =
         new JcaX509v3CertificateBuilder(
             caName,
-            BigInteger.TWO,
+            serial,
             notBefore,
             notAfter,
-            new X500Name("CN=localhost"),
+            new X500Name("CN=" + LOCALHOST),
             serverKeyPair.getPublic());
     builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
     builder.addExtension(
@@ -156,14 +193,7 @@ public final class TestMtlsPki {
         new KeyUsage(KeyUsage.digitalSignature | KeyUsage.keyEncipherment));
     builder.addExtension(
         Extension.extendedKeyUsage, false, new ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth));
-    builder.addExtension(
-        Extension.subjectAlternativeName,
-        false,
-        new GeneralNames(
-            new GeneralName[] {
-              new GeneralName(GeneralName.dNSName, "localhost"),
-              new GeneralName(GeneralName.iPAddress, "127.0.0.1")
-            }));
+    builder.addExtension(Extension.subjectAlternativeName, false, new GeneralNames(names));
     return certificate(provider, builder.build(signer(provider, caKeyPair)));
   }
 

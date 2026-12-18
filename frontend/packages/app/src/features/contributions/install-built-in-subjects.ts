@@ -3,16 +3,19 @@
 
 import Logger from "js-logger";
 import { noop } from "lodash";
-import { createJournal } from "@opencop/contributions/host";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
-import { installNativeSubjects, type NativeSubject } from "~/features/contributions/native-install";
+import { createJournal, type Host, type NativeSubject } from "@opencop/contributions/host";
+import { nativeOwner } from "@opencop/contributions/containment";
 import { installLassoSelection } from "~/plugins/lasso/install-lasso-selection";
 import { installShapes } from "~/plugins/shapes/install-shapes";
 import { installMediaIcons } from "~/plugins/media-icons/install-media-icons";
 import { installMeasure } from "~/plugins/measure/install-measure";
-import { installWatchbox } from "~/features/watchbox/install-watchbox";
+import { installWatchbox } from "~/plugins/watchbox/install-watchbox";
+import { WATCHBOX_OWNER_ID } from "~/plugins/watchbox/watchbox-ids.const";
 import { installEvents } from "~/features/events/install-events";
 import { installSelection } from "~/features/selection/install-selection";
+import { attachHoverResponses } from "~/features/map/hover-responses";
+import { attachPanelToolPolicy } from "~/features/mapbar/panel-tool.policy";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 const logger = Logger.get("plugins");
 
@@ -26,7 +29,7 @@ const NATIVE_SUBJECTS: readonly NativeSubject[] = [
     { id: "opencop.lasso", install: installLassoSelection },
     { id: "opencop.media-icons", install: installMediaIcons },
     { id: "opencop.measure", install: installMeasure },
-    { id: "opencop.watchbox", install: installWatchbox },
+    { id: WATCHBOX_OWNER_ID, install: installWatchbox },
 ];
 
 /** The native plugins' owner ids. No plugin may load under one of them. */
@@ -38,14 +41,28 @@ export function nativeSubject(id: string): NativeSubject | undefined {
 }
 
 /**
- * Host features that react to the interaction session. They attach here, on the
- * same lifetime as the subjects, but are not subjects: they register no
+ * Host features that react to the interaction session or to hover. They attach
+ * here, on the same lifetime as the subjects, but are not subjects: they register no
  * contribution and get no record, and a throw from one is a host defect.
  */
-const HOST_INSTALLERS: ReadonlyArray<() => () => void> = [installEvents, installSelection];
+const HOST_INSTALLERS: ReadonlyArray<(host: Host, interaction: InteractionRuntime) => () => void> =
+    [
+        (_host, interaction) => installEvents(interaction),
+        (_host, interaction) => installSelection(interaction),
+        (host) => attachHoverResponses(host.registries.pickResponses),
+        (host, interaction) => attachPanelToolPolicy(interaction, host.registries.panels),
+    ];
+
+/** What an installation runs on. */
+interface Installation {
+    readonly host: Host;
+    readonly interaction: InteractionRuntime;
+}
 
 let state: "idle" | "installing" | "installed" = "idle";
 let dispose: () => void = noop;
+/** The host and runtime the current installation runs on, so HMR re-seats the natives on them. */
+let installedOn: Installation | undefined;
 /** Set on the old copy of this module once HMR has replaced it, so it never installs again. */
 let retired = false;
 
@@ -58,23 +75,34 @@ let retired = false;
  * `installNativeSubjects`); the others and the host installers install anyway.
  *
  * Idempotent: a repeat call returns the same disposer. Disposing removes every
- * registration this made and lets a later call install again — the path for
+ * registration this made, closes every realtime subscription a native opened through
+ * its host services, and lets a later call install again — the path for
  * HMR, tests and an unmount of the authenticated app.
  */
-export function installBuiltInSubjects(): () => void {
+export function installBuiltInSubjects(host: Host, interaction: InteractionRuntime): () => void {
     if (retired || state !== "idle") return dispose;
     state = "installing";
-    const disposeSubjects = installNativeSubjects(NATIVE_SUBJECTS, contributionContextFor);
-    const host = createJournal();
+    installedOn = { host, interaction };
+    const disposeSubjects = host.natives.install(NATIVE_SUBJECTS, (id) =>
+        host.contextFor(nativeOwner(id)),
+    );
+    const installers = createJournal();
     dispose = () => {
-        for (const error of host.rollback())
+        for (const error of installers.rollback())
             logger.error("[native-install]: host undo threw:", error);
         disposeSubjects();
+        for (const { id } of NATIVE_SUBJECTS) {
+            try {
+                host.registries.services.releaseOwner(nativeOwner(id));
+            } catch (error) {
+                logger.error("[native-install]: host services release threw:", error);
+            }
+        }
         state = "idle";
         dispose = noop;
     };
     try {
-        for (const install of HOST_INSTALLERS) host.add(install());
+        for (const install of HOST_INSTALLERS) installers.add(install(host, interaction));
     } finally {
         state = "installed";
     }
@@ -88,13 +116,12 @@ export function installBuiltInSubjects(): () => void {
 // Refresh.
 if (import.meta.hot) {
     import.meta.hot.accept();
-    import.meta.hot.dispose((data: { reinstall?: boolean }) => {
-        data.reinstall = state !== "idle";
+    import.meta.hot.dispose((data: { reinstall?: Installation }) => {
+        data.reinstall = state !== "idle" ? installedOn : undefined;
         dispose();
         retired = true;
     });
     // Vitest defines `import.meta.hot` without `data`.
-    if ((import.meta.hot.data as { reinstall?: boolean } | undefined)?.reinstall) {
-        installBuiltInSubjects();
-    }
+    const data = import.meta.hot.data as { reinstall?: Installation } | undefined;
+    if (data?.reinstall) installBuiltInSubjects(data.reinstall.host, data.reinstall.interaction);
 }

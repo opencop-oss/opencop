@@ -5,15 +5,22 @@ import { describe, expect, it } from "vitest";
 import {
     CONTRIBUTION_RULES,
     contributionValidators,
+    validateBackgroundService,
     validateContextMenuItem,
+    validateDataSourceSection,
     validateDetailsEditForm,
     validateDetailsHeader,
     validateDetailsInfoSection,
-    validateDetailsPosition,
+    validateDetailsCoordinateRow,
     validateElementMapper,
+    validateElementType,
     validateFilterField,
-    validatePluginContributions,
+    validatePanel,
+    validatePickResponse,
+    validatePipeline,
+    validateContributionSet,
     validateTool,
+    validateToolbarItem,
     withContributedTranslations,
     type Contributions,
     type Problem,
@@ -24,38 +31,51 @@ import {
     CONTRIBUTION_FIXTURES,
     FIXTURE_PLUGIN_ID,
     FIXTURE_TRANSLATIONS,
+    REFERENCED_CONTRIBUTIONS,
     VALID_CONTRIBUTIONS,
     type ContributionFixture,
 } from "./contribution-fixtures.ts";
 
+/** Namespaces the host already holds, as every host holds `@opencop/ui`'s. */
+const HELD = new Map([["common", "@opencop/ui"]]);
+
 /** The host knows no key; the fixture plugin's own bundle supplies every one that resolves. */
 const ENVIRONMENT: ValidationEnvironment = withContributedTranslations(
-    { translationExists: () => false },
+    { translationExists: () => false, namespaceHolder: (namespace) => HELD.get(namespace) },
     [FIXTURE_TRANSLATIONS],
 );
 
 /** Each kind's per-item rules, the ones every owner meets. Translations have none. */
 const ITEM_RULES: Partial<Record<ProblemKind, (item: never) => Problem[]>> = {
-    tools: validateTool,
-    elementMappers: validateElementMapper,
+    tools: (tool) => validateTool(tool, FIXTURE_PLUGIN_ID),
+    toolbarItems: (item) => validateToolbarItem(item, ENVIRONMENT),
+    elementTypes: (registration) =>
+        validateElementType(registration, FIXTURE_PLUGIN_ID, ENVIRONMENT),
+    elementMappers: (mapper) => validateElementMapper(mapper, ENVIRONMENT),
     detailsHeaders: validateDetailsHeader,
     filterFields: (field) => validateFilterField(field, ENVIRONMENT),
-    detailsPositions: validateDetailsPosition,
+    pipelines: validatePipeline,
+    dataSourceSections: (section) => validateDataSourceSection(section, ENVIRONMENT),
+    detailsCoordinateRows: validateDetailsCoordinateRow,
     detailsEditForms: validateDetailsEditForm,
     detailsInfoSections: validateDetailsInfoSection,
     contextMenuItems: validateContextMenuItem,
+    backgroundServices: validateBackgroundService,
+    panels: (panel) => validatePanel(panel, ENVIRONMENT),
+    pickResponses: validatePickResponse,
 };
 
 const isPluginKind = (kind: ProblemKind): kind is keyof Contributions =>
     Object.hasOwn(contributionValidators, kind);
 
-/** The plugin path, with the fixture's translations registered alongside, as a plugin would. */
-function onPluginPath(fixture: ContributionFixture): string[] {
+/** The set rules' problems, with the fixture's translations registered alongside, as an owner would. */
+function setRules(fixture: ContributionFixture): string[] {
     const contributes = {
+        ...REFERENCED_CONTRIBUTIONS,
         translations: fixture.kind === "translations" ? [] : [FIXTURE_TRANSLATIONS],
         [fixture.kind]: fixture.items,
-    } as Contributions;
-    return validatePluginContributions(contributes, FIXTURE_PLUGIN_ID, ENVIRONMENT).map(
+    } as unknown as Contributions;
+    return validateContributionSet(contributes, FIXTURE_PLUGIN_ID, ENVIRONMENT).map(
         (problem) => problem.rule,
     );
 }
@@ -68,8 +88,12 @@ describe("the valid contributions", () => {
         if (rules) expect(rules(item as never)).toEqual([]);
         if (isPluginKind(kind as ProblemKind))
             expect(
-                validatePluginContributions(
-                    { translations: [FIXTURE_TRANSLATIONS], [kind]: [item] } as Contributions,
+                validateContributionSet(
+                    {
+                        ...REFERENCED_CONTRIBUTIONS,
+                        translations: [FIXTURE_TRANSLATIONS],
+                        [kind]: [item],
+                    } as unknown as Contributions,
                     FIXTURE_PLUGIN_ID,
                     ENVIRONMENT,
                 ),
@@ -88,12 +112,12 @@ describe("each fixture", () => {
                     fixture.items.flatMap((item) => rules!(item as never)).map((p) => p.rule),
                 ).toEqual([fixture.rule]);
             } else if (rules) {
-                // A plugin-only rule: the rules every owner meets do not refuse it.
+                // A set rule: the per-item rules do not refuse it.
                 expect(fixture.items.flatMap((item) => rules(item as never))).toEqual([]);
             }
             if (isPluginKind(fixture.kind))
-                expect(onPluginPath(fixture).sort()).toEqual(
-                    [fixture.rule, ...(fixture.alsoOnPluginPath ?? [])].sort(),
+                expect(setRules(fixture).sort()).toEqual(
+                    [fixture.rule, ...(fixture.alsoInSet ?? [])].sort(),
                 );
         },
     );

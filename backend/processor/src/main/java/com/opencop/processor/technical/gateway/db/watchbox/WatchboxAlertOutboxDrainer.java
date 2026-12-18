@@ -58,8 +58,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>The thread drains once at startup (crash-recovery rows must not wait for a nudge that died
  * with the previous process), then alternates between coalesced {@link #requestDrain} nudges and
- * the fallback poll. Deliberately not gated on {@code ProcessorStartupLeader}: SKIP LOCKED already
- * coordinates concurrent drainers, and alert delivery must survive the startup leader dying.
+ * the fallback poll. Deliberately per-instance work, never leader-only and never gated on the
+ * {@code LeadershipCoordinator}: SKIP LOCKED already coordinates concurrent drainers, and alert
+ * delivery must continue on every instance whether or not it currently leads.
  */
 public final class WatchboxAlertOutboxDrainer implements WatchboxAlertDrainSignal {
 

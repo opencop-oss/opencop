@@ -16,7 +16,7 @@ import {
     Text,
 } from "@chakra-ui/react";
 import type { FormatConfig } from "@opencop/api";
-import { OcSwitch, SettingsPopover, Tooltip } from "@opencop/ui";
+import { OcSwitch, SettingsPopover, OcTooltip } from "@opencop/ui";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LuFileWarning, LuSettings2, LuTriangleAlert, LuUpload, LuX } from "react-icons/lu";
@@ -261,7 +261,7 @@ function ConfiguredSourcePane() {
                             label={t("mapperBuilder.formatSettings")}
                         />
                     )}
-                    <Tooltip content={t("mapperBuilder.changeFile")}>
+                    <OcTooltip content={t("mapperBuilder.changeFile")}>
                         <IconButton
                             aria-label={t("mapperBuilder.changeFile")}
                             size="2xs"
@@ -270,7 +270,7 @@ function ConfiguredSourcePane() {
                         >
                             <LuX />
                         </IconButton>
-                    </Tooltip>
+                    </OcTooltip>
                 </Flex>
             </Flex>
             {parseError && (
@@ -341,12 +341,12 @@ function formatOptionsLabel(type?: string): string {
     }
 }
 
-// --- Format settings button (Tooltip + Popover on the same element) -----
+// --- Format settings button (OcTooltip + Popover on the same element) -----
 
 function FormatSettingsButton({ title, label }: { title: string; label: string }) {
     return (
         <SettingsPopover title={title} content={<InlineFormatConfig />}>
-            <Tooltip content={label}>
+            <OcTooltip content={label}>
                 <Box as="span" display="inline-flex">
                     <Popover.Trigger asChild>
                         <IconButton aria-label={label} size="2xs" variant="ghost">
@@ -354,7 +354,7 @@ function FormatSettingsButton({ title, label }: { title: string; label: string }
                         </IconButton>
                     </Popover.Trigger>
                 </Box>
-            </Tooltip>
+            </OcTooltip>
         </SettingsPopover>
     );
 }

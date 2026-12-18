@@ -69,7 +69,7 @@ vi.mock("@opencop/ui", async (importOriginal) => {
         placeholder?: string;
     }
     // Both toolbar and selection actions surface `disabledReason` — ToolbarActionButton and
-    // SelectionActionButton each wrap a disabled control in a Tooltip. `title` stands in for that.
+    // SelectionActionButton each wrap a disabled control in an OcTooltip. `title` stands in for that.
     const actionButton = (a: Action) =>
         createElement(
             "button",
@@ -374,7 +374,7 @@ describe("DrawerRelationSection", () => {
             await user.click(row("a2"));
             expect(revokeButton().dataset.confirm).toBe(labels.revokeConfirm.message(2));
             // No relation sets this today — baseRelationLabels builds title+message only — so this
-            // pins the override path independently of the default labels contract.
+            // pins the override path ahead of a planned change to the labels contract.
             expect(revokeButton().dataset.confirmLabel).toBe(labels.revokeConfirm.confirmLabel);
         });
     });
@@ -433,7 +433,7 @@ describe("DrawerRelationSection", () => {
             expect(select.querySelector("option")?.textContent).toBe(labels.rolePlaceholder);
 
             await user.selectOptions(select, "SILVER");
-            await user.click(button(i18n.t("common.apply")));
+            await user.click(button(i18n.t("common:apply")));
 
             await waitFor(() =>
                 expect(props.onChangeRole).toHaveBeenCalledWith(["a1", "a2"], "SILVER"),
@@ -457,7 +457,7 @@ describe("DrawerRelationSection", () => {
             await user.click(row("a2"));
             await user.click(changeTierButton());
             await user.selectOptions(await screen.findByLabelText("tier-select"), "SILVER");
-            await user.click(button(i18n.t("common.apply")));
+            await user.click(button(i18n.t("common:apply")));
 
             await waitFor(() =>
                 expect(showToast).toHaveBeenCalledWith(
@@ -480,7 +480,7 @@ describe("DrawerRelationSection", () => {
             await user.click(changeTierButton());
             expect(onLockedChange).toHaveBeenLastCalledWith(true);
 
-            await user.click(button(i18n.t("common.close")));
+            await user.click(button(i18n.t("common:close")));
             expect(onLockedChange).toHaveBeenLastCalledWith(false);
         });
 

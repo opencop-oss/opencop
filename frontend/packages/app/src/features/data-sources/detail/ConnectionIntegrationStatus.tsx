@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Alert, Box, Flex, Text, VisuallyHidden } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
 import { LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
 import {
@@ -44,7 +44,7 @@ export function ConnectionIntegrationValue({ integration }: ConnectionIntegratio
     return (
         <Flex align="center" gap={1.5}>
             {status && (
-                <Tooltip content={status.label} uppercase={false}>
+                <OcTooltip content={status.label} uppercase={false}>
                     <Box
                         as="span"
                         tabIndex={0}
@@ -60,7 +60,7 @@ export function ConnectionIntegrationValue({ integration }: ConnectionIntegratio
                         <status.Icon aria-hidden focusable={false} />
                         <VisuallyHidden>{status.label}</VisuallyHidden>
                     </Box>
-                </Tooltip>
+                </OcTooltip>
             )}
             <Text fontSize="sm">{connectionIntegrationLabel(integration, t)}</Text>
         </Flex>

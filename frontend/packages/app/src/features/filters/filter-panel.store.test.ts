@@ -109,3 +109,108 @@ describe("pinned sources", () => {
         expect(stored.state.pinnedSources).toEqual(["a"]);
     });
 });
+
+describe("hidden object groups", () => {
+    it("starts with none hidden", () => {
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([]);
+    });
+
+    it("toggles a group on and off by source and key, keeping the others in order", () => {
+        const { toggleHiddenObjectGroup } = useFilterPanelStore.getState();
+        toggleHiddenObjectGroup("s1", "alpha");
+        toggleHiddenObjectGroup("s1", "bravo");
+        toggleHiddenObjectGroup("s2", "alpha");
+        toggleHiddenObjectGroup("s1", "alpha");
+
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([
+            ["s1", "bravo"],
+            ["s2", "alpha"],
+        ]);
+    });
+
+    it("keeps a key that contains a colon or a space intact", () => {
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "team: a b");
+
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([["s1", "team: a b"]]);
+    });
+
+    it("hides and shows many at once, and leaves a group already in that state alone", () => {
+        const { setHiddenObjectGroups } = useFilterPanelStore.getState();
+        setHiddenObjectGroups(
+            [
+                ["s1", "a"],
+                ["s1", "b"],
+                ["s1", "a"],
+            ],
+            true,
+        );
+        setHiddenObjectGroups(
+            [
+                ["s1", "b"],
+                ["s2", "c"],
+            ],
+            true,
+        );
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([
+            ["s1", "a"],
+            ["s1", "b"],
+            ["s2", "c"],
+        ]);
+
+        setHiddenObjectGroups(
+            [
+                ["s1", "a"],
+                ["s9", "zzz"],
+            ],
+            false,
+        );
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([
+            ["s1", "b"],
+            ["s2", "c"],
+        ]);
+    });
+
+    it("keeps state identity when nothing changes", () => {
+        const { setHiddenObjectGroups } = useFilterPanelStore.getState();
+        setHiddenObjectGroups([["s1", "a"]], true);
+        const before = useFilterPanelStore.getState();
+
+        setHiddenObjectGroups([["s1", "a"]], true);
+        setHiddenObjectGroups([["s1", "zzz"]], false);
+
+        expect(useFilterPanelStore.getState()).toBe(before);
+    });
+
+    it("drops a forgotten source's groups and keeps the others", () => {
+        useFilterPanelStore.setState({
+            knownSources: ["s1", "s2"],
+            hiddenObjectGroups: [
+                ["s1", "a"],
+                ["s2", "a"],
+            ],
+        });
+
+        useFilterPanelStore.getState().removeKnownSources(["s1"]);
+
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([["s2", "a"]]);
+    });
+
+    it("persists the hidden groups as pairs", () => {
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "a");
+
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+        expect(stored.state.hiddenObjectGroups).toEqual([["s1", "a"]]);
+    });
+
+    it("reads a store saved before this field existed as none hidden", async () => {
+        localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ state: { hiddenSources: ["x"] }, version: 0 }),
+        );
+
+        await useFilterPanelStore.persist.rehydrate();
+
+        expect(useFilterPanelStore.getState().hiddenSources).toEqual(["x"]);
+        expect(useFilterPanelStore.getState().hiddenObjectGroups).toEqual([]);
+    });
+});

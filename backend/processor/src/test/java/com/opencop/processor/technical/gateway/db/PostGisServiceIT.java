@@ -579,15 +579,15 @@ class PostGisServiceIT {
       var service = new PostGisService(postgres.getPostgresDatabase(), null);
       var sourceId = insertDataSource(jdbc);
       var layerId = insertLayer(jdbc);
-      var record =
+      var featureRecord =
           featureRecord(
               UUID.randomUUID(), sourceId, "obj-1", "2026-04-16T14:00:00Z", null, PROVENANCE);
 
-      service.save(List.of(record), "batch-1");
+      service.save(List.of(featureRecord), "batch-1");
       assignSourceToLayer(jdbc, sourceId, layerId);
       // The at-least-once window: the features committed but the offset did not, so the same batch
       // arrives again after the layer was attached.
-      service.save(List.of(record), "batch-1");
+      service.save(List.of(featureRecord), "batch-1");
 
       // Current-recipient semantics, pinned deliberately. Membership is recomputed per invocation
       // and resource_id is part of the activity identity, so the newly attached layer takes a fact

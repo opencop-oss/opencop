@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.mapper.engine.MapperEngineException;
 import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
@@ -198,8 +199,7 @@ class KafkaListenerFactoryBuilderTest {
         .thenReturn(CompletableFuture.completedFuture(null));
 
     var recoverer = new KafkaListenerFactoryBuilder().recovererFor(kafkaTemplate);
-    var consumerRecord =
-        new ConsumerRecord<>("opencop.event.external.raw", 0, 9L, "key-1", "payload");
+    var consumerRecord = new ConsumerRecord<>(KafkaNaming.RAW_TOPIC, 0, 9L, "key-1", "payload");
 
     recoverer.accept(
         consumerRecord,

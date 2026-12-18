@@ -16,9 +16,10 @@
  *
  * Host policy, kept pure over the session snapshot + environment.
  */
-import { resolveGrammar } from "@opencop/tools";
 import { sessionDraft, type Session } from "../../session/session";
 import type { DescriptorResolver } from "../../contract";
+import { grammarOf } from "../../session/grammar-resolution";
+import type { RuntimeState } from "../../state";
 
 export interface LockEnv {
     /** An element is under the pointer (idle hover disables dbl-click zoom). */
@@ -34,15 +35,19 @@ export interface GestureLocks {
  * A draft of a grammar that draws by dragging, with its press held: the draft
  * exists and grows under the pointer (a freehand trace).
  */
-function dragDrawInFlight(session: Session, resolve: DescriptorResolver): boolean {
+function dragDrawInFlight(
+    rt: RuntimeState,
+    session: Session,
+    resolve: DescriptorResolver,
+): boolean {
     if (session.kind !== "draw") return false;
     if (sessionDraft(session) === null) return false;
-    const descriptor = resolve(session.descriptorId);
-    return descriptor ? resolveGrammar(descriptor, session.params)?.locksPan === true : false;
+    return grammarOf(rt, resolve(session.descriptorId), session.params)?.locksPan === true;
 }
 
 /** Derive the map gesture locks for the current snapshot. */
 export function deriveLocks(
+    rt: RuntimeState,
     session: Session,
     resolve: DescriptorResolver,
     env: LockEnv,
@@ -53,6 +58,6 @@ export function deriveLocks(
         case "edit":
             return { panLocked: session.sub.dragging !== null, dblClickZoomLocked: false };
         case "draw":
-            return { panLocked: dragDrawInFlight(session, resolve), dblClickZoomLocked: true };
+            return { panLocked: dragDrawInFlight(rt, session, resolve), dblClickZoomLocked: true };
     }
 }

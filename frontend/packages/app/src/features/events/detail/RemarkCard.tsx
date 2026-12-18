@@ -3,7 +3,7 @@
 
 import { Box, Editable, HStack, IconButton, Text, useEditable } from "@chakra-ui/react";
 import { DateTime } from "luxon";
-import { Divider, Trash } from "@opencop/ui";
+import { DeleteIconButton } from "@opencop/ui";
 import { useAuth } from "~/features/auth/AuthContext";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { eventMutations } from "../events.queries";
@@ -33,30 +33,30 @@ export function RemarkCard({ remark, sourceId }: { remark: Remark; sourceId: str
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [remark]);
 
-    return (
-        <Box w="full" h="fit-content" bg="slate.bg" borderWidth="1px" borderRadius="4px" p="4">
-            <HStack align="center" justify="space-between">
-                <Text h="full" fontSize="sm" fontWeight="bold">
-                    {remark.contact?.username}
-                </Text>
-                <Text fontSize="xs" color="slate.text.muted">
-                    {t(remark.updatedAt ? "events.editedAt" : "events.postedAt", {
-                        time: DateTime.fromMillis(remark.updatedAt ?? remark.createdAt)
-                            .setZone(timezone)
-                            .toLocaleString(DateTime.DATETIME_SHORT),
-                    })}
-                </Text>
-            </HStack>
-            <Divider mb="2" />
+    const isAuthor = !!remark.contact && user?.user.id === remark.contact.userId;
 
+    const onDelete = async () => {
+        try {
+            await deleteRemark({ id: remark.id });
+            showToast({ type: "success", title: t("events.deleteRemarkSuccess") });
+        } catch {
+            showToast({ type: "error", title: t("events.deleteRemarkFailed") });
+        }
+    };
+
+    return (
+        <Box
+            w="full"
+            px="1.5"
+            py="1"
+            borderBottomWidth="1px"
+            borderColor="border.muted"
+            _hover={{ bg: "bg.interactive" }}
+        >
             <Editable.Root
-                display="flex"
-                justifyContent="end"
-                alignItems="end"
-                flexDir="column"
                 value={editable.value}
                 edit={editable.editing}
-                disabled={!remark.contact || user?.user.id !== remark.contact.userId}
+                disabled={!isAuthor}
                 activationMode="none"
                 onValueChange={(details) => editable.setValue(details.value)}
                 onValueCommit={async (details) => {
@@ -73,70 +73,72 @@ export function RemarkCard({ remark, sourceId }: { remark: Remark; sourceId: str
                         });
                     }
                 }}
+                display="flex"
+                flexDir="column"
+                gap="0.5"
             >
-                <Editable.Preview w="full" _hover={{ bg: "none" }} />
-                <Editable.Textarea
+                <HStack w="full" align="center" justify="space-between" gap="2" minH="5">
+                    <HStack gap="2" minW={0} align="baseline">
+                        <Text fontSize="xs" fontWeight="600" color="bg.contrast" truncate>
+                            {remark.contact?.username}
+                        </Text>
+                        <Text fontSize="2xs" color="fg.muted" flexShrink={0}>
+                            {t(remark.updatedAt ? "events.editedAt" : "events.postedAt", {
+                                time: DateTime.fromMillis(remark.updatedAt ?? remark.createdAt)
+                                    .setZone(timezone)
+                                    .toLocaleString(DateTime.DATETIME_SHORT),
+                            })}
+                        </Text>
+                    </HStack>
+                    {isAuthor && (
+                        <Editable.Control display="flex" gap="0.5" flexShrink={0}>
+                            {editable.editing ? (
+                                <>
+                                    <IconButton
+                                        size="panelIcon"
+                                        variant="toolbar"
+                                        aria-label={t("common:cancel")}
+                                        onClick={editable.cancel}
+                                    >
+                                        <LuX size={12} />
+                                    </IconButton>
+                                    <IconButton
+                                        size="panelIcon"
+                                        variant="toolbar"
+                                        aria-label={t("common:save")}
+                                        onClick={editable.submit}
+                                    >
+                                        <LuCheck size={12} />
+                                    </IconButton>
+                                </>
+                            ) : (
+                                <>
+                                    <IconButton
+                                        size="panelIcon"
+                                        variant="toolbar"
+                                        aria-label={t("common:edit")}
+                                        onClick={editable.edit}
+                                    >
+                                        <LuPencilLine size={12} />
+                                    </IconButton>
+                                    <DeleteIconButton
+                                        label={t("common:delete")}
+                                        onClick={onDelete}
+                                    />
+                                </>
+                            )}
+                        </Editable.Control>
+                    )}
+                </HStack>
+                <Editable.Preview
                     w="full"
-                    borderWidth={editable.editing ? "2px" : "0px"}
-                    outline="none"
+                    p="0"
+                    fontSize="xs"
+                    color="fg"
+                    whiteSpace="pre-wrap"
+                    _hover={{ bg: "none" }}
                 />
-                <Editable.Control display="flex" justifyContent="end">
-                    {remark.contact &&
-                        user?.user.id === remark.contact.userId &&
-                        (editable.editing ? (
-                            <>
-                                <IconButton
-                                    variant="surface"
-                                    colorPalette="red"
-                                    size="xs"
-                                    onClick={editable.cancel}
-                                >
-                                    <LuX />
-                                </IconButton>
-                                <IconButton
-                                    variant="surface"
-                                    colorPalette="green"
-                                    size="xs"
-                                    onClick={editable.submit}
-                                >
-                                    <LuCheck />
-                                </IconButton>
-                            </>
-                        ) : (
-                            <>
-                                <IconButton
-                                    variant="surface"
-                                    size="xs"
-                                    borderRadius="2px"
-                                    onClick={editable.edit}
-                                >
-                                    <LuPencilLine />
-                                </IconButton>
-                                <IconButton
-                                    variant="surface"
-                                    colorPalette="red"
-                                    size="xs"
-                                    borderRadius="2px"
-                                    onClick={async () => {
-                                        try {
-                                            await deleteRemark({ id: remark.id });
-                                            showToast({
-                                                type: "success",
-                                                title: t("events.deleteRemarkSuccess"),
-                                            });
-                                        } catch {
-                                            showToast({
-                                                type: "error",
-                                                title: t("events.deleteRemarkFailed"),
-                                            });
-                                        }
-                                    }}
-                                >
-                                    <Trash />
-                                </IconButton>
-                            </>
-                        ))}
-                </Editable.Control>
+                <Editable.Textarea w="full" fontSize="xs" px="1.5" py="1" />
             </Editable.Root>
         </Box>
     );

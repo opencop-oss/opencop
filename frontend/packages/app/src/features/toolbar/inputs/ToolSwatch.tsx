@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, IconButton, parseColor } from "@chakra-ui/react";
-import { OcColorPicker, Tooltip } from "@opencop/ui";
+import { OcColorPicker, OcTooltip } from "@opencop/ui";
 import { type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { MdBorderColor, MdFormatColorFill } from "react-icons/md";
 import type { SwatchStyleSpec } from "../specs";
-import { useStyleValue, createStyleChangeHandler } from "../tool.hooks";
+import { useStyleValue, useStyleChangeHandler } from "../tool.hooks";
 
 /** Normalize a stored color to a hexa string for the trigger preview swatch. */
 function toHexa(value: string): string {
@@ -20,14 +20,14 @@ function toHexa(value: string): string {
 
 export function ToolSwatch({
     spec,
-    toolKey,
+    elementType,
 }: {
     spec: SwatchStyleSpec;
-    toolKey: string;
+    elementType: string;
 }): ReactElement {
     const { t } = useTranslation();
-    const currentValue = useStyleValue(toolKey, spec.label, spec.input.defaultValue);
-    const onChange = createStyleChangeHandler(spec.input, toolKey, spec.label);
+    const currentValue = useStyleValue(elementType, spec.label, spec.input.defaultValue);
+    const onChange = useStyleChangeHandler(spec.input, elementType, spec.label);
 
     const displayLabel = spec.labelKey
         ? t(spec.labelKey as never, { defaultValue: spec.label })
@@ -39,7 +39,7 @@ export function ToolSwatch({
     return (
         <OcColorPicker value={currentValue} onChange={onChange}>
             <IconButton active="iconHover" border="none" aria-label={displayLabel}>
-                <Tooltip content={displayLabel}>
+                <OcTooltip content={displayLabel}>
                     <Box
                         position="relative"
                         display="flex"
@@ -74,7 +74,7 @@ export function ToolSwatch({
                             zIndex={2}
                         />
                     </Box>
-                </Tooltip>
+                </OcTooltip>
             </IconButton>
         </OcColorPicker>
     );

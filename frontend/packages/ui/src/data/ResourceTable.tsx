@@ -29,7 +29,7 @@ import {
     type VisibilityState,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ocFilterFns } from "./oc-filter-fns.ts";
+import { ocFilterFns } from "./oc-filter-fns.util.ts";
 import {
     Fragment,
     type ReactElement,
@@ -41,11 +41,12 @@ import {
     useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FaChevronDown, FaEllipsisH, FaSort, FaSortDown, FaSortUp, FaTimes } from "react-icons/fa";
+import { FaChevronDown, FaEllipsisH, FaTimes } from "react-icons/fa";
+import { SortDirectionIcon } from "./SortDirectionIcon.tsx";
 import { useSpinDelay } from "spin-delay";
 import { ConfirmDialog } from "../overlays/ConfirmDialog.tsx";
 import { RefreshButton } from "../buttons/RefreshButton.tsx";
-import { Tooltip } from "../overlays/Tooltip.tsx";
+import { OcTooltip } from "../overlays/OcTooltip.tsx";
 import { ColumnPicker } from "./ColumnPicker.tsx";
 import { SearchInput } from "./SearchInput.tsx";
 
@@ -106,9 +107,16 @@ export interface ResourceTableProps<T extends object> {
     isLoading?: boolean;
     isFetching?: boolean;
     enableRowSelection?: boolean | ((row: T) => boolean);
+    /**
+     * Whether several rows may be selected at once (default `true`). When `false` the header has
+     * no select-all checkbox, and ticking a row replaces the selection.
+     */
+    enableMultiRowSelection?: boolean;
     enableColumnResizing?: boolean;
     enableSorting?: boolean;
     onRowClick?: (row: T) => void;
+    /** Limits `onRowClick` (and its pointer cursor) to the rows this accepts. Every row when omitted. */
+    isRowClickable?: (row: T) => boolean;
     getRowId?: (row: T) => string;
     globalFilter?: string;
     onGlobalFilterChange?: (value: string) => void;
@@ -169,6 +177,14 @@ export interface ResourceTableProps<T extends object> {
      */
     emptyMessage?: string;
     /**
+     * Replaces the whole empty-state body, centered where the empty message would be: for an
+     * empty table that has more to say than one line, such as why its rows couldn't be read and
+     * what to do about it. Takes precedence over `emptyMessage` and over `isError`'s Retry row, so
+     * the caller decides between error and empty. The row announces nothing itself: content that
+     * reports a failure or a change carries its own `role="alert"` or `role="status"`.
+     */
+    emptyState?: ReactNode;
+    /**
      * Changing this value scrolls the virtualized body back to the first row. Wire it to the
      * server query's identity (search + sort + filters). Without it, `keepPreviousData` holds the
      * old scroll offset and the browser clamps it to the shorter result's maximum, stranding the
@@ -209,11 +225,11 @@ function ToolbarActionButton({ action }: { action: ToolbarAction }) {
     // focusable wrapper — same pattern as SelectionActionButton.
     const withReason = (control: ReactElement) =>
         showReason ? (
-            <Tooltip content={action.disabledReason} uppercase={false}>
+            <OcTooltip content={action.disabledReason} uppercase={false}>
                 <Box as="span" tabIndex={0} display="inline-flex">
                     {control}
                 </Box>
-            </Tooltip>
+            </OcTooltip>
         ) : (
             control
         );
@@ -278,7 +294,11 @@ function ToolbarActionButton({ action }: { action: ToolbarAction }) {
 
     // Icon-only: the reason displaces the label tooltip rather than nesting inside it — a disabled
     // control's "why" is more use than repeating the name already given by `aria-label`.
-    return showReason ? withReason(iconButton) : <Tooltip content={tooltip}>{iconButton}</Tooltip>;
+    return showReason ? (
+        withReason(iconButton)
+    ) : (
+        <OcTooltip content={tooltip}>{iconButton}</OcTooltip>
+    );
 }
 
 /**
@@ -311,7 +331,7 @@ function SelectionActionButton({
     // A disabled control emits no pointer events and can't take focus, so its tooltip hangs on a
     // focusable wrapper.
     return (
-        <Tooltip content={hint} uppercase={false}>
+        <OcTooltip content={hint} uppercase={false}>
             {action.disabled ? (
                 <Box as="span" tabIndex={0} display="inline-flex">
                     {button}
@@ -319,7 +339,7 @@ function SelectionActionButton({
             ) : (
                 button
             )}
-        </Tooltip>
+        </OcTooltip>
     );
 }
 
@@ -526,22 +546,22 @@ function ToolbarSection({
                         <Separator orientation="vertical" h="5" mx={0.5} />
                         <Text fontSize="xs" color="fg.muted" whiteSpace="nowrap">
                             {totalCount != null
-                                ? t("resourceTable.selectedOfTotal", {
+                                ? t("ui:resourceTable.selectedOfTotal", {
                                       selected: selectedCount,
                                       total: totalCount,
                                   })
-                                : t("resourceTable.selectedCount", { selected: selectedCount })}
+                                : t("ui:resourceTable.selectedCount", { selected: selectedCount })}
                         </Text>
-                        <Tooltip content={t("resourceTable.clearSelection")}>
+                        <OcTooltip content={t("ui:resourceTable.clearSelection")}>
                             <IconButton
-                                aria-label={t("resourceTable.clearSelection")}
+                                aria-label={t("ui:resourceTable.clearSelection")}
                                 size="2xs"
                                 variant="toolbar"
                                 onClick={onClearSelection}
                             >
                                 <FaTimes />
                             </IconButton>
-                        </Tooltip>
+                        </OcTooltip>
                     </Flex>
                 )}
 
@@ -594,8 +614,20 @@ function EmptyRow({ columnCount, message }: { columnCount: number; message?: str
         <Table.Row borderBottom="none">
             <Table.Cell colSpan={columnCount} h="120px" textAlign="center" borderBottom="none">
                 <Text fontSize="sm" color="fg.muted">
-                    {message ?? t("resourceTable.noResults")}
+                    {message ?? t("ui:resourceTable.noResults")}
                 </Text>
+            </Table.Cell>
+        </Table.Row>
+    );
+}
+
+function EmptyStateRow({ columnCount, children }: { columnCount: number; children: ReactNode }) {
+    return (
+        <Table.Row borderBottom="none">
+            <Table.Cell colSpan={columnCount} h="120px" borderBottom="none">
+                <Flex direction="column" align="center" justify="center" textAlign="center">
+                    {children}
+                </Flex>
             </Table.Cell>
         </Table.Row>
     );
@@ -608,11 +640,11 @@ function ErrorRow({ columnCount, onRetry }: { columnCount: number; onRetry?: () 
             <Table.Cell colSpan={columnCount} h="120px" textAlign="center" borderBottom="none">
                 <Flex direction="column" align="center" gap={2}>
                     <Text fontSize="sm" color="fg.muted">
-                        {t("resourceTable.loadError")}
+                        {t("ui:resourceTable.loadError")}
                     </Text>
                     {onRetry && (
                         <Button size="xs" variant="toolbar" onClick={onRetry}>
-                            {t("resourceTable.retry")}
+                            {t("ui:resourceTable.retry")}
                         </Button>
                     )}
                 </Flex>
@@ -675,14 +707,7 @@ function SortableColumnHeader({
                 {header.isPlaceholder
                     ? null
                     : flexRender(header.column.columnDef.header, header.getContext())}
-                {canSort &&
-                    (sorted === "asc" ? (
-                        <FaSortUp size={10} />
-                    ) : sorted === "desc" ? (
-                        <FaSortDown size={10} />
-                    ) : (
-                        <FaSort size={10} />
-                    ))}
+                {canSort && <SortDirectionIcon direction={sorted} />}
             </Flex>
             {enableColumnResizing && header.column.getCanResize() && (
                 <Box
@@ -709,9 +734,11 @@ export function ResourceTable<T extends object>({
     isLoading = false,
     isFetching = false,
     enableRowSelection = false,
+    enableMultiRowSelection = true,
     enableColumnResizing = true,
     enableSorting = true,
     onRowClick,
+    isRowClickable,
     getRowId,
     globalFilter,
     onGlobalFilterChange,
@@ -740,6 +767,7 @@ export function ResourceTable<T extends object>({
     onColumnVisibilityChange,
     onResetColumnVisibility,
     emptyMessage,
+    emptyState,
     resetScrollKey,
     transparent = false,
     timezone,
@@ -802,23 +830,27 @@ export function ResourceTable<T extends object>({
                   maxSize: 32,
                   enableResizing: false,
                   enableSorting: false,
-                  header: ({ table }) => (
-                      <Checkbox.Root
-                          size="sm"
-                          checked={
-                              table.getIsAllRowsSelected()
-                                  ? true
-                                  : table.getIsSomeRowsSelected()
-                                    ? "indeterminate"
-                                    : false
-                          }
-                          onCheckedChange={() => table.toggleAllRowsSelected()}
-                          onClick={(e) => e.stopPropagation()}
-                      >
-                          <Checkbox.HiddenInput />
-                          <Checkbox.Control borderColor="slate.icon.primary" borderWidth="1.5px" />
-                      </Checkbox.Root>
-                  ),
+                  header: ({ table }) =>
+                      enableMultiRowSelection && (
+                          <Checkbox.Root
+                              size="sm"
+                              checked={
+                                  table.getIsAllRowsSelected()
+                                      ? true
+                                      : table.getIsSomeRowsSelected()
+                                        ? "indeterminate"
+                                        : false
+                              }
+                              onCheckedChange={() => table.toggleAllRowsSelected()}
+                              onClick={(e) => e.stopPropagation()}
+                          >
+                              <Checkbox.HiddenInput />
+                              <Checkbox.Control
+                                  borderColor="slate.icon.primary"
+                                  borderWidth="1.5px"
+                              />
+                          </Checkbox.Root>
+                      ),
                   cell: ({ row, table }) => (
                       <Checkbox.Root
                           size="sm"
@@ -829,7 +861,12 @@ export function ResourceTable<T extends object>({
                               // Display order (respects sort/filter), not row.index.
                               const idx = rows.findIndex((r) => r.id === row.id);
                               const anchor = lastToggledIndexRef.current;
-                              if (shiftHeldRef.current && anchor != null && anchor !== idx) {
+                              if (
+                                  enableMultiRowSelection &&
+                                  shiftHeldRef.current &&
+                                  anchor != null &&
+                                  anchor !== idx
+                              ) {
                                   // Apply the clicked row's new state across the range.
                                   // Delete keys on deselect rather than writing `false`:
                                   // consumers read bare Object.keys(rowSelection), so a
@@ -878,6 +915,12 @@ export function ResourceTable<T extends object>({
             onColumnVisibilityChange(next);
         });
 
+    const rowClickable = (row: T): boolean =>
+        onRowClick !== undefined && (isRowClickable?.(row) ?? true);
+    const clickRow = (row: T): void => {
+        if (rowClickable(row)) onRowClick?.(row);
+    };
+
     // eslint-disable-next-line react-hooks/incompatible-library -- acknowledged via "use no memo" above
     const table = useReactTable<T>({
         data,
@@ -896,6 +939,7 @@ export function ResourceTable<T extends object>({
             typeof enableRowSelection === "function"
                 ? (row) => enableRowSelection(row.original)
                 : enableRowSelection,
+        enableMultiRowSelection,
         enableSorting,
         manualSorting,
         manualFiltering,
@@ -1073,7 +1117,11 @@ export function ResourceTable<T extends object>({
                             {showSkeleton ? (
                                 <SkeletonRows columnCount={visibleColumnCount} />
                             ) : rows.length === 0 ? (
-                                isError ? (
+                                emptyState !== undefined ? (
+                                    <EmptyStateRow columnCount={visibleColumnCount}>
+                                        {emptyState}
+                                    </EmptyStateRow>
+                                ) : isError ? (
                                     <ErrorRow columnCount={visibleColumnCount} onRetry={onRetry} />
                                 ) : (
                                     <EmptyRow
@@ -1108,8 +1156,12 @@ export function ResourceTable<T extends object>({
                                                         : "transparent"
                                                 }
                                                 _hover={{ bg: "table.rowHover" }}
-                                                cursor={onRowClick ? "pointer" : "default"}
-                                                onClick={() => onRowClick?.(row.original)}
+                                                cursor={
+                                                    rowClickable(row.original)
+                                                        ? "pointer"
+                                                        : "default"
+                                                }
+                                                onClick={() => clickRow(row.original)}
                                             >
                                                 {row.getVisibleCells().map((cell, j) => (
                                                     <Table.Cell
@@ -1159,8 +1211,8 @@ export function ResourceTable<T extends object>({
                                         key={row.id}
                                         bg={row.getIsSelected() ? "table.rowHover" : "transparent"}
                                         _hover={{ bg: "table.rowHover" }}
-                                        cursor={onRowClick ? "pointer" : "default"}
-                                        onClick={() => onRowClick?.(row.original)}
+                                        cursor={rowClickable(row.original) ? "pointer" : "default"}
+                                        onClick={() => clickRow(row.original)}
                                     >
                                         {row.getVisibleCells().map((cell, j) => (
                                             <Table.Cell
@@ -1195,11 +1247,11 @@ export function ResourceTable<T extends object>({
                     {isError && rows.length > 0 && !isFetchingNextPage && (
                         <Flex justify="center" align="center" gap={2} py={3}>
                             <Text fontSize="xs" color="fg.muted">
-                                {t("resourceTable.loadMoreError")}
+                                {t("ui:resourceTable.loadMoreError")}
                             </Text>
                             {onRetry && (
                                 <Button size="xs" variant="toolbar" onClick={onRetry}>
-                                    {t("resourceTable.retry")}
+                                    {t("ui:resourceTable.retry")}
                                 </Button>
                             )}
                         </Flex>
@@ -1214,7 +1266,7 @@ export function ResourceTable<T extends object>({
                         borderColor="#384662"
                     >
                         <Text fontSize="xs" color="fg.muted">
-                            {t("resourceTable.loadedCount", {
+                            {t("ui:resourceTable.loadedCount", {
                                 loaded: rows.length,
                                 total: totalCount,
                             })}

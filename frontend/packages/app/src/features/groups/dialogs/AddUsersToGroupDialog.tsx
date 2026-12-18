@@ -77,8 +77,8 @@ export function AddUsersToGroupDialog({ isOpen, onClose, users }: AddUsersToGrou
             title={t("adminGroups.title")}
             secondaryText={t("adminUsers.addToGroup")}
             onSubmit={handleAdd}
-            submitLabel={t("common.add")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:add")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={patchMutation.isPending}
             submitDisabled={selectedGroupCount === 0}
             size="lg"

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, userEvent, waitFor } from "~/test";
+import { act, fireEvent, render, screen, userEvent, waitFor, within } from "~/test";
 import { withPlugins } from "~/test/plugins";
 import { useForm } from "react-hook-form";
 import { i18n } from "~/i18n/config";
@@ -19,12 +19,12 @@ import {
 } from "./predicate.model";
 import type { FilterField } from "./filter-field.model";
 
-// The SIDC fields come from the symbology plugin, installed the way the app's loader does.
-withPlugins(["opencop.symbology"]);
+// The SIDC fields come from the MIL-STD symbols plugin, installed the way the app's loader does.
+withPlugins(["opencop.mil-symbols"]);
 
-const SIDC = "opencop.symbology:sidc";
-const IDENTITY = "opencop.symbology:standardIdentity";
-const SYMBOL_SET = "opencop.symbology:symbolSet";
+const SIDC = "opencop.mil-symbols:sidc";
+const IDENTITY = "opencop.mil-symbols:standardIdentity";
+const SYMBOL_SET = "opencop.mil-symbols:symbolSet";
 
 /** A row on a SIDC slice, as the slice's field starts one. */
 function sliceRow(
@@ -280,7 +280,7 @@ describe("FilterRulesBuilder — collapsed rows", () => {
             renderBuilder(COMPLETE_FILTER);
 
             expect(
-                screen.getByRole("button", { name: i18n.t("filter.expandCondition") }),
+                screen.getByRole("button", { name: i18n.t("ui:filter.expandCondition") }),
             ).toHaveAccessibleDescription(description);
             expect(screen.getByText(field).tagName).toBe("STRONG");
             expect(screen.getByText(negation).tagName).toBe("EM");
@@ -737,5 +737,172 @@ describe("FilterRulesBuilder — a condition whose field is unavailable", () => 
                 ],
             },
         });
+    });
+});
+
+describe("FilterRulesBuilder — the Symbol condition", () => {
+    const MASK_HOSTILE_LAND_UNIT = "???610??????????????";
+
+    function attempt(ref: ReturnType<typeof vi.fn>) {
+        const handle = ref.mock.calls.at(-1)?.[0] as FilterRulesBuilderHandle | undefined;
+        let result: ReturnType<FilterRulesBuilderHandle["attempt"]> | undefined;
+        act(() => {
+            result = handle?.attempt();
+        });
+        return result;
+    }
+
+    it("builds a pattern in its dialog and saves it as one mask, leaving the combinator alone", async () => {
+        const user = userEvent.setup();
+        const ref = vi.fn<(handle: FilterRulesBuilderHandle | null) => void>();
+        render(
+            <FilterRulesBuilder
+                ref={ref}
+                offerField={offerAllButKind}
+                allowCustomFields={false}
+                defaultValue={{
+                    combinator: "ALL",
+                    predicates: [defaultPredicateDraft({ operator: "EQUALS" })],
+                }}
+            />,
+        );
+
+        await user.click(screen.getByPlaceholderText("Select a field"));
+        await user.click(await screen.findByText("Symbol (2525D/E)"));
+
+        // Picking the field goes straight to the pattern; every pick is a click inside the
+        // dialog, and the row must stay open under it.
+        const dialog = await screen.findByRole("dialog", { name: "Symbol condition" });
+        // 2525C codes aren't matched yet, and the builder says so while the row exists.
+        expect(screen.getByText(/2525C symbols, including many TAK tracks/)).toBeInTheDocument();
+        await user.click(within(dialog).getByRole("combobox", { name: "Standard Identity" }));
+        await user.click(await screen.findByRole("option", { name: "Hostile/Faker" }));
+        await user.click(within(dialog).getByRole("combobox", { name: "Symbol Set" }));
+        await user.click(await screen.findByRole("option", { name: "Land Unit" }));
+        await user.click(within(dialog).getByRole("button", { name: "Done" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.getByText("Hostile/Faker · Land Unit")).toBeInTheDocument();
+        expect(attempt(ref)).toEqual({
+            ok: true,
+            result: {
+                combine: "ALL",
+                predicates: [
+                    {
+                        path: "properties.opencop.element.symbol",
+                        operation: "MATCHES_MASK",
+                        values: [MASK_HOSTILE_LAND_UNIT],
+                        negate: false,
+                        caseInsensitive: false,
+                    },
+                ],
+            },
+        });
+    });
+
+    it("keeps a new Symbol row editable after its first dialog is cancelled, and says it needs a value", async () => {
+        const user = userEvent.setup();
+        const ref = vi.fn<(handle: FilterRulesBuilderHandle | null) => void>();
+        render(
+            <FilterRulesBuilder
+                ref={ref}
+                offerField={offerAllButKind}
+                allowCustomFields={false}
+                defaultValue={{
+                    combinator: "ALL",
+                    predicates: [defaultPredicateDraft({ operator: "EQUALS" })],
+                }}
+            />,
+        );
+
+        await user.click(screen.getByPlaceholderText("Select a field"));
+        await user.click(await screen.findByText("Symbol (2525D/E)"));
+        const dialog = await screen.findByRole("dialog", { name: "Symbol condition" });
+        // A pattern that fixes nothing would match every symbol, so it can't be applied.
+        expect(within(dialog).getByRole("button", { name: "Done" })).toBeDisabled();
+        await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        // Focus goes back to the field picker that opened it.
+        expect(document.activeElement).toBe(screen.getByPlaceholderText("Select a field"));
+        // An empty row can't be saved, and says why.
+        expect(attempt(ref)).toMatchObject({ ok: false });
+        expect(await screen.findByText("A value is required")).toBeInTheDocument();
+        // The name carries what the row shows; an empty pattern shows its placeholder.
+        const edit = screen.getByRole("button", { name: "Edit symbol condition: Any symbol" });
+        expect(edit).toHaveAttribute("aria-invalid", "true");
+        await user.click(edit);
+        expect(await screen.findByRole("dialog", { name: "Symbol condition" })).toBeInTheDocument();
+    });
+
+    it("doesn't offer the opt-in pattern operator to a field that lists no operators", async () => {
+        const user = userEvent.setup();
+        renderBuilder({
+            combinator: "ALL",
+            predicates: [{ id: "p1", field: "displayName", operator: undefined, value: undefined }],
+        });
+
+        await user.click(screen.getByPlaceholderText("Select an operation"));
+
+        expect(await screen.findByRole("option", { name: "Equals" })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Matches pattern" })).not.toBeInTheDocument();
+    });
+
+    it("keeps a row open when the dialog's backdrop is clicked", async () => {
+        const user = userEvent.setup();
+        renderBuilder({
+            combinator: "ALL",
+            predicates: [
+                {
+                    id: "p1",
+                    field: "opencop.mil-symbols:symbol",
+                    operator: "MATCHES_MASK",
+                    value: [MASK_HOSTILE_LAND_UNIT],
+                },
+            ],
+        });
+        await user.click(screen.getByText(/Hostile\/Faker · Land Unit/));
+        const edit = await screen.findByRole("button", {
+            name: "Edit symbol condition: Hostile/Faker · Land Unit",
+        });
+        await user.click(edit);
+        await screen.findByRole("dialog", { name: "Symbol condition" });
+
+        // The backdrop and positioner carry no role, only the dialog's scope.
+        const backdrop = document.querySelector('[data-scope="dialog"][data-part="backdrop"]')!;
+        fireEvent.pointerDown(backdrop);
+
+        // The row stayed open, so its value editor is still there.
+        expect(edit).toBeInTheDocument();
+    });
+
+    it("drops the dialog's changes on Cancel", async () => {
+        const user = userEvent.setup();
+        renderBuilder({
+            combinator: "ALL",
+            predicates: [
+                {
+                    id: "p1",
+                    field: "opencop.mil-symbols:symbol",
+                    operator: "MATCHES_MASK",
+                    value: [MASK_HOSTILE_LAND_UNIT],
+                },
+            ],
+        });
+
+        // A saved, complete row starts collapsed to its summary.
+        await user.click(screen.getByText(/Hostile\/Faker · Land Unit/));
+        await user.click(
+            await screen.findByRole("button", {
+                name: "Edit symbol condition: Hostile/Faker · Land Unit",
+            }),
+        );
+        const dialog = await screen.findByRole("dialog", { name: "Symbol condition" });
+        await user.click(within(dialog).getByRole("combobox", { name: "Standard Identity" }));
+        await user.click(await screen.findByRole("option", { name: "Friend" }));
+        await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.getByText("Hostile/Faker · Land Unit")).toBeInTheDocument();
     });
 });

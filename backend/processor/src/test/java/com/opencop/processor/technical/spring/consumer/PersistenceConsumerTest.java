@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -16,7 +15,7 @@ import static org.mockito.Mockito.when;
 import com.opencop.core.sdk.ports.gateway.repository.RepositoryException;
 import com.opencop.core.sdk.ports.gateway.repository.RepositoryExceptionCodes;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
-import com.opencop.processor.business.usecase.event.EventAutoAttachmentService;
+import com.opencop.processor.business.usecase.event.SourceStreamAttachments;
 import com.opencop.processor.technical.gateway.db.PostGisFeatureRecordMapper;
 import com.opencop.processor.technical.gateway.model.PostGisFeatureRecord;
 import com.opencop.processor.technical.spring.dlt.DeadLetterFailureIndexer;
@@ -41,7 +40,7 @@ class PersistenceConsumerTest {
     var mapper = mock(PostGisFeatureRecordMapper.class);
     var retryingPersistenceService = mock(RetryingPersistenceService.class);
     var kafkaTemplate = mock(KafkaTemplate.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
+    var streamAttachments = mock(SourceStreamAttachments.class);
     when(kafkaTemplate.send(any(ProducerRecord.class)))
         .thenReturn(CompletableFuture.completedFuture(null));
 
@@ -57,8 +56,9 @@ class PersistenceConsumerTest {
 
     var consumer =
         new PersistenceConsumer(
-            mapper, retryingPersistenceService, kafkaTemplate, autoAttachmentService);
-    var consumerRecord = new ConsumerRecord<>("opencop.geo.validated", 3, 12L, "bad-key", feature);
+            mapper, retryingPersistenceService, kafkaTemplate, streamAttachments);
+    var consumerRecord =
+        new ConsumerRecord<String, Feature>("opencop.geo.validated", 3, 12L, "bad-key", feature);
     consumerRecord
         .headers()
         .add("Authorization", "Bearer should-not-copy".getBytes(StandardCharsets.UTF_8));
@@ -68,7 +68,7 @@ class PersistenceConsumerTest {
     var recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
     verify(kafkaTemplate).send(recordCaptor.capture());
 
-    ProducerRecord<String, Feature> dltRecord = recordCaptor.getValue();
+    ProducerRecord<String, Object> dltRecord = recordCaptor.getValue();
     assertEquals("opencop.geo.validated.dlt", dltRecord.topic());
     assertNull(dltRecord.partition());
     assertEquals("3", header(dltRecord, "kafka_dlt-original-partition"));
@@ -88,7 +88,7 @@ class PersistenceConsumerTest {
         header(dltRecord, DeadLetterFailureIndexer.CONTEXT_HEADER));
     assertNull(header(dltRecord, "Authorization"));
     verify(retryingPersistenceService, never()).persist(any(), any());
-    verify(autoAttachmentService, never()).attachFromRecord(any(), any());
+    verify(streamAttachments, never()).attachFromRecord(any(), any());
   }
 
   @Test
@@ -96,7 +96,7 @@ class PersistenceConsumerTest {
     var mapper = mock(PostGisFeatureRecordMapper.class);
     var retryingPersistenceService = mock(RetryingPersistenceService.class);
     var kafkaTemplate = mock(KafkaTemplate.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
+    var streamAttachments = mock(SourceStreamAttachments.class);
     var feature = new Feature();
     var postGisFeatureRecord =
         new PostGisFeatureRecord(
@@ -113,7 +113,7 @@ class PersistenceConsumerTest {
 
     var consumer =
         new PersistenceConsumer(
-            mapper, retryingPersistenceService, kafkaTemplate, autoAttachmentService);
+            mapper, retryingPersistenceService, kafkaTemplate, streamAttachments);
 
     consumer.persist(List.of(new ConsumerRecord<>("opencop.geo.validated", 0, 1L, "key", feature)));
 
@@ -125,7 +125,7 @@ class PersistenceConsumerTest {
     var mapper = mock(PostGisFeatureRecordMapper.class);
     var retryingPersistenceService = mock(RetryingPersistenceService.class);
     var kafkaTemplate = mock(KafkaTemplate.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
+    var streamAttachments = mock(SourceStreamAttachments.class);
     var sourceId = UUID.fromString("550e8400-e29b-41d4-a716-446655440701");
     var feature = new Feature();
     var postGisFeatureRecord =
@@ -143,59 +143,16 @@ class PersistenceConsumerTest {
 
     var consumer =
         new PersistenceConsumer(
-            mapper, retryingPersistenceService, kafkaTemplate, autoAttachmentService);
+            mapper, retryingPersistenceService, kafkaTemplate, streamAttachments);
 
     var consumerRecord =
         new ConsumerRecord<String, Feature>("opencop.geo.validated", 0, 1L, "key", feature);
     consumer.persist(List.of(consumerRecord));
 
-    verify(autoAttachmentService).attachFromRecord(eq(sourceId), eq("obj-1"));
+    verify(streamAttachments).attachFromRecord(eq(sourceId), eq("obj-1"));
   }
 
-  @Test
-  void persist_whenAttachmentFails_continuesRemainingRecords() throws Exception {
-    var mapper = mock(PostGisFeatureRecordMapper.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
-    var sourceId = UUID.fromString("550e8400-e29b-41d4-a716-446655440721");
-    var first = new Feature();
-    first.setId("first");
-    var second = new Feature();
-    second.setId("second");
-    when(mapper.toRecord(eq(first), any())).thenReturn(record(sourceId, "obj-1"));
-    when(mapper.toRecord(eq(second), any())).thenReturn(record(sourceId, "obj-2"));
-    doThrow(new RuntimeException("DB down"))
-        .when(autoAttachmentService)
-        .attachFromRecord(sourceId, "obj-1");
-    var consumer =
-        new PersistenceConsumer(
-            mapper,
-            mock(RetryingPersistenceService.class),
-            mock(KafkaTemplate.class),
-            autoAttachmentService);
-
-    consumer.persist(
-        List.of(
-            new ConsumerRecord<String, Feature>("opencop.geo.validated", 0, 1L, "first", first),
-            new ConsumerRecord<String, Feature>("opencop.geo.validated", 0, 2L, "second", second)));
-
-    verify(autoAttachmentService).attachFromRecord(sourceId, "obj-1");
-    verify(autoAttachmentService).attachFromRecord(sourceId, "obj-2");
-  }
-
-  private static PostGisFeatureRecord record(UUID sourceId, String objectId) {
-    return new PostGisFeatureRecord(
-        UUID.randomUUID(),
-        "TRACK",
-        sourceId,
-        null,
-        objectId,
-        null,
-        null,
-        "{\"type\":\"Point\",\"coordinates\":[-73.5,45.5]}",
-        "{\"type\":\"Feature\"}");
-  }
-
-  private static String header(ProducerRecord<String, Feature> producerRecord, String headerName) {
+  private static String header(ProducerRecord<String, Object> producerRecord, String headerName) {
     var header = producerRecord.headers().lastHeader(headerName);
     return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
   }

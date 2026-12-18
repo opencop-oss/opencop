@@ -51,7 +51,7 @@ public class DynamicIngressMapperV1 implements PayloadIngressMapper<Feature> {
 
   @Override
   public DecodedMappingResult mapResult(UUID id, MappingProperties properties, byte[] input) {
-    MappingRequest request = new MappingRequest(properties, profile.dynamicMapper(), input);
+    MappingRequest request = new MappingRequest(id, properties, profile.dynamicMapper(), input);
     MappingResponse response = this.facade.map(request);
     return DecodedMappingResult.fromMappingResponse(
         profile.id(), profile.version(), profile.name(), response);

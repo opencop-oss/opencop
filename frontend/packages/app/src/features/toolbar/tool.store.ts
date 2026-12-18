@@ -10,9 +10,9 @@ import { create } from "zustand";
  */
 interface ToolState {
     /**
-     * Per-spec "last used" style values. Key is `toolKey:specLabel`.
-     * Persists across draw sessions so the next shape starts with the
-     * user's last-used color/weight/pattern.
+     * Per-spec "last used" style values. Key is `type:specLabel`, the element type whose
+     * input it is. Persists across draw sessions so the next shape starts with the user's
+     * last-used color/weight/pattern.
      */
     styleValues: Record<string, unknown>;
 }
@@ -23,9 +23,9 @@ interface ToolActions {
 
 export type ToolStore = ToolState & ToolActions;
 
-/** Build the store key for a style value: `toolKey:specLabel`. */
-export function styleKey(toolKey: string, specLabel: string): string {
-    return `${toolKey}:${specLabel}`;
+/** Build the store key for a style value: `<elementType>:<specLabel>`. */
+export function styleKey(elementType: string, specLabel: string): string {
+    return `${elementType}:${specLabel}`;
 }
 
 export const useToolStore = create<ToolStore>((set) => ({

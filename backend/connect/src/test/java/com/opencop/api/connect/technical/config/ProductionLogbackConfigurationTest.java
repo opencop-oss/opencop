@@ -12,6 +12,7 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder;
 import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.classic.spi.LoggingEvent;
+import ch.qos.logback.classic.util.LogbackMDCAdapter;
 import ch.qos.logback.core.OutputStreamAppender;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
@@ -66,8 +67,26 @@ class ProductionLogbackConfigurationTest {
     }
   }
 
+  /** A line written while a connection task runs names its connection and task; others neither. */
+  @Test
+  void consoleEncoderNamesTheConnectionAndTaskALineIsWrittenFor() throws Exception {
+    var context = configuredContext();
+    try {
+      var outside = encode(context, Level.INFO, "Outside any task");
+      context.getMDCAdapter().put("connection", "source-id");
+      context.getMDCAdapter().put("task", "task-id");
+      var inside = encode(context, Level.WARN, "Within a task");
+
+      assertThat(outside).contains(": Outside any task").doesNotContain("connection=");
+      assertThat(inside).contains(": connection=source-id task=task-id Within a task");
+    } finally {
+      context.stop();
+    }
+  }
+
   private static LoggerContext configuredContext() throws Exception {
     var context = new LoggerContext();
+    context.setMDCAdapter(new LogbackMDCAdapter());
     var configurator = new JoranConfigurator();
     configurator.setContext(context);
     var configuration =

@@ -10,7 +10,9 @@ import com.opencop.core.sdk.model.mapper.OnMissing;
 import com.opencop.core.sdk.model.mapper.rules.MappedTargetField;
 import com.opencop.core.sdk.model.mapper.rules.MappingRule;
 import com.opencop.core.sdk.model.mapper.rules.TargetField;
-import com.opencop.core.sdk.technical.gateway.extractor.KmzIconRef;
+import com.opencop.core.sdk.model.media.BundledIcon;
+import com.opencop.core.sdk.model.media.BundledIcons;
+import com.opencop.core.sdk.model.media.IconUrls;
 import com.opencop.core.sdk.technical.mapper.MappingProperties;
 import com.opencop.core.sdk.technical.mapper.engine.session.SessionField;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
@@ -27,6 +29,8 @@ import org.geojson.Point;
 import org.geojson.Polygon;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FeatureBuilderTest {
 
@@ -35,21 +39,42 @@ class FeatureBuilderTest {
   @Nested
   class MediaIcons {
 
+    private static final String SERVED_ICON =
+        "opencop:url:/v1/icons/11111111-1111-1111-1111-111111111111#64x64";
+
     @Test
-    void media_prefixed_href_passes_through_as_is() throws MapperEngineException {
-      OpenCopProperties props = mapIcon("opencop:media:abc-123");
+    void an_href_core_serves_passes_through_as_is() throws MapperEngineException {
+      OpenCopProperties props = mapIcon(SERVED_ICON);
 
       assertEquals("media-icon", props.getElement().getType());
-      assertEquals("opencop:media:abc-123", props.getElement().get(MediaIconElement.HREF));
+      assertEquals(SERVED_ICON, props.getElement().get(MediaIconElement.HREF));
       assertNull(props.getElement().get(PointElement.SYMBOL));
     }
 
-    @Test
-    void http_url_still_passes_through() throws MapperEngineException {
-      OpenCopProperties props = mapIcon("https://example.com/icon.png");
+    /**
+     * A viewer's browser never fetches from, nor runs, what a mapped file names: an icon elsewhere,
+     * a script, or another path on Core gets the default marker, and the mapping says why.
+     */
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "https://example.com/icon.png",
+          "http://maps.google.com/mapfiles/kml/pushpin/ylw-pushpin.png",
+          "javascript:alert(1)",
+          "file:///etc/passwd",
+          "opencop:url:/v1/admin/users",
+          "opencop:url:/v1/icons/../admin/users"
+        })
+    void an_icon_opencop_does_not_show_gets_the_default_marker(String location)
+        throws MapperEngineException {
+      BuildResult result = buildResult(iconFields(location));
+      OpenCopProperties props = OpenCopPropertiesParser.readFromFeature(result.feature());
 
-      assertEquals("media-icon", props.getElement().getType());
-      assertEquals("https://example.com/icon.png", props.getElement().get(MediaIconElement.HREF));
+      assertEquals("point", props.getElement().getType());
+      assertNull(props.getElement().get(MediaIconElement.HREF));
+      assertTrue(
+          result.warnings().stream()
+              .anyMatch(warning -> warning.code().equals("ICON_LOCATION_NOT_SHOWN")));
     }
 
     @Test
@@ -62,35 +87,76 @@ class FeatureBuilderTest {
     }
 
     @Test
-    void local_path_without_manifest_passes_through_raw() throws MapperEngineException {
+    void a_path_outside_any_archive_gets_the_default_marker() throws MapperEngineException {
       OpenCopProperties props = mapIcon("icons/marker.png");
 
+      assertEquals("point", props.getElement().getType());
+      assertNull(props.getElement().get(MediaIconElement.HREF));
+    }
+
+    /** Relative to the document it came from, or from the archive's root, however it is spelled. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "../icons/marker.png",
+          "icons/marker.png",
+          "/icons/marker.png",
+          "./icons//marker.png",
+          "sub/../icons/marker.png"
+        })
+    void an_href_naming_a_bundled_icon_resolves_to_that_icon(String href)
+        throws MapperEngineException {
+      var marker = bundledIcon("icons/marker.png");
+
+      OpenCopProperties props = mapIcon(href, bundled(List.of("doc/doc.kml"), marker));
+
       assertEquals("media-icon", props.getElement().getType());
-      assertEquals("icons/marker.png", props.getElement().get(MediaIconElement.HREF));
+      assertEquals(IconUrls.of(marker), props.getElement().get(MediaIconElement.HREF));
+    }
+
+    /** As a KML names its images: relative to itself before the archive's root. */
+    @Test
+    void the_document_s_own_folder_wins_over_the_archive_s_root() throws MapperEngineException {
+      var atRoot = bundledIcon("a.png");
+      var besideTheDocument = bundledIcon("sub/a.png");
+
+      OpenCopProperties props =
+          mapIcon("a.png", bundled(List.of("sub/doc.kml"), atRoot, besideTheDocument));
+
+      assertEquals(IconUrls.of(besideTheDocument), props.getElement().get(MediaIconElement.HREF));
+    }
+
+    /**
+     * As a KMZ made elsewhere names its images: escaped as a URL is, or in another case where the
+     * system it was made on ignores case. An exact path still wins.
+     */
+    @Test
+    void an_href_escaped_or_in_another_case_resolves_to_its_bundled_icon()
+        throws MapperEngineException {
+      var spaced = bundledIcon("files/my icon.png");
+      var lower = bundledIcon("files/red.png");
+      var upper = bundledIcon("files/Blue.png");
+      var exact = bundledIcon("files/blue.png");
+      var icons = bundled(List.of("doc.kml"), spaced, lower, upper, exact);
+
+      assertEquals(
+          IconUrls.of(spaced),
+          mapIcon("files/my%20icon.png", icons).getElement().get(MediaIconElement.HREF));
+      assertEquals(
+          IconUrls.of(lower),
+          mapIcon("Files/Red.PNG", icons).getElement().get(MediaIconElement.HREF));
+      assertEquals(
+          IconUrls.of(exact),
+          mapIcon("files/blue.png", icons).getElement().get(MediaIconElement.HREF));
     }
 
     @Test
-    void local_path_with_manifest_resolves_to_media() throws MapperEngineException {
-      UUID mediaId = UUID.fromString("11111111-1111-1111-1111-111111111111");
-      var manifest =
-          List.of(
-              new KmzIconRef(
-                  "doc.kml",
-                  "icons/marker.png",
-                  "icons/marker.png",
-                  mediaId,
-                  KmzIconRef.Status.RESOLVED,
-                  64,
-                  64));
+    void an_href_naming_no_bundled_icon_gets_the_default_marker() throws MapperEngineException {
+      OpenCopProperties props =
+          mapIcon("icons/other.png", bundled(List.of("doc.kml"), bundledIcon("icons/marker.png")));
 
-      Map<String, SessionField> fields = iconFields("icons/marker.png");
-      MappingProperties mappingProps =
-          new MappingProperties(UUID.randomUUID(), UUID.randomUUID(), false, manifest);
-      Feature feature = buildSingle(fields, mappingProps);
-      OpenCopProperties props = OpenCopPropertiesParser.readFromFeature(feature);
-
-      assertEquals("media-icon", props.getElement().getType());
-      assertEquals("opencop:media:" + mediaId, props.getElement().get(MediaIconElement.HREF));
+      assertEquals("point", props.getElement().getType());
+      assertNull(props.getElement().get(MediaIconElement.HREF));
     }
 
     @Test
@@ -107,28 +173,46 @@ class FeatureBuilderTest {
       assertNull(props.getElement().get(MediaIconElement.HREF));
     }
 
+    /** As a KML placemark with no IconStyle maps: a point, as KML's own default pushpin is. */
     @Test
-    void a_missing_icon_location_fails_with_its_own_code() {
-      Map<String, SessionField> fields = iconFields(null);
+    void a_missing_icon_location_gets_the_default_marker() throws MapperEngineException {
+      BuildResult result = buildResult(iconFields(null));
+      OpenCopProperties props = OpenCopPropertiesParser.readFromFeature(result.feature());
 
-      MapperEngineException ex =
-          assertThrows(MapperEngineException.class, () -> buildSingle(fields));
-
-      assertEquals("ICON_LOCATION_ERROR", ex.getCode());
+      assertEquals("point", props.getElement().getType());
+      assertFalse(
+          result.warnings().stream()
+              .anyMatch(warning -> warning.code().equals("ICON_LOCATION_NOT_SHOWN")));
     }
 
     @Test
     void the_built_element_reads_back_as_a_media_icon() throws MapperEngineException {
-      OpenCopProperties props = mapIcon("https://example.com/icon.png");
+      OpenCopProperties props = mapIcon(SERVED_ICON);
 
       var element = new MediaIconElement();
       props.getElement().getEntries().forEach(e -> element.set(e.getKey(), e.getValue()));
 
-      assertEquals("https://example.com/icon.png", element.getHref());
+      assertEquals(SERVED_ICON, element.getHref());
     }
 
     private static OpenCopProperties mapIcon(String location) throws MapperEngineException {
       return OpenCopPropertiesParser.readFromFeature(buildSingle(iconFields(location)));
+    }
+
+    private static OpenCopProperties mapIcon(String location, BundledIcons bundled)
+        throws MapperEngineException {
+      var mappingProps =
+          new MappingProperties(UUID.randomUUID(), UUID.randomUUID(), false, bundled);
+      return OpenCopPropertiesParser.readFromFeature(
+          buildSingle(iconFields(location), mappingProps));
+    }
+
+    private static BundledIcons bundled(List<String> documents, BundledIcon... icons) {
+      return new BundledIcons(new byte[] {0}, List.of(icons), documents);
+    }
+
+    private static BundledIcon bundledIcon(String path) {
+      return new BundledIcon(path, UUID.randomUUID(), "image/png", new byte[] {1}, 64, 64);
     }
 
     private static Map<String, SessionField> iconFields(String location) {
@@ -415,6 +499,12 @@ class FeatureBuilderTest {
 
       assertNull(props.getAttributes());
     }
+  }
+
+  /** One no rule names is named afterwards, after the record it was mapped from. */
+  @Test
+  void aFeatureNoRuleNamesIsLeftUnnamed() throws MapperEngineException {
+    assertNull(OpenCopPropertiesParser.readFromFeature(buildSingle(baseFields())).getObjectId());
   }
 
   private static Feature buildSingle(Map<String, SessionField> fields)

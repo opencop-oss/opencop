@@ -8,6 +8,7 @@ import com.opencop.api.connect.ports.gateway.socket.connector.SocketConnector;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import com.opencop.core.sdk.testing.integration.connection.behavior.LifecycleEventRecorder;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -18,14 +19,18 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Connect-local recording adapter for exercising behavior through the SocketConnector seam. */
 final class RecordingRawSocketConnector implements SocketConnector {
 
+  /** What a send refused while not connected says. */
+  static final String NOT_CONNECTED = "Cannot send: connector not connected";
+
   private final UUID id;
   private final LifecycleEventRecorder events;
   private final CopyOnWriteArrayList<ConnectorListener> listeners = new CopyOnWriteArrayList<>();
   private final CopyOnWriteArrayList<byte[]> sentPayloads = new CopyOnWriteArrayList<>();
   private final AtomicReference<ConnectorState> state = new AtomicReference<>(ConnectorState.NEW);
-  private final AtomicReference<Exception> sendFailure = new AtomicReference<>();
+  private final AtomicReference<IOException> sendFailure = new AtomicReference<>();
   private final AtomicReference<RuntimeException> stopFailure = new AtomicReference<>();
   private final AtomicReference<SendBlock> sendBlock = new AtomicReference<>();
+  private volatile boolean refusingSendsUnlessConnected;
   private int sendAttempts;
 
   RecordingRawSocketConnector(UUID id) {
@@ -64,7 +69,10 @@ final class RecordingRawSocketConnector implements SocketConnector {
   }
 
   @Override
-  public void send(byte[] data) throws Exception {
+  public void send(byte[] data) throws IOException {
+    if (refusingSendsUnlessConnected && state.get() != ConnectorState.CONNECTED) {
+      throw new IllegalStateException(NOT_CONNECTED);
+    }
     synchronized (sentPayloads) {
       sendAttempts++;
       sentPayloads.notifyAll();
@@ -99,7 +107,7 @@ final class RecordingRawSocketConnector implements SocketConnector {
     return sentPayloads.stream().map(byte[]::clone).toList();
   }
 
-  boolean awaitSentCount(int expected, java.time.Duration timeout) throws InterruptedException {
+  boolean awaitSentCount(int expected, Duration timeout) throws InterruptedException {
     long deadline = System.nanoTime() + timeout.toNanos();
     synchronized (sentPayloads) {
       while (sentPayloads.size() < expected) {
@@ -113,8 +121,13 @@ final class RecordingRawSocketConnector implements SocketConnector {
     }
   }
 
-  void failSendsWith(Exception failure) {
+  void failSendsWith(IOException failure) {
     sendFailure.set(failure);
+  }
+
+  /** Refuses a send while not connected, as a TCP connector does. */
+  void refuseSendsUnlessConnected() {
+    refusingSendsUnlessConnected = true;
   }
 
   void failStopsWith(RuntimeException failure) {
@@ -125,8 +138,7 @@ final class RecordingRawSocketConnector implements SocketConnector {
     sendBlock.set(new SendBlock(entered, interrupted, release));
   }
 
-  boolean awaitSendAttemptCount(int expected, java.time.Duration timeout)
-      throws InterruptedException {
+  boolean awaitSendAttemptCount(int expected, Duration timeout) throws InterruptedException {
     long deadline = System.nanoTime() + timeout.toNanos();
     synchronized (sentPayloads) {
       while (sendAttempts < expected) {

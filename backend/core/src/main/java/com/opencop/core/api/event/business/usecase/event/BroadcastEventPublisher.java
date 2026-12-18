@@ -11,21 +11,25 @@ import com.opencop.core.api.event.ports.business.usecase.OpencopEventException;
 import com.opencop.core.api.event.ports.gateway.PostGisService;
 import com.opencop.core.api.general.business.model.user.InternalUser;
 import com.opencop.core.api.iam.ports.usecase.identity.UserManager;
+import com.opencop.core.sdk.business.policy.event.EventPartitionKeyPolicy;
+import com.opencop.core.sdk.business.policy.event.StoredRevisionPolicy;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance.FeatureSourceKind;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProvenanceHeaders;
 import com.opencop.core.sdk.technical.gateway.db.NotFoundException;
 import com.opencop.core.sdk.technical.gateway.db.PersistenceException;
 import com.opencop.core.sdk.technical.model.opencop.Contact;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
-import com.opencop.core.sdk.technical.model.opencop.Timestampz;
+import com.opencop.core.sdk.technical.model.opencop.StaleRevisionFactory;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.geojson.Feature;
@@ -56,6 +60,7 @@ public final class BroadcastEventPublisher {
       throw new OpencopEventException(MISSING_INFORMATION, HttpStatus.BAD_REQUEST);
     }
     BroadcastEventValidation.assertTimestampzValid(properties, false);
+    BroadcastEventValidation.assertElementPresent(properties);
     return properties;
   }
 
@@ -84,7 +89,11 @@ public final class BroadcastEventPublisher {
       GeoJsonObject geometry,
       FeatureSourceKind sourceKind) {
     var publishedFeature = OpenCopPropertiesParser.writeToFeature(properties, geometry);
-    publish(containerId, objectId, publishedFeature, broadcastProvenance(sourceKind, properties));
+    publish(
+        containerId,
+        objectId,
+        publishedFeature,
+        broadcastProvenance(sourceKind, properties.getId()));
     return publishedFeature;
   }
 
@@ -94,7 +103,12 @@ public final class BroadcastEventPublisher {
     headers.put(OpencopKafkaHeaders.OBJECT_ID.getName(), objectId);
     headers.put(OpencopKafkaHeaders.SOURCE_ID.getName(), containerId.toString());
     headers.putAll(ProvenanceHeaders.toHeaders(provenance));
-    this.producer.send(publishedFeature, headers);
+    // Keyed like the processor's own mapped output, so a broadcast and the object's ingested
+    // updates share one partition and a patch or delete is applied in the order it was sent.
+    this.producer.sendAll(
+        List.of(
+            BrokerMessage.withKey(
+                EventPartitionKeyPolicy.keyFor(containerId, objectId), publishedFeature, headers)));
   }
 
   /**
@@ -106,9 +120,7 @@ public final class BroadcastEventPublisher {
    * likewise fixed here rather than at consumption, so a replay cannot report a later arrival than
    * the one that happened.
    */
-  private static FeatureProvenance broadcastProvenance(
-      FeatureSourceKind sourceKind, OpenCopProperties properties) {
-    var eventId = properties.getId();
+  private static FeatureProvenance broadcastProvenance(FeatureSourceKind sourceKind, UUID eventId) {
     return new FeatureProvenance(
         sourceKind,
         null,
@@ -119,24 +131,26 @@ public final class BroadcastEventPublisher {
         null);
   }
 
+  /**
+   * Takes the object off the live map: its latest revision again, stale from now on. A latest
+   * revision that cannot be read, or names another object, is a corrupt row: refused, and nothing
+   * is published.
+   */
   void markStaleAndPublish(
-      UUID containerId,
-      String objectId,
-      Feature latestFeature,
-      OpenCopProperties properties,
-      FeatureSourceKind sourceKind) {
-    Instant now = Instant.now();
-    if (properties.getTimestampz() == null) {
-      properties.setTimestampz(new Timestampz());
-      properties.getTimestampz().setStart(now.toEpochMilli());
-      properties.getTimestampz().setTime(now.toEpochMilli());
-    }
-    properties.setId(UUID.randomUUID());
-    properties.getTimestampz().setStale(now.toEpochMilli());
-
-    var publishedFeature =
-        OpenCopPropertiesParser.writeToFeature(properties, latestFeature.getGeometry());
-    publish(containerId, objectId, publishedFeature, broadcastProvenance(sourceKind, properties));
+      UUID containerId, String objectId, Feature latestFeature, FeatureSourceKind sourceKind) {
+    var latest =
+        StoredRevisionPolicy.propertiesOf(latestFeature, containerId, objectId)
+            .orElseThrow(
+                () ->
+                    new GlobalOpenCopException(
+                        INTERNAL_ERROR.code(),
+                        "The object's latest stored revision cannot be read as that object",
+                        HttpStatus.INTERNAL_SERVER_ERROR));
+    var eventId = UUID.randomUUID();
+    var staleRevision =
+        StaleRevisionFactory.staleRevision(
+            latest, latestFeature.getGeometry(), eventId, Instant.now());
+    publish(containerId, objectId, staleRevision, broadcastProvenance(sourceKind, eventId));
   }
 
   OpenCopProperties hydrateProperties(UUID userId, String objectId, OpenCopProperties properties) {

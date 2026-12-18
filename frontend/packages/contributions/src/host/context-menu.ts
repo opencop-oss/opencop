@@ -1,15 +1,16 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ContextMenuItemContribution } from "../context-menu.ts";
+import { CONTEXT_MENU_LAYOUT, type ContextMenuItemContribution } from "../context-menu.ts";
+import { resolveLayout, type OwnerPrecedence, type ResolvedEntry } from "./layout.ts";
 import {
     containContextMenuItem,
     type Containment,
     type ContributionOwner,
 } from "../containment/index.ts";
-import { validateContextMenuItem } from "../validation/index.ts";
-import { refuseProblems } from "./refusal.ts";
-import { Registry } from "./registry.ts";
+import { resolveReference, scopedId, validateContextMenuItem } from "../validation/index.ts";
+import { storedElementType } from "./element-types.ts";
+import { createSurfaceRegistry, type SurfaceDescriptor } from "./surface.ts";
 
 /** A registration, with its owner and its `Content` contained. */
 export interface ContextMenuEntry extends ContributionOwner {
@@ -26,11 +27,14 @@ export interface ContextMenuOpenedOn {
 export interface ContextMenuRegistry {
     /** Contribute an item, owned by `owner`. Refuses a malformed item or a taken id. */
     register(owner: ContributionOwner, item: ContextMenuItemContribution): () => void;
-    /** The items for what the menu was opened on, by order (undeclared last). */
+    /**
+     * The menu for what it was opened on: the host's own items, as the one entry `host`, and
+     * the contributed items that apply, laid out by `CONTEXT_MENU_LAYOUT`.
+     */
     resolve(
         at: ContextMenuOpenedOn,
         all?: readonly ContextMenuEntry[],
-    ): readonly ContextMenuItemContribution[];
+    ): readonly ResolvedEntry<ContextMenuItemContribution>[];
     /** Every registration, with its owner. A fresh array on each change. */
     readonly getEntries: () => readonly ContextMenuEntry[];
     readonly subscribe: (listener: () => void) => () => void;
@@ -43,34 +47,79 @@ function applies(item: ContextMenuItemContribution, at: ContextMenuOpenedOn): bo
 }
 
 /**
- * The registry of the map context menu's contributed items. The menu lists its own items
- * first, then the contributed ones that apply to what it was opened on, by `order`. A
- * `Content` body is contained once, at registration. One instance per host.
+ * An item as the host stores it: its id owner-scoped, and the element type it is for and the
+ * tool it activates resolved.
  */
-export function createContextMenuRegistry({
+function scopedItem(
+    owner: ContributionOwner,
+    item: ContextMenuItemContribution,
+): ContextMenuItemContribution {
+    const id = scopedId(owner.ownerId, item.id);
+    const target =
+        item.target.kind === "object"
+            ? { ...item.target, type: storedElementType(owner.ownerId, item.target.type) }
+            : item.target;
+    if ("Content" in item) return { ...item, id, target };
+    return {
+        ...item,
+        id,
+        target,
+        activate: {
+            ...item.activate,
+            toolId: resolveReference(owner.ownerId, item.activate.toolId),
+        },
+    };
+}
+
+/** The context-menu kind: shared rules, owner-scoped ids, a `Content` body contained. */
+export function contextMenuSurface({
     containment,
 }: {
     readonly containment: Containment;
-}): ContextMenuRegistry {
-    const registry = new Registry<ContextMenuEntry>();
+}): SurfaceDescriptor<ContextMenuItemContribution, ContextMenuItemContribution, "item"> {
     return {
-        register(owner, item) {
-            refuseProblems("context-menu", validateContextMenuItem(item));
-            if (registry.getAll().some((entry) => entry.item.id === item.id))
-                throw new Error(`[context-menu]: refused: id "${item.id}" is already registered.`);
-            const entry: ContextMenuEntry = {
-                ...owner,
-                item: containContextMenuItem(containment, owner, item),
-            };
-            registry.add(entry);
-            return () => registry.remove((candidate) => candidate === entry);
-        },
-        resolve: (at, all = registry.getAll()) =>
-            all
-                .map((entry) => entry.item)
-                .filter((item) => applies(item, at))
-                .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || 0),
-        getEntries: registry.getAll,
-        subscribe: registry.subscribe,
+        kind: "context-menu",
+        entryKey: "item",
+        collision: "refuse",
+        validate: validateContextMenuItem,
+        scope: scopedItem,
+        identity: (item) => item.id,
+        contain: (owner, item) => containContextMenuItem(containment, owner, item),
+        origin: (item) => `context-menu/${item.id}`,
+    };
+}
+
+/**
+ * The registry of the map context menu's contributed items. The contributed items that apply
+ * to what the menu was opened on are laid out around its own block (`host`) by
+ * `CONTEXT_MENU_LAYOUT` and their `placement`. A `Content` body is contained once, at
+ * registration. One instance per host.
+ */
+export function createContextMenuRegistry({
+    containment,
+    ownerPrecedence = () => [],
+}: {
+    readonly containment: Containment;
+    /** The order of owners at one landmark; omitted, owners by id. */
+    readonly ownerPrecedence?: OwnerPrecedence;
+}): ContextMenuRegistry {
+    const surface = createSurfaceRegistry(contextMenuSurface({ containment }), { containment });
+    return {
+        register: surface.register,
+        resolve: (at, all = surface.getEntries()) =>
+            resolveLayout(
+                CONTEXT_MENU_LAYOUT,
+                all
+                    .filter(({ item }) => applies(item, at))
+                    .map(({ ownerId, item }) => ({
+                        id: item.id,
+                        ownerId,
+                        placement: item.placement,
+                        value: item,
+                    })),
+                ownerPrecedence,
+            ),
+        getEntries: surface.getEntries,
+        subscribe: surface.subscribe,
     };
 }

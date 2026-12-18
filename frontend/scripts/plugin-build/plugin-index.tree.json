@@ -1,0 +1,210 @@
+{
+  "builtIndex": {
+    "version": 1,
+    "hostVersion": "0.7.0-dev",
+    "plugins": [],
+    "warnings": [
+      "the start-up step that adds plugins did not run, so no plugin is loaded"
+    ]
+  },
+  "external": {
+    "files": {
+      "good/package.json": {
+        "name": "acme.good",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": "0.7.2"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.good"
+          }
+        }
+      },
+      "good/dist/index.js": "export default {};\n",
+      "old/package.json": {
+        "name": "acme.old",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": "0.6.0"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.old"
+          }
+        }
+      },
+      "old/dist/index.js": "export default {};\n",
+      "secret/package.json": {
+        "name": "acme.secret",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": "0.7.2"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.secret"
+          }
+        }
+      },
+      "secret/dist/index.js": "export default {};\n",
+      "broken/package.json": "{\"name\": ",
+      "typed/package.json": {
+        "name": "acme.typed",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": 0.7
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.typed"
+          }
+        }
+      },
+      "escape/package.json": {
+        "name": "acme.escape",
+        "version": "1.0.0",
+        "exports": "../good/dist/index.js",
+        "peerDependencies": {
+          "@opencop/contributions": "0.7.0"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.escape"
+          }
+        }
+      },
+      ".store/linked/package.json": {
+        "name": "acme.linked",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": "0.7.2"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.linked"
+          }
+        }
+      },
+      ".store/linked/dist/index.js": "export default {};\n",
+      ".hidden/package.json": {
+        "name": "acme.hidden",
+        "version": "1.0.0",
+        "exports": {
+          ".": "./dist/index.js"
+        },
+        "peerDependencies": {
+          "@opencop/contributions": "0.7.2"
+        },
+        "opencop": {
+          "plugin": {
+            "id": "acme.hidden"
+          }
+        }
+      },
+      ".hidden/dist/index.js": "export default {};\n",
+      "lost+found/stray": "",
+      "acme-packed-1.0.0.tgz": "not unpacked\n",
+      "acme-zipped-1.0.0.zip": "not unpacked\n",
+      ".acme-hidden-1.0.0.tgz": "a dot file\n",
+      "README.txt": "operator notes\n",
+      "plugin-order.json": {
+        "version": 1,
+        "pluginOrder": [
+          "acme.linked",
+          "acme.gone",
+          "acme.linked",
+          "acme.gone"
+        ]
+      }
+    },
+    "symlinks": {
+      "linked": ".store/linked",
+      "acme-linked-1.0.0.tar.gz": "acme-packed-1.0.0.tgz"
+    },
+    "unreadable": [
+      "secret/dist/index.js"
+    ]
+  },
+  "expected": {
+    "version": 1,
+    "hostVersion": "0.7.0-dev",
+    "plugins": [
+      {
+        "id": "acme.linked",
+        "version": "1.0.0",
+        "builtAgainst": "0.7.2",
+        "source": "external",
+        "entryUrl": "/plugins/external/linked/dist/index.js"
+      },
+      {
+        "id": "acme.good",
+        "version": "1.0.0",
+        "builtAgainst": "0.7.2",
+        "source": "external",
+        "entryUrl": "/plugins/external/good/dist/index.js"
+      },
+      {
+        "id": "broken",
+        "source": "external",
+        "dir": "broken",
+        "refused": true,
+        "reason": "package.json is missing or not valid JSON"
+      },
+      {
+        "id": "acme.escape",
+        "source": "external",
+        "dir": "escape",
+        "refused": true,
+        "reason": "package.json's exports[\".\"] entry file is outside the plugin's folder (..)"
+      },
+      {
+        "id": "acme.old",
+        "source": "external",
+        "dir": "old",
+        "refused": true,
+        "reason": "built for OpenCOP 0.6 (0.6.0); this OpenCOP is 0.7 (0.7.0-dev)"
+      },
+      {
+        "id": "acme.secret",
+        "source": "external",
+        "dir": "secret",
+        "refused": true,
+        "reason": "some files cannot be read by the web server; make every file readable by all users"
+      },
+      {
+        "id": "acme.typed",
+        "source": "external",
+        "dir": "typed",
+        "refused": true,
+        "reason": "package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown"
+      }
+    ],
+    "warnings": [
+      "acme-linked-1.0.0.tar.gz is not loaded: unpack it into its own folder, then remove the archive",
+      "acme-packed-1.0.0.tgz is not loaded: unpack it into its own folder, then remove the archive",
+      "acme-zipped-1.0.0.zip is not loaded: unpack it into its own folder, then remove the archive",
+      "broken: refused: package.json is missing or not valid JSON",
+      "escape: refused: package.json's exports[\".\"] entry file is outside the plugin's folder (..)",
+      "old: refused: built for OpenCOP 0.6 (0.6.0); this OpenCOP is 0.7 (0.7.0-dev)",
+      "secret: refused: some files cannot be read by the web server; make every file readable by all users",
+      "typed: refused: package.json's @opencop/contributions peer dependency is not an X.Y version, so its OpenCOP release is unknown",
+      "plugin order names acme.gone, which no loadable plugin has; ignored"
+    ]
+  }
+}

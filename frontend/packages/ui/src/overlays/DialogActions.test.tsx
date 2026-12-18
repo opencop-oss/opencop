@@ -30,22 +30,22 @@ describe("DialogActions", () => {
             <Harness
                 onClose={vi.fn()}
                 onAction={vi.fn()}
-                actionLabel={i18n.t("common.confirm")}
+                actionLabel={i18n.t("common:confirm")}
                 closeDisabled
             />,
         );
 
-        expect(screen.getByRole("button", { name: i18n.t("common.cancel") })).toBeDisabled();
+        expect(screen.getByRole("button", { name: i18n.t("common:cancel") })).toBeDisabled();
     });
 
     it("leaves the close/cancel button enabled by default", async () => {
         const onClose = vi.fn();
         const user = userEvent.setup();
         render(
-            <Harness onClose={onClose} onAction={vi.fn()} actionLabel={i18n.t("common.confirm")} />,
+            <Harness onClose={onClose} onAction={vi.fn()} actionLabel={i18n.t("common:confirm")} />,
         );
 
-        const cancel = screen.getByRole("button", { name: i18n.t("common.cancel") });
+        const cancel = screen.getByRole("button", { name: i18n.t("common:cancel") });
         expect(cancel).not.toBeDisabled();
         await user.click(cancel);
         expect(onClose).toHaveBeenCalledTimes(1);

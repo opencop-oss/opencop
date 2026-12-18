@@ -3,6 +3,7 @@
 
 package com.opencop.processor.technical.spring.dlt;
 
+import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_FQCN;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_MESSAGE;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_STACKTRACE;
@@ -12,6 +13,7 @@ import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_PARTIT
 import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_TOPIC;
 
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.InvalidMappingDiagnosticException;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -25,7 +27,6 @@ public final class DeadLetterHeaders {
   public static final String DIAGNOSTIC_CATEGORY = "opencop-dlt-diagnostic-category";
   public static final String DIAGNOSTIC_FIELD = "opencop-dlt-diagnostic-field";
 
-  private static final String RAW_TOPIC = "opencop.event.external.raw";
   private static final String MAPPED_TOPIC = "opencop.geo.mapped";
   private static final String VALIDATED_TOPIC = "opencop.geo.validated";
   private static final String NOTIFICATION_TOPIC = "opencop.notification";
@@ -57,7 +58,14 @@ public final class DeadLetterHeaders {
   }
 
   public static RecordHeaders forManualRaw(ConsumerRecord<?, ?> sourceRecord, Throwable failure) {
-    return forManual(sourceRecord, failure, Stage.RAW);
+    var headers = forManual(sourceRecord, failure, Stage.RAW);
+    // Core's records on the raw topic keep the type that tells them from a source's own messages,
+    // since their payloads alone cannot say which record they were.
+    var type = sourceRecord.headers().lastHeader(OPENCOP_TYPE.getName());
+    if (type != null) {
+      headers.add(new SingleRecordHeader(type.key(), type.value()));
+    }
+    return headers;
   }
 
   public static RecordHeaders forManualPersistence(
@@ -153,7 +161,7 @@ public final class DeadLetterHeaders {
   }
 
   private static Stage stageForTopic(String topic) {
-    if (RAW_TOPIC.equals(topic)) {
+    if (KafkaNaming.RAW_TOPIC.equals(topic)) {
       return Stage.RAW;
     }
     if (MAPPED_TOPIC.equals(topic)) {

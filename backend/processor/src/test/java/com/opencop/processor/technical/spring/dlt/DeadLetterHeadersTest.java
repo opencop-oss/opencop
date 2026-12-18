@@ -3,6 +3,7 @@
 
 package com.opencop.processor.technical.spring.dlt;
 
+import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_MESSAGE;
 
@@ -10,7 +11,10 @@ import com.opencop.core.sdk.ports.gateway.mapping.ingress.InvalidMappingDiagnost
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.MappingDiagnostic;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.MappingDiagnosticSeverity;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.MappingInputException;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.RawDataParsingException;
+import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopMessageType;
+import com.opencop.processor.ports.business.usecase.event.ImportBlobAccessException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -26,12 +30,12 @@ class DeadLetterHeadersTest {
             "wrapped",
             new InvalidMappingDiagnosticException(
                 new MappingDiagnostic(
-                    "INVALID_FIXTURE_MAPPING",
+                    "INVALID_COT_MAPPING",
                     MappingDiagnosticSeverity.ERROR,
                     "Invalid mapping",
                     Map.of("field", "detail.shape", "type", "u-d-c-c", "uid", "secret"))));
 
-    var headers = DeadLetterHeaders.forManualRaw(record("opencop.event.external.raw"), failure);
+    var headers = DeadLetterHeaders.forManualRaw(record(KafkaNaming.RAW_TOPIC), failure);
 
     assertThat(headerValue(headers, DeadLetterHeaders.FAILURE_KIND)).isEqualTo("MAPPING_ERROR");
     assertThat(headerValue(headers, DeadLetterHeaders.DIAGNOSTIC_CATEGORY))
@@ -39,7 +43,7 @@ class DeadLetterHeadersTest {
     assertThat(headerValue(headers, DeadLetterHeaders.DIAGNOSTIC_FIELD)).isEqualTo("detail.shape");
     assertThat(headerValue(headers, DLT_EXCEPTION_MESSAGE))
         .contains("Decoder rejected mapping", "field=detail.shape")
-        .doesNotContain("INVALID_FIXTURE_MAPPING", "u-d-c-c", "secret");
+        .doesNotContain("INVALID_COT_MAPPING", "u-d-c-c", "secret");
   }
 
   @Test
@@ -70,6 +74,40 @@ class DeadLetterHeadersTest {
     assertThat(headerValue(malformedHeaders, DLT_EXCEPTION_MESSAGE)).isEqualTo("MALFORMED_PAYLOAD");
     assertThat(headerValue(configurationHeaders, DLT_EXCEPTION_MESSAGE))
         .isEqualTo("MAPPER_CONFIGURATION");
+  }
+
+  /**
+   * An imported file the store failed to read is replayed once the store is back, whatever the
+   * store threw: here a cause that alone reads as a malformed record.
+   */
+  @Test
+  void manualRawHeadersClassifyAnImportTheStoreFailedAsInfrastructure() {
+    var failure =
+        new ImportBlobAccessException(
+            "Failed to access raw import blob", new IllegalArgumentException("bad request"));
+
+    var headers = DeadLetterHeaders.forManualRaw(record(KafkaNaming.RAW_TOPIC), failure);
+
+    assertThat(headerValue(headers, DeadLetterHeaders.FAILURE_KIND)).isEqualTo("INFRA");
+  }
+
+  /** Core's record keeps the type that tells it from a source's own message; others get none. */
+  @Test
+  void manualRawHeadersKeepTheTypeOfCoresRecords() {
+    var hostRecord = record(KafkaNaming.RAW_TOPIC);
+    hostRecord
+        .headers()
+        .add(
+            OPENCOP_TYPE.getName(),
+            OpencopMessageType.OBJECT_GROUP_DELETED.value().getBytes(StandardCharsets.UTF_8));
+    var failure = new IllegalStateException("unreadable payload");
+
+    var hostHeaders = DeadLetterHeaders.forManualRaw(hostRecord, failure);
+    var sourceHeaders = DeadLetterHeaders.forManualRaw(record(KafkaNaming.RAW_TOPIC), failure);
+
+    assertThat(headerValue(hostHeaders, OPENCOP_TYPE.getName()))
+        .isEqualTo(OpencopMessageType.OBJECT_GROUP_DELETED.value());
+    assertThat(sourceHeaders.lastHeader(OPENCOP_TYPE.getName())).isNull();
   }
 
   private static RawDataParsingException realTimeFailure(MappingInputException.Reason reason) {

@@ -15,7 +15,7 @@ import static org.mockito.Mockito.when;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.opencop.processor.business.usecase.event.EventAutoAttachmentService;
+import com.opencop.processor.business.usecase.event.SourceStreamAttachments;
 import com.opencop.processor.ports.business.usecase.event.RawEventHandler;
 import com.opencop.processor.ports.business.usecase.event.RealTimeEventHandler;
 import com.opencop.processor.ports.business.usecase.event.ValidateEvent;
@@ -79,7 +79,11 @@ class BatchConsumerTimingLogTest {
     var appender = attachAppender(RealTimeConsumer.class);
 
     try {
-      new RealTimeConsumer(usecase).realTimeEvent(List.of(feature("feature-1")));
+      new RealTimeConsumer(usecase)
+          .realTimeEvent(
+              List.of(
+                  new ConsumerRecord<>(
+                      "opencop.geo.validated", 0, 1L, "key", feature("feature-1"))));
     } finally {
       detachAppender(RealTimeConsumer.class, appender);
     }
@@ -96,7 +100,12 @@ class BatchConsumerTimingLogTest {
     try {
       assertThrows(
           IllegalStateException.class,
-          () -> new RealTimeConsumer(usecase).realTimeEvent(List.of(feature("feature-1"))));
+          () ->
+              new RealTimeConsumer(usecase)
+                  .realTimeEvent(
+                      List.of(
+                          new ConsumerRecord<>(
+                              "opencop.geo.validated", 0, 1L, "key", feature("feature-1")))));
     } finally {
       detachAppender(RealTimeConsumer.class, appender);
     }
@@ -149,15 +158,14 @@ class BatchConsumerTimingLogTest {
   void persistenceLogsDurationOnSuccess() throws Exception {
     var mapper = mock(PostGisFeatureRecordMapper.class);
     var retryingPersistenceService = mock(RetryingPersistenceService.class);
-    KafkaTemplate<String, Feature> kafkaTemplate = mock(KafkaTemplate.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
+    KafkaTemplate<String, Object> kafkaTemplate = mock(KafkaTemplate.class);
+    var streamAttachments = mock(SourceStreamAttachments.class);
     var feature = feature("feature-1");
     when(mapper.toRecord(eq(feature), any())).thenReturn(postGisFeatureRecord());
     var appender = attachAppender(PersistenceConsumer.class);
 
     try {
-      new PersistenceConsumer(
-              mapper, retryingPersistenceService, kafkaTemplate, autoAttachmentService)
+      new PersistenceConsumer(mapper, retryingPersistenceService, kafkaTemplate, streamAttachments)
           .persist(List.of(new ConsumerRecord<>("opencop.geo.validated", 0, 1L, "key", feature)));
     } finally {
       detachAppender(PersistenceConsumer.class, appender);
@@ -172,8 +180,8 @@ class BatchConsumerTimingLogTest {
   void persistenceLogsDurationOnFailure() throws Exception {
     var mapper = mock(PostGisFeatureRecordMapper.class);
     var retryingPersistenceService = mock(RetryingPersistenceService.class);
-    KafkaTemplate<String, Feature> kafkaTemplate = mock(KafkaTemplate.class);
-    var autoAttachmentService = mock(EventAutoAttachmentService.class);
+    KafkaTemplate<String, Object> kafkaTemplate = mock(KafkaTemplate.class);
+    var streamAttachments = mock(SourceStreamAttachments.class);
     var feature = feature("feature-1");
     when(mapper.toRecord(eq(feature), any())).thenReturn(postGisFeatureRecord());
     doThrow(new IllegalStateException("db unavailable"))
@@ -186,7 +194,7 @@ class BatchConsumerTimingLogTest {
           IllegalStateException.class,
           () ->
               new PersistenceConsumer(
-                      mapper, retryingPersistenceService, kafkaTemplate, autoAttachmentService)
+                      mapper, retryingPersistenceService, kafkaTemplate, streamAttachments)
                   .persist(
                       List.of(
                           new ConsumerRecord<>("opencop.geo.validated", 0, 1L, "key", feature))));

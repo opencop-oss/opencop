@@ -3,6 +3,7 @@
 
 package com.opencop.core.sdk.technical.gateway.blob.azure;
 
+import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -70,6 +71,8 @@ public class AzureProperties {
 
     private String containerName = "opencop-common";
     private int sasExpiryMinutes = 10;
+    private int playbackSasExpiryMinutes = 120;
+    private List<String> uploadCorsOrigins = List.of();
 
     public String getContainerName() {
       return containerName;
@@ -85,6 +88,27 @@ public class AzureProperties {
 
     public void setSasExpiryMinutes(int sasExpiryMinutes) {
       this.sasExpiryMinutes = sasExpiryMinutes;
+    }
+
+    /** Lifetime of audio/video URLs, which must outlast a playback. */
+    public int getPlaybackSasExpiryMinutes() {
+      return playbackSasExpiryMinutes;
+    }
+
+    public void setPlaybackSasExpiryMinutes(int playbackSasExpiryMinutes) {
+      this.playbackSasExpiryMinutes = playbackSasExpiryMinutes;
+    }
+
+    /**
+     * Browser origins the storage service's CORS rules are made to allow uploads from, at startup.
+     * Empty leaves the account's CORS alone, as for managed Azure storage configured by its owner.
+     */
+    public List<String> getUploadCorsOrigins() {
+      return uploadCorsOrigins;
+    }
+
+    public void setUploadCorsOrigins(List<String> uploadCorsOrigins) {
+      this.uploadCorsOrigins = uploadCorsOrigins == null ? List.of() : uploadCorsOrigins;
     }
   }
 }

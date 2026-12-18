@@ -108,4 +108,12 @@ describe("buildMapperOnlyRequest", () => {
         expect(files).toEqual({ cert: [cert] });
         expect(request.values).toEqual({ host: "udp.example.test" });
     });
+
+    it("carries the changed settings when there are any", () => {
+        const settings = { heartbeat: { pingEnabled: false } };
+
+        expect(buildMapperOnlyRequest({ ...selection, settings }).request.settings).toEqual(
+            settings,
+        );
+    });
 });

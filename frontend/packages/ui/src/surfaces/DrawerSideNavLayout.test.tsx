@@ -1,7 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { Drawer } from "@chakra-ui/react";
@@ -93,6 +94,56 @@ describe("DrawerSideNavLayout — chrome-lock focus management", () => {
     });
 });
 
+const RAIL_SECTIONS: DrawerSideNavSection[] = [
+    { key: "members", label: "Members", content: <div>members</div> },
+    { key: "extra", label: "Extra", content: <div>extra</div> },
+];
+
+function RailHarness({ withExtra }: { withExtra: boolean }) {
+    return (
+        <I18nextProvider i18n={i18n}>
+            <OcThemeProvider>
+                <Drawer.Root open>
+                    <DrawerSideNavLayout
+                        name="Layer 1"
+                        sections={withExtra ? RAIL_SECTIONS : RAIL_SECTIONS.slice(0, 1)}
+                    />
+                </Drawer.Root>
+            </OcThemeProvider>
+        </I18nextProvider>
+    );
+}
+
+// A section that is gated by a flag or a permission can vanish while its tab has focus.
+describe("DrawerSideNavLayout — focus when the active section disappears", () => {
+    it("hands focus to the section that takes over", () => {
+        const { rerender } = render(<RailHarness withExtra />);
+        const extraTab = screen.getByRole("tab", { name: "Extra" });
+        extraTab.focus();
+        fireEvent.click(extraTab);
+        expect(document.activeElement).toBe(extraTab);
+
+        rerender(<RailHarness withExtra={false} />);
+
+        const membersTab = screen.getByRole("tab", { name: "Members" });
+        expect(membersTab).toHaveAttribute("aria-selected", "true");
+        expect(document.activeElement).toBe(membersTab);
+    });
+
+    it("leaves focus alone when it had already left the removed tab", () => {
+        const { rerender } = render(<RailHarness withExtra />);
+        const extraTab = screen.getByRole("tab", { name: "Extra" });
+        extraTab.focus();
+        fireEvent.click(extraTab);
+        const panel = screen.getByRole("tabpanel");
+        panel.focus();
+
+        rerender(<RailHarness withExtra={false} />);
+
+        expect(document.activeElement).toBe(panel);
+    });
+});
+
 // Mirrors the real callers: they hide the header `actions` while chrome-locked, and a
 // locked sub-flow replaces the section content that holds its own opener. Either way the
 // opener unmounts in the same commit that sets the lock, so focus must land on the panel.
@@ -165,5 +216,58 @@ describe("DrawerSideNavLayout — chrome-lock focus fallback", () => {
 
         expect(document.activeElement).not.toBe(document.body);
         expect(document.activeElement).toBe(screen.getByRole("tabpanel"));
+    });
+});
+
+describe("DrawerSideNavLayout — the open section removed", () => {
+    const EXTRA: DrawerSideNavSection = {
+        key: "extra",
+        label: "Extra",
+        content: (
+            <button type="button" data-testid="inside">
+                inside
+            </button>
+        ),
+    };
+
+    function SectionsHarness({ sections }: { sections: DrawerSideNavSection[] }) {
+        return (
+            <I18nextProvider i18n={i18n}>
+                <OcThemeProvider>
+                    <Drawer.Root open>
+                        <DrawerSideNavLayout name="Source" sections={sections} />
+                    </Drawer.Root>
+                </OcThemeProvider>
+            </I18nextProvider>
+        );
+    }
+
+    async function openExtra() {
+        const view = render(<SectionsHarness sections={[...SECTIONS, EXTRA]} />);
+        await userEvent.click(screen.getByRole("tab", { name: "Extra" }));
+        return view;
+    }
+
+    it("falls back to the first section and keeps focus off the body", async () => {
+        const { rerender } = await openExtra();
+        screen.getByTestId("inside").focus();
+
+        rerender(<SectionsHarness sections={SECTIONS} />);
+
+        expect(screen.getByRole("tab", { name: "Members", selected: true })).toBeVisible();
+        expect(document.activeElement).not.toBe(document.body);
+        expect(screen.getByRole("tabpanel")).toContainElement(
+            document.activeElement as HTMLElement,
+        );
+    });
+
+    it("does not reopen the section when it comes back", async () => {
+        const { rerender } = await openExtra();
+
+        rerender(<SectionsHarness sections={SECTIONS} />);
+        rerender(<SectionsHarness sections={[...SECTIONS, EXTRA]} />);
+
+        expect(screen.getByRole("tab", { name: "Members", selected: true })).toBeVisible();
+        expect(screen.queryByTestId("inside")).not.toBeInTheDocument();
     });
 });

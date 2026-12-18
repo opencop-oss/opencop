@@ -91,13 +91,17 @@ describe("CopyButton", () => {
     });
 
     it("leaves no timer behind when it unmounts while showing the copied icon", async () => {
-        const { unmount } = render(<CopyButton value="abc-123" />);
-        // The test harness's providers hold timers of their own.
+        const { rerender } = render(<CopyButton value="abc-123" />);
+        // The test harness's providers hold timers of their own, some of them only once their
+        // first requests have gone out.
+        await act(async () => undefined);
         const harnessTimers = vi.getTimerCount();
         await click();
         expect(vi.getTimerCount()).toBe(harnessTimers + 1);
 
-        unmount();
+        // Only the button goes: unmounting the harness's providers as well would let a query
+        // start a cache-collection timer that is not the button's.
+        rerender(<></>);
 
         expect(vi.getTimerCount()).toBeLessThanOrEqual(harnessTimers);
     });

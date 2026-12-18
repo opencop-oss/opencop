@@ -14,7 +14,7 @@ import type { FieldErrors } from "react-hook-form";
  */
 
 export type FilterCombinator = "ANY" | "ALL";
-export type PredicateOperator = "EQUALS" | "EXISTS" | "IN" | "SUBSTRING_IN";
+export type PredicateOperator = "EQUALS" | "EXISTS" | "IN" | "SUBSTRING_IN" | "MATCHES_MASK";
 type BasePredicate = {
     path: string;
     operation: PredicateOperator;
@@ -39,7 +39,25 @@ export type SubstringInPredicate = BasePredicate & {
     length: number;
 };
 
-export type Predicate = EqualsPredicate | ExistsPredicate | InPredicate | SubstringInPredicate;
+/**
+ * Matches when the value equals a mask at every position the mask doesn't wildcard with
+ * {@link MASK_WILDCARD}. Trailing wildcards are optional, so a mask also matches a longer value
+ * and one cut short after the mask's last fixed character. Several masks are an OR.
+ */
+export type MatchesMaskPredicate = BasePredicate & {
+    operation: "MATCHES_MASK";
+    values: string[];
+};
+
+/** The one-character wildcard of a `MATCHES_MASK` mask. */
+export const MASK_WILDCARD = "?";
+
+export type Predicate =
+    | EqualsPredicate
+    | ExistsPredicate
+    | InPredicate
+    | SubstringInPredicate
+    | MatchesMaskPredicate;
 
 export type Filter = {
     combine: FilterCombinator;
@@ -47,11 +65,24 @@ export type Filter = {
 };
 
 export const operators = {
-    EXISTS: { operator: "EXISTS", label: "filter.operations.EXISTS" },
-    EQUALS: { operator: "EQUALS", label: "filter.operations.EQUALS" },
-    IN: { operator: "IN", label: "filter.operations.IN" },
-    SUBSTRING_IN: { operator: "SUBSTRING_IN", label: "filter.operations.SUBSTRING_IN" },
-} as const satisfies Record<PredicateOperator, { operator: PredicateOperator; label: string }>;
+    EXISTS: { operator: "EXISTS", label: "ui:filter.operations.EXISTS" },
+    EQUALS: { operator: "EQUALS", label: "ui:filter.operations.EQUALS" },
+    IN: { operator: "IN", label: "ui:filter.operations.IN" },
+    SUBSTRING_IN: { operator: "SUBSTRING_IN", label: "ui:filter.operations.SUBSTRING_IN" },
+    MATCHES_MASK: {
+        operator: "MATCHES_MASK",
+        label: "ui:filter.operations.MATCHES_MASK",
+        optIn: true,
+    },
+} as const satisfies Record<
+    PredicateOperator,
+    { operator: PredicateOperator; label: string; optIn?: true }
+>;
+
+/** The operators a field offers when it lists none: every one that isn't opt-in. */
+export function isOfferedByDefault(operator: PredicateOperator): boolean {
+    return !("optIn" in operators[operator]);
+}
 
 /**
  * One row of a filter form. `field` is a field id. A row whose saved predicate no field
@@ -91,11 +122,17 @@ export type SubstringInPredicateDraft = BasePredicateDraft & {
     };
 };
 
+export type MatchesMaskPredicateDraft = BasePredicateDraft & {
+    operator: "MATCHES_MASK";
+    value: string[];
+};
+
 export type NonEmptyPredicateDraft =
     | ExistsPredicateDraft
     | EqualsPredicateDraft
     | InPredicateDraft
-    | SubstringInPredicateDraft;
+    | SubstringInPredicateDraft
+    | MatchesMaskPredicateDraft;
 export type EmptyPredicateDraft = BasePredicateDraft & {
     operator: undefined;
     value: undefined;
@@ -163,6 +200,8 @@ export const defaultPredicateDraft = ({
             return { ...base, operator: "IN", value: [] };
         case "SUBSTRING_IN":
             return { ...base, operator: "SUBSTRING_IN", value: { value: [], start: "", end: "" } };
+        case "MATCHES_MASK":
+            return { ...base, operator: "MATCHES_MASK", value: [] };
     }
 };
 
@@ -224,6 +263,18 @@ export function parseInPayload(draft: InPredicateDraft): ParseInResult {
     return { ok: true, result: { operation: "IN", values: draft.value } };
 }
 
+export type MatchesMaskValueError = "empty" | "wildcards-only";
+export type MatchesMaskPayload = Omit<MatchesMaskPredicate, "path" | "negate" | "caseInsensitive">;
+export type ParseMatchesMaskResult = Result<MatchesMaskPayload, MatchesMaskValueError>;
+export function parseMatchesMaskPayload(draft: MatchesMaskPredicateDraft): ParseMatchesMaskResult {
+    if (draft.value.length === 0) return { ok: false, errors: "empty" };
+    // A mask of wildcards only matches everything; the watchbox server rejects it too.
+    if (draft.value.some((mask) => [...mask].every((c) => c === MASK_WILDCARD)))
+        return { ok: false, errors: "wildcards-only" };
+
+    return { ok: true, result: { operation: "MATCHES_MASK", values: draft.value } };
+}
+
 export type EqualsValueError = "required";
 export type EqualsPayload = Omit<EqualsPredicate, "path" | "negate" | "caseInsensitive">;
 export type ParseEqualsResult = Result<EqualsPayload, EqualsValueError>;
@@ -239,8 +290,17 @@ export function parseExistsPayload(): ParseExistsResult {
     return { ok: true, result: { operation: "EXISTS" } };
 }
 
-export type PredicatePayload = SubstringInPayload | InPayload | EqualsPayload | ExistsPayload;
-export type PredicateValueError = SubstringInValueError | EqualsValueError | InValueError;
+export type PredicatePayload =
+    | SubstringInPayload
+    | InPayload
+    | EqualsPayload
+    | ExistsPayload
+    | MatchesMaskPayload;
+export type PredicateValueError =
+    | SubstringInValueError
+    | EqualsValueError
+    | InValueError
+    | MatchesMaskValueError;
 
 export type PredicateError = {
     /** `unavailable`: the row's field cannot save it now. */
@@ -264,6 +324,8 @@ export function parsePayload(
             return parseInPayload(draft);
         case "SUBSTRING_IN":
             return parseSubstringInPayload(draft);
+        case "MATCHES_MASK":
+            return parseMatchesMaskPayload(draft);
     }
 }
 
@@ -281,6 +343,8 @@ export function draftFromPredicate(predicate: Predicate, field: string): NonEmpt
         case "EXISTS":
             return { ...base, operator: predicate.operation, value: undefined };
         case "IN":
+            return { ...base, operator: predicate.operation, value: predicate.values };
+        case "MATCHES_MASK":
             return { ...base, operator: predicate.operation, value: predicate.values };
         case "SUBSTRING_IN":
             return {
@@ -332,8 +396,12 @@ const asRequired = (message: string | undefined): "required" | undefined =>
 const asFieldError = (message: string | undefined): "required" | "unavailable" | undefined =>
     message === "required" || message === "unavailable" ? message : undefined;
 
-const asValueError = (message: string | undefined): EqualsValueError | InValueError | undefined =>
-    message === "required" || message === "empty" ? message : undefined;
+const asValueError = (
+    message: string | undefined,
+): EqualsValueError | InValueError | MatchesMaskValueError | undefined =>
+    message === "required" || message === "empty" || message === "wildcards-only"
+        ? message
+        : undefined;
 
 const asEmpty = (message: string | undefined): "empty" | undefined =>
     message === "empty" ? message : undefined;

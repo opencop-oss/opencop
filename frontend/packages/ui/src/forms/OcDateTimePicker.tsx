@@ -196,7 +196,9 @@ function DateTimePickerContent({
     const errorId = useId();
 
     type IconSize = "2xs" | "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
-    const iconSize = (inputProps?.size as IconSize | undefined) ?? "sm";
+    // A `panel` input is shorter than any button size but `2xs`.
+    const iconSize =
+        inputProps?.size === "panel" ? "2xs" : ((inputProps?.size as IconSize | undefined) ?? "sm");
 
     const canonical = typeable
         ? date.toFormat(TYPEABLE_FORMAT)
@@ -247,17 +249,20 @@ function DateTimePickerContent({
     const errorMessage = (() => {
         if (!bufferError) return null;
         if (bufferError === "format") {
-            return errorMessages?.format ?? t("datePicker.errorFormat", "Invalid date");
+            return errorMessages?.format ?? t("ui:datePicker.errorFormat", "Invalid date");
         }
         if (bufferError === "beforeMin") {
             return (
                 errorMessages?.beforeMin ??
-                t("datePicker.errorBeforeMin", "Date must not be earlier than the allowed range.")
+                t(
+                    "ui:datePicker.errorBeforeMin",
+                    "Date must not be earlier than the allowed range.",
+                )
             );
         }
         return (
             errorMessages?.afterMax ??
-            t("datePicker.errorAfterMax", "Date must not be later than the allowed range.")
+            t("ui:datePicker.errorAfterMax", "Date must not be later than the allowed range.")
         );
     })();
 
@@ -419,7 +424,7 @@ function DateTimePickerContent({
                                 right="1"
                                 top="50%"
                                 transform="translateY(-50%)"
-                                aria-label={t("datePicker.open")}
+                                aria-label={t("ui:datePicker.open")}
                                 disabled={disabled}
                             >
                                 <MdCalendarMonth />
@@ -434,7 +439,7 @@ function DateTimePickerContent({
                             top="50%"
                             transform="translateY(-50%)"
                             onClick={() => setOpen(true)}
-                            aria-label={t("datePicker.open")}
+                            aria-label={t("ui:datePicker.open")}
                             disabled={disabled}
                         >
                             <MdCalendarMonth />

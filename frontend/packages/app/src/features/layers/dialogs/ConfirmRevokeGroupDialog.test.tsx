@@ -54,7 +54,7 @@ describe("ConfirmRevokeGroupDialog", () => {
             />,
         );
 
-        const cancel = await screen.findByRole("button", { name: i18n.t("common.cancel") });
+        const cancel = await screen.findByRole("button", { name: i18n.t("common:cancel") });
         expect(cancel).not.toBeDisabled();
         await user.click(cancel);
         expect(onClose).toHaveBeenCalledTimes(1);
@@ -77,7 +77,7 @@ describe("ConfirmRevokeGroupDialog", () => {
             />,
         );
 
-        await screen.findByRole("button", { name: i18n.t("common.cancel") });
+        await screen.findByRole("button", { name: i18n.t("common:cancel") });
         await user.keyboard("{Escape}");
         expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -108,9 +108,9 @@ describe("ConfirmRevokeGroupDialog", () => {
             />,
         );
 
-        await user.click(await screen.findByRole("button", { name: i18n.t("common.delete") }));
+        await user.click(await screen.findByRole("button", { name: i18n.t("common:delete") }));
 
-        const cancel = screen.getByRole("button", { name: i18n.t("common.cancel") });
+        const cancel = screen.getByRole("button", { name: i18n.t("common:cancel") });
         await waitFor(() => expect(cancel).toBeDisabled());
         await user.keyboard("{Escape}");
         expect(onClose).not.toHaveBeenCalled();

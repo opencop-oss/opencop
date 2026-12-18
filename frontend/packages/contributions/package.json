@@ -1,0 +1,14 @@
+{
+    "name": "@opencop/contributions",
+    "version": "0.7.0-dev",
+    "private": true,
+    "license": "Apache-2.0",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./containment": "./src/containment/index.ts",
+        "./host": "./src/host/index.ts",
+        "./plugin": "./src/plugin/index.ts",
+        "./validation": "./src/validation/index.ts"
+    }
+}

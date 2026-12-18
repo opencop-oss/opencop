@@ -34,7 +34,7 @@ class MappingSessionTest {
   @Test
   void execute_maps_record_into_feature() {
     byte[] payload = "payload".getBytes(StandardCharsets.UTF_8);
-    TestRecord record =
+    TestRecord testRecord =
         new TestRecord(
             payload,
             Map.of(
@@ -56,7 +56,7 @@ class MappingSessionTest {
                 rule(TargetField.UPDATED_AT, "updatedAt", OnMissing.NULL, null),
                 rule(TargetField.START_AT, "startAt", OnMissing.NULL, null),
                 rule(TargetField.STALE_AT, "staleAt", OnMissing.NULL, null)),
-            new TestExtractor(List.of(record)),
+            new TestExtractor(List.of(testRecord)),
             properties(false));
 
     MappingResponse response = session.execute(payload);
@@ -75,14 +75,14 @@ class MappingSessionTest {
   @Test
   void execute_returns_record_error_and_skips_record_when_required_value_missing() {
     byte[] payload = "record-payload".getBytes(StandardCharsets.UTF_8);
-    TestRecord record = new TestRecord(payload, Map.of("point", "POINT", "displayName", ""));
+    TestRecord testRecord = new TestRecord(payload, Map.of("point", "POINT", "displayName", ""));
     MappingSession<TestRecord> session =
         new MappingSession<>(
             transformEngine(),
             profile(
                 rule(TargetField.GEOMETRY_POINT, "point", OnMissing.NULL, null),
                 rule(TargetField.DISPLAY_NAME, "displayName", OnMissing.ERROR, null)),
-            new TestExtractor(List.of(record)),
+            new TestExtractor(List.of(testRecord)),
             properties(false));
 
     MappingResponse response = session.execute(payload);
@@ -100,7 +100,7 @@ class MappingSessionTest {
   @Test
   void execute_treats_whitespace_only_transform_input_as_missing_before_coercion() {
     byte[] payload = "record-payload".getBytes(StandardCharsets.UTF_8);
-    TestRecord record = new TestRecord(payload, Map.of("coord", "   "));
+    TestRecord testRecord = new TestRecord(payload, Map.of("coord", "   "));
     MappingSession<TestRecord> session =
         new MappingSession<>(
             new TransformRegistryEngine(List.of(new GeohashToPointHandler())),
@@ -111,7 +111,7 @@ class MappingSessionTest {
                     List.of(TransformStepBuilder.geohashToPoint()),
                     OnMissing.ERROR,
                     null)),
-            new TestExtractor(List.of(record)),
+            new TestExtractor(List.of(testRecord)),
             properties(false));
 
     MappingResponse response = session.execute(payload);
@@ -161,7 +161,7 @@ class MappingSessionTest {
   @Test
   void execute_uses_const_source_value_without_calling_extractor_select_string() {
     byte[] payload = "payload".getBytes(StandardCharsets.UTF_8);
-    TestRecord record = new TestRecord(payload, Map.of());
+    TestRecord testRecord = new TestRecord(payload, Map.of());
     RecordExtractor<TestRecord> extractor =
         new RecordExtractor<>() {
           @Override
@@ -171,7 +171,7 @@ class MappingSessionTest {
 
           @Override
           public List<TestRecord> selectRecords(byte[] ignored, DynamicMapper profile) {
-            return List.of(record);
+            return List.of(testRecord);
           }
 
           @Override

@@ -13,19 +13,28 @@ import static com.opencop.core.sdk.business.model.integration.capability.Integra
 import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.GEOCODING;
 import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.INGRESS_MAPPING;
 import static com.opencop.core.sdk.business.model.integration.capability.IntegrationCapability.INTEGRATION_IDENTITY;
+import static com.opencop.processor.testfixture.mapping.CotDecoderAssumptions.assumeCotDecoderPresent;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.opencop.core.sdk.business.model.integration.mapping.ingress.IngressMapperContributions;
 import com.opencop.core.sdk.business.model.integration.mapping.ingress.IntegrationIngressMappers;
 import com.opencop.core.sdk.business.model.profile.MapperProfile;
 import com.opencop.core.sdk.model.mapper.MappingError;
@@ -34,6 +43,8 @@ import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.mapper.MapperProfileService;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.DecodedMappingResult;
+import com.opencop.core.sdk.ports.gateway.mapping.ingress.DecodedOutputDisposition;
+import com.opencop.core.sdk.ports.gateway.mapping.ingress.GroupChange;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.InvalidMappingDiagnosticException;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.MappingDiagnostic;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.MappingDiagnosticSeverity;
@@ -63,6 +74,7 @@ import org.geojson.Point;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -78,6 +90,27 @@ class ByodMessageHandlerTest {
 
   private static final ApplicationContextRunner INGRESS_REGISTRY_CONTEXT =
       applicationContext().withUserConfiguration(IngressRegistryConfig.class);
+  private static final String CONTROL_COT =
+      """
+      <event version="2.0" uid="" type="t-x-c-t" how="m-g"
+             time="2026-03-26T18:29:31Z" start="2026-03-26T18:29:31Z" stale="2026-03-26T18:29:41Z">
+        <detail/>
+      </event>
+      """;
+  private static final String UNSUPPORTED_COT =
+      """
+      <event version="2.0" uid="unknown" type="b-random" how="m-g"
+             time="2026-03-26T18:29:31Z" start="2026-03-26T18:29:31Z" stale="2026-03-26T18:34:31Z">
+        <point lat="39.0000" lon="-98.0000" hae="10.0" ce="10.0" le="10.0"/>
+      </event>
+      """;
+  private static final String INVALID_COT =
+      """
+      <event version="2.0" uid="invalid" type="a-f-G-U-C-I" how="m-g"
+             time="2026-03-26T18:29:31Z" start="2026-03-26T18:29:31Z" stale="2026-03-26T18:34:31Z">
+        <point lat="not-a-number" lon="-98.0000" hae="10.0" ce="10.0" le="10.0"/>
+      </event>
+      """;
 
   private static ApplicationContextRunner applicationContext() {
     return new ApplicationContextRunner(
@@ -195,6 +228,35 @@ class ByodMessageHandlerTest {
     var captor = brokerMessageBatchCaptor();
     verify(producer).sendAll(captor.capture());
     assertNull(captor.getValue().iterator().next().key());
+  }
+
+  @Test
+  void onMessage_warnsOncePerSourceAndMapperThatItsGroupChangesAreIgnored() {
+    var sourceId = UUID.fromString("2db183bf-1a15-4569-b471-47ed8ad2a1fe");
+    var topic = "opencop.byod.test." + sourceId;
+    var mapperId = UUID.randomUUID();
+    var reportingGroups =
+        DecodedMappingResult.fromFeatures(
+                mapperId, 1, "test", List.of(mappedFeature(sourceId, "tracked-1")))
+            .withGroupChanges(List.of(GroupChange.join("tracked-1", "alpha")));
+    when(registry.decodeAndMapRealTimeResult(any(UUID.class), any(MappingProperties.class), any()))
+        .thenReturn(reportingGroups);
+    var logger = (Logger) LoggerFactory.getLogger(ByodMessageHandler.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      handler.onMessage(new ConsumerRecord<>(topic, 0, 0L, null, new byte[0]));
+      handler.onMessage(new ConsumerRecord<>(topic, 0, 1L, null, new byte[0]));
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    var warnings = appender.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertEquals(1, warnings.size());
+    assertTrue(warnings.getFirst().getFormattedMessage().contains(sourceId.toString()));
+    assertTrue(warnings.getFirst().getFormattedMessage().contains(mapperId.toString()));
+    verify(producer, times(2)).sendAll(any());
   }
 
   private static Feature mappedFeature(UUID sourceId, String objectId) {
@@ -364,6 +426,68 @@ class ByodMessageHandlerTest {
           verify(actualObservability, never()).observe(any(), any());
           verify(actualProducer, never()).sendAll(any());
           verify(actualCoalescer, never()).recordSuccess(any(), any());
+        });
+  }
+
+  @Test
+  void onMessage_routesRealCotDecoderOutcomesThroughTheRetrySeam() {
+    assumeCotDecoderPresent();
+    var sourceId = UUID.randomUUID();
+    INGRESS_REGISTRY_CONTEXT.run(
+        context -> {
+          var payloadMapper =
+              context.getBean(IngressMapperContributions.class).mappers().stream()
+                  .filter(mapper -> "COT".equals(mapper.name()))
+                  .findFirst()
+                  .orElseThrow();
+          when(context.getBean(MapperProfileService.class).findLatestForSource(sourceId))
+              .thenReturn(Optional.of(mapperProfile(payloadMapper)));
+          var actualProducer = mock(MessageBrokerProducer.class);
+          var actualCoalescer = mock(ByodRuntimeObservationCoalescer.class);
+          var actualObservability = mock(RealtimeMappingOutcomeObservability.class);
+          var actualReporter = mock(MappingObservationFailureReporter.class);
+          var actualHandler =
+              new ByodMessageHandler(
+                  context.getBean(EventDecoderRegistry.class),
+                  actualProducer,
+                  actualCoalescer,
+                  actualObservability,
+                  actualReporter,
+                  new PipelinePublishProperties());
+          var topic = "opencop.byod.test." + sourceId;
+
+          assertDoesNotThrow(() -> actualHandler.onMessage(record(topic, CONTROL_COT.getBytes())));
+          assertDoesNotThrow(
+              () -> actualHandler.onMessage(record(topic, UNSUPPORTED_COT.getBytes())));
+          var failure =
+              assertThrows(
+                  InvalidMappingDiagnosticException.class,
+                  () -> actualHandler.onMessage(record(topic, INVALID_COT.getBytes())));
+
+          assertEquals("point.lat|point.lon", failure.diagnosticField());
+          verify(actualProducer, never()).sendAll(any());
+          verify(actualCoalescer, times(2)).recordSuccess(eq(sourceId), any(), any());
+          verify(actualObservability, never()).observeThrown(any());
+          var results = ArgumentCaptor.forClass(DecodedMappingResult.class);
+          verify(actualObservability, times(3)).observe(any(), results.capture());
+          assertEquals(
+              DecodedOutputDisposition.ACCEPTED_NO_OUTPUT,
+              results.getAllValues().get(0).disposition());
+          assertTrue(results.getAllValues().get(0).diagnostics().isEmpty());
+          assertEquals(
+              DecodedOutputDisposition.ACCEPTED_NO_OUTPUT,
+              results.getAllValues().get(1).disposition());
+          assertEquals(
+              "UNSUPPORTED_COT_TYPE",
+              results.getAllValues().get(1).diagnostics().getFirst().code());
+          assertEquals(
+              DecodedOutputDisposition.INVALID_MAPPING,
+              results.getAllValues().get(2).disposition());
+          assertEquals(
+              "INVALID_COT_MAPPING", results.getAllValues().get(2).diagnostics().getFirst().code());
+          assertEquals(
+              "point.lat|point.lon",
+              results.getAllValues().get(2).diagnostics().getFirst().context().get("field"));
         });
   }
 

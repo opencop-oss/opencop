@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Button, Flex, IconButton, Input, Text } from "@chakra-ui/react";
-import { OcSwitch, Tooltip } from "@opencop/ui";
+import { OcSwitch, OcTooltip } from "@opencop/ui";
 import type { KmlFormatConfig, XmlFormatConfig } from "@opencop/api";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -103,7 +103,7 @@ export function XmlNamespaceEditor({
                             onChange={(e) => updateRow(row.id, "uri", e.target.value)}
                             flex="1"
                         />
-                        <Tooltip content={t("mapperBuilder.removeNamespace")}>
+                        <OcTooltip content={t("mapperBuilder.removeNamespace")}>
                             <IconButton
                                 aria-label={t("mapperBuilder.removeNamespace")}
                                 size="2xs"
@@ -114,7 +114,7 @@ export function XmlNamespaceEditor({
                             >
                                 <LuX />
                             </IconButton>
-                        </Tooltip>
+                        </OcTooltip>
                     </Flex>
                 ))}
                 <Button size="xs" variant="ghost" onClick={addRow}>

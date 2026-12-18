@@ -3,35 +3,26 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Box, Flex, IconButton, VStack } from "@chakra-ui/react";
-import { LuChevronUp, LuChevronDown, LuGripVertical } from "react-icons/lu";
+import { Box } from "@chakra-ui/react";
+import { LuGripVertical } from "react-icons/lu";
 import type { ReactNode } from "react";
 
 export interface SortableLayerEntryProps {
     id: string;
-    canMoveUp: boolean;
-    canMoveDown: boolean;
-    onMoveUp: () => void;
-    onMoveDown: () => void;
+    /** Accessible name of the drag handle, e.g. "Drag OpenStreetMap to reorder". */
     dragAriaLabel: string;
-    moveUpAriaLabel: string;
-    moveDownAriaLabel: string;
-    handleBorderWidth?: string;
-    children: ReactNode;
+    /**
+     * The row, given its drag handle to pass as `PanelCard`'s `handle`, which places it alone at
+     * the row's right edge after a divider.
+     */
+    children: (handle: ReactNode) => ReactNode;
 }
 
-export function SortableLayerEntry({
-    id,
-    canMoveUp,
-    canMoveDown,
-    onMoveUp,
-    onMoveDown,
-    dragAriaLabel,
-    moveUpAriaLabel,
-    moveDownAriaLabel,
-    handleBorderWidth = "1px",
-    children,
-}: SortableLayerEntryProps) {
+/**
+ * A reorderable row in a `SortableLayerList`. The handle is always visible; it is a focusable
+ * dnd-kit button, so Space picks the row up and the arrow keys move it.
+ */
+export function SortableLayerEntry({ id, dragAriaLabel, children }: SortableLayerEntryProps) {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
         id,
     });
@@ -42,51 +33,31 @@ export function SortableLayerEntry({
         opacity: isDragging ? 0.1 : 1,
     };
 
+    const handle = (
+        <Box
+            {...attributes}
+            {...listeners}
+            aria-label={dragAriaLabel}
+            display="inline-flex"
+            alignItems="center"
+            justifyContent="center"
+            h="6"
+            w="5"
+            flexShrink={0}
+            borderRadius="xs"
+            cursor={isDragging ? "grabbing" : "grab"}
+            color="fg.muted"
+            touchAction="none"
+            _hover={{ color: "fg" }}
+            _focusVisible={{ outline: "1px solid", outlineColor: "active" }}
+        >
+            <LuGripVertical size={14} />
+        </Box>
+    );
+
     return (
-        <Flex ref={setNodeRef} style={style} alignItems="stretch" w="full">
-            <VStack
-                gap="0"
-                flexShrink={0}
-                justify="center"
-                borderRightWidth={handleBorderWidth}
-                borderColor="border.muted"
-            >
-                <Box
-                    {...attributes}
-                    {...listeners}
-                    cursor={isDragging ? "grabbing" : "grab"}
-                    color="fg.subtle"
-                    px="1"
-                    pt="0.5"
-                    _hover={{ color: "fg.muted" }}
-                    aria-label={dragAriaLabel}
-                >
-                    <LuGripVertical size={14} />
-                </Box>
-                <IconButton
-                    aria-label={moveUpAriaLabel}
-                    variant="ghost"
-                    size="2xs"
-                    color="fg.subtle"
-                    disabled={!canMoveUp}
-                    onClick={onMoveUp}
-                >
-                    <LuChevronUp />
-                </IconButton>
-                <IconButton
-                    aria-label={moveDownAriaLabel}
-                    variant="ghost"
-                    size="2xs"
-                    color="fg.subtle"
-                    disabled={!canMoveDown}
-                    onClick={onMoveDown}
-                >
-                    <LuChevronDown />
-                </IconButton>
-            </VStack>
-            <Flex flex="1" minW={0} direction="column" justify="center">
-                {children}
-            </Flex>
-        </Flex>
+        <Box ref={setNodeRef} style={style} w="full">
+            {children(handle)}
+        </Box>
     );
 }

@@ -41,5 +41,5 @@ export function LastEventInfoTooltip({ subject }: LastEventInfoTooltipProps) {
         </Box>
     );
 
-    return <InfoTooltip content={content} aria-label={t("common.lastEventAt")} />;
+    return <InfoTooltip content={content} aria-label={t("common:lastEventAt")} />;
 }

@@ -13,9 +13,6 @@ import tools.jackson.databind.JsonNode;
 
 public class OpenCopProperties implements OCPropertiesExtension {
 
-  /** Attribute key carrying an event's own video stream URL, for auto-attachment on persist. */
-  public static final String VIDEO_URL_ATTRIBUTE = "video-url";
-
   private UUID id;
   private String version;
   private String objectId;

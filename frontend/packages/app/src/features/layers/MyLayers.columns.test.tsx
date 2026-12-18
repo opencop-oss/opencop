@@ -55,13 +55,13 @@ describe("MyLayers audit columns", () => {
 
         const activeRow = (await screen.findByText("Active Ops")).closest("tr")!;
         expect(
-            screen.getByRole("columnheader", { name: i18n.t("common.createdAt") }),
+            screen.getByRole("columnheader", { name: i18n.t("common:createdAt") }),
         ).toBeVisible();
         expect(
-            screen.getByRole("columnheader", { name: i18n.t("common.updatedAt") }),
+            screen.getByRole("columnheader", { name: i18n.t("common:updatedAt") }),
         ).toBeVisible();
         expect(
-            screen.getByRole("columnheader", { name: new RegExp(i18n.t("common.lastEventAt")) }),
+            screen.getByRole("columnheader", { name: new RegExp(i18n.t("common:lastEventAt")) }),
         ).toBeVisible();
         // Pattern, not values: the cells render in the viewer's own timezone.
         expect(within(activeRow).getAllByText(TIMESTAMP)).toHaveLength(3);
@@ -76,7 +76,7 @@ describe("MyLayers audit columns", () => {
         render(<MyLayers />);
         await screen.findByText("Active Ops");
         const lastEventHeader = screen.getByRole("columnheader", {
-            name: new RegExp(i18n.t("common.lastEventAt")),
+            name: new RegExp(i18n.t("common:lastEventAt")),
         });
         const rowOrder = () =>
             screen
@@ -97,13 +97,11 @@ describe("MyLayers audit columns", () => {
         render(<MyLayers />);
         await screen.findByText("Active Ops");
 
-        await user.click(
-            screen.getByRole("button", { name: i18n.t("resourceTable.chooseColumns") }),
-        );
-        await user.click(await screen.findByRole("checkbox", { name: i18n.t("common.updatedAt") }));
+        await user.click(screen.getByRole("button", { name: "Choose columns" }));
+        await user.click(await screen.findByRole("checkbox", { name: i18n.t("common:updatedAt") }));
 
         expect(
-            screen.queryByRole("columnheader", { name: i18n.t("common.updatedAt") }),
+            screen.queryByRole("columnheader", { name: i18n.t("common:updatedAt") }),
         ).not.toBeInTheDocument();
         expect(useTableColumnsStore.getState().hiddenColumnsByTable).toEqual({
             "my-layers": ["updatedAt"],

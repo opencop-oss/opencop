@@ -24,9 +24,9 @@ export function AngleMenuBlock({ target, close }: ContextMenuContentProps): Reac
     if (!element || !Angle.is(element)) return null;
 
     const labels: Record<AngleUnit, string> = {
-        degrees: t("mapSettings.angleUnits.degrees"),
-        mils: t("mapSettings.angleUnits.mils"),
-        both: t("mapSettings.angleUnits.both"),
+        degrees: t("shapes:mapSettings.angleUnits.degrees"),
+        mils: t("shapes:mapSettings.angleUnits.mils"),
+        both: t("shapes:mapSettings.angleUnits.both"),
     };
 
     return (

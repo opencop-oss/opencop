@@ -47,15 +47,15 @@ final class ReceiveIdleHealthRunner {
       ScheduledThreadPoolExecutor scheduler,
       BehaviorTaskExecutor taskExecutor,
       MessageActionExecutor messageExecutor,
-      Clock clock,
-      Consumer<SocketTimeoutException> reconnectCallback) {
+      Consumer<SocketTimeoutException> reconnectCallback,
+      Clock clock) {
     this.idleMessage = Objects.requireNonNull(idleMessage, "idleMessage");
     this.reconnectThreshold = Objects.requireNonNull(reconnectThreshold, "reconnectThreshold");
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
     this.taskExecutor = Objects.requireNonNull(taskExecutor, "taskExecutor");
     this.messageExecutor = Objects.requireNonNull(messageExecutor, "messageExecutor");
-    this.clock = Objects.requireNonNull(clock, "clock");
     this.reconnectCallback = Objects.requireNonNull(reconnectCallback, "reconnectCallback");
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   void start() {

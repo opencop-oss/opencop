@@ -5,7 +5,7 @@ import { Alert, Box, Button, Flex, Grid, Input, Stack, Text } from "@chakra-ui/r
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FaExclamationCircle } from "react-icons/fa";
-import { FormDialog, OcCombobox, OcSelect, Tooltip } from "@opencop/ui";
+import { FormDialog, OcCombobox, OcSelect, OcTooltip } from "@opencop/ui";
 import { ConfirmDeleteDialog } from "./ConfirmDeleteDialog";
 import { MemberRow } from "./MemberRow";
 
@@ -263,10 +263,10 @@ export function MembershipDialog<T extends GenericItem>({
                                         onValueChange={(v) => setSelectedValues(v as string[])}
                                         multiple
                                         placeholder={t("adminDialogs.selectPlaceholder")}
-                                        emptyMessage={t("common.noResults")}
+                                        emptyMessage={t("common:noResults")}
                                     />
                                 </Box>
-                                <Tooltip
+                                <OcTooltip
                                     content={buttonTooltip}
                                     disabled={!buttonTooltip}
                                     uppercase={false}
@@ -288,7 +288,7 @@ export function MembershipDialog<T extends GenericItem>({
                                             {targetText}
                                         </Button>
                                     </Box>
-                                </Tooltip>
+                                </OcTooltip>
                             </Grid>
                             {showRoleHint && (
                                 <Flex align="center" gap={1} mt={2}>
@@ -346,8 +346,8 @@ export function MembershipDialog<T extends GenericItem>({
                             <Input
                                 size="sm"
                                 w="180px"
-                                placeholder={t("common.search")}
-                                aria-label={t("common.search")}
+                                placeholder={t("common:search")}
+                                aria-label={t("common:search")}
                                 value={search}
                                 onChange={(e) => {
                                     setSearch(e.target.value);
@@ -383,14 +383,14 @@ export function MembershipDialog<T extends GenericItem>({
                                 onClick={() => setPage((p) => p - 1)}
                                 disabled={page === 1}
                             >
-                                {t("common.previous")}
+                                {t("common:previous")}
                             </Button>
                             <Button
                                 variant="subtle"
                                 onClick={() => setPage((p) => p + 1)}
                                 disabled={page === totalPages}
                             >
-                                {t("common.next")}
+                                {t("common:next")}
                             </Button>
                         </Flex>
                     )}

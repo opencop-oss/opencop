@@ -22,6 +22,7 @@ import com.opencop.core.sdk.model.datasource.RuntimeStatus;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationWriter;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class ConnectionManagerRuntimeTtlTest {
             NoopIntegrationAvailabilityRecorder.INSTANCE);
 
     manager.ensureStarted(
-        new ConnectorCreationContext(SOURCE_ID, SPEC, null, Optional.empty()),
+        new ConnectorCreationContext(SOURCE_ID, SPEC, null, Optional.empty(), List.of()),
         TransportKind.TCP,
         AccessMode.READ);
     manager.refreshAllRuntimeStatus();

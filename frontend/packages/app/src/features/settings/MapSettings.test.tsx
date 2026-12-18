@@ -1,66 +1,50 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { nativeOwner } from "~/features/contributions/contribution-guard";
-import { render, screen } from "~/test";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { render, screen, userEvent } from "~/test";
+import { installPlugins } from "~/test/plugins";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { noop } from "lodash";
 import { defaultMapSettings, useMapSettingsStore } from "~/features/map/map-settings.store";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
-import { installNativeSubjects } from "~/features/contributions/native-install";
-import { registerElementMapper } from "~/features/contributions/element-mapper-registry";
-import { installShapes } from "~/plugins/shapes/install-shapes";
-import { installMediaIcons } from "~/plugins/media-icons/install-media-icons";
+import { usePanelSectionsStore } from "~/features/mapbar/panel-sections.store";
 import { MapSettings } from "./MapSettings";
 
 /**
  * Characterization: the label toggles the settings panel lists. The list names no
- * element type: it comes from the renderers' `textSetting`, so the shapes and
- * media-icons subjects are installed, and a stub stands in for the symbology
- * plugin's graphic renderer.
+ * element type: it comes from the renderers' `textSetting`, so the shapes and media-icons
+ * subjects and the open MIL-STD plugin are installed.
  */
 describe("MapSettings — label toggles today", () => {
     let dispose = noop;
-    beforeAll(() => {
-        const disposeSubjects = installNativeSubjects(
-            [
-                { id: "opencop.shapes", install: installShapes },
-                { id: "opencop.media-icons", install: installMediaIcons },
-            ],
-            contributionContextFor,
-        );
-        // Stand-ins for symbology's two renderers.
-        const disposeSymbol = registerElementMapper(nativeOwner("opencop.test"), {
-            type: "symbol",
-            map: () => [],
-            textSetting: { labelKey: "mapSettings.textLabels.symbol", order: 70 },
-        });
-        const disposeGraphic = registerElementMapper(nativeOwner("opencop.test"), {
-            type: "graphic",
-            map: () => [],
-            textSetting: { labelKey: "mapSettings.textLabels.graphic", order: 100 },
-        });
-        dispose = () => {
-            disposeSymbol();
-            disposeGraphic();
-            disposeSubjects();
-        };
+    beforeEach(() => {
+        dispose = installPlugins(["opencop.shapes", "opencop.media-icons", "opencop.mil-symbols"]);
     });
-    afterAll(() => dispose());
+    afterEach(() => dispose());
 
     beforeEach(() => {
-        useMapSettingsStore.setState({
-            ...defaultMapSettings,
-            accordion: ["general", "text", "metrics"],
+        useMapSettingsStore.setState({ ...defaultMapSettings });
+        usePanelSectionsStore.setState({
+            open: Object.fromEntries(
+                ["general", "text", "text-visibility", "metrics"].map((id) => [
+                    `settings:${id}`,
+                    true,
+                ]),
+            ),
         });
     });
 
-    it("lists one switch per element type the renderers declare, in declared order", () => {
+    it("lists one switch per element type the renderers declare, owner by owner", () => {
         render(<MapSettings />);
 
         const labels = screen
             .getAllByRole("switch")
-            .map((input) => input.closest("label")?.textContent?.trim() ?? "")
+            // The row's field label names each switch.
+            .map((input) =>
+                Array.from((input as HTMLInputElement).labels ?? [])
+                    .map((label) => label.textContent ?? "")
+                    .join("")
+                    .trim(),
+            )
             .filter((label) => label.endsWith(" Text"));
 
         expect(labels).toEqual([
@@ -70,11 +54,67 @@ describe("MapSettings — label toggles today", () => {
             "Circle Text",
             "Arrow Text",
             "Angle Text",
-            "Symbol Text",
-            "Imported Icon Text",
             "Point Text",
             "Line Text",
-            "Graphic Text",
+            // Natives first, in the composition root's order; then plugins, by id.
+            "Imported Icon Text",
+            "Symbol Text",
         ]);
+    });
+});
+
+describe("MapSettings — search", () => {
+    let dispose = noop;
+    beforeEach(() => {
+        dispose = installPlugins(["opencop.shapes", "opencop.media-icons", "opencop.mil-symbols"]);
+    });
+    afterEach(() => dispose());
+
+    beforeEach(() => {
+        // Every section closed, so a match shows only because search opens it.
+        useMapSettingsStore.setState({ ...defaultMapSettings });
+        usePanelSectionsStore.setState({ open: {} });
+    });
+
+    const searchBox = () => screen.getByPlaceholderText("Search settings");
+
+    it("keeps only the rows whose label matches, opening their sections", async () => {
+        const user = userEvent.setup();
+        render(<MapSettings />);
+
+        await user.type(searchBox(), "OUTLINE");
+
+        expect(screen.getByRole("region", { name: "General" })).toBeInTheDocument();
+        expect(screen.getByText("Outline Color")).toBeInTheDocument();
+        expect(screen.queryByText("Symbol Size")).not.toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Text" })).not.toBeInTheDocument();
+        expect(usePanelSectionsStore.getState().open).toEqual({});
+    });
+
+    it("keeps every row of a section whose title matches", async () => {
+        const user = userEvent.setup();
+        render(<MapSettings />);
+
+        await user.type(searchBox(), "general");
+
+        expect(screen.getByText("Outline Color")).toBeInTheDocument();
+        expect(screen.getByText("Symbol Size")).toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
+    });
+
+    it("says so when nothing matches, and restores the sections when cleared", async () => {
+        const user = userEvent.setup();
+        render(<MapSettings />);
+
+        await user.type(searchBox(), "no such setting");
+
+        expect(screen.getByText("No matching settings")).toBeInTheDocument();
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+        await user.clear(searchBox());
+
+        expect(screen.queryByText("No matching settings")).not.toBeInTheDocument();
+        expect(screen.getByRole("region", { name: "General" })).toBeInTheDocument();
+        expect(screen.queryByText("Outline Color")).not.toBeInTheDocument();
     });
 });

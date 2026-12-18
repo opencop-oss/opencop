@@ -7,11 +7,11 @@ import * as uuid from "uuid";
 import { describe, expect, it } from "vitest";
 
 import { decodeHistoricalElement } from "./historical";
-import { MessageProcessor } from "./MessageProcessor";
-import { SymbolMapper } from "./mappers/SymbolMapper";
+import type { MessageProcessor } from "./MessageProcessor";
+import { testProcessor } from "./test-support/element-types";
 
 function makeProcessor(): MessageProcessor {
-    return new MessageProcessor().register("symbol", new SymbolMapper());
+    return testProcessor();
 }
 
 function makeMessage(): ElementMessage {

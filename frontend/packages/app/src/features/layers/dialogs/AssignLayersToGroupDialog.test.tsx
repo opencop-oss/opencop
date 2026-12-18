@@ -125,7 +125,7 @@ function renderDialog(layers: AssignLayerSubject[], onClose = vi.fn()) {
 }
 
 const submitButton = () =>
-    screen.getByRole("button", { name: i18n.t("common.add") }) as HTMLButtonElement;
+    screen.getByRole("button", { name: i18n.t("common:add") }) as HTMLButtonElement;
 
 describe("AssignLayersToGroupDialog", () => {
     beforeEach(() => {

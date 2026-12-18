@@ -7,7 +7,7 @@ import { PiBroadcastBold } from "react-icons/pi";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { layerQueries } from "~/features/layers/layers.queries";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { useEventDetails } from "../use-event-details.hook";
 
 export function LayerIndicator(): ReactNode {
@@ -28,23 +28,24 @@ export function LayerIndicator(): ReactNode {
 
     if (isLocal) {
         return (
-            <Tooltip content={t("events.notSavedToLayer")}>
+            <OcTooltip content={t("events.notSavedToLayer")}>
                 <IconButton
-                    size="md"
+                    size="panelIcon"
+                    variant="ghost"
                     color="fg.muted"
                     disabled
                     aria-label={t("events.notSavedToLayer")}
                 >
                     <PiBroadcastBold />
                 </IconButton>
-            </Tooltip>
+            </OcTooltip>
         );
     }
 
     return (
-        <Tooltip content={t("events.savedToLayer", { layerName: getLayerName(source) })}>
+        <OcTooltip content={t("events.savedToLayer", { layerName: getLayerName(source) })}>
             <IconButton
-                size="md"
+                size="panelIcon"
                 color="green.400"
                 variant="plain"
                 filter="drop-shadow(1px 1px 4px currentColor)"
@@ -52,6 +53,6 @@ export function LayerIndicator(): ReactNode {
             >
                 <PiBroadcastBold />
             </IconButton>
-        </Tooltip>
+        </OcTooltip>
     );
 }

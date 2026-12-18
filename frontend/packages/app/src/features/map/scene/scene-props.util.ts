@@ -9,7 +9,7 @@ import {
     type SceneProps,
 } from "@opencop/scene";
 import type { RenderState } from "../scene-binding/RenderSink";
-import { LABEL } from "../scene-binding/elements/element-pipeline.util";
+import { LABEL } from "../scene-binding/label.util";
 
 const OUTLINE_WIDTH = 3;
 

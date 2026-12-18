@@ -1,6 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import type { Host } from "@opencop/contributions/host";
+import { testHost, testRuntime } from "./host";
 import {
     render as rtlRender,
     renderHook as rtlRenderHook,
@@ -16,6 +18,8 @@ import { OcThemeProvider as ThemeProvider } from "@opencop/ui";
 // so `useTranslation()` resolves real translations without an <I18nextProvider>.
 import "~/i18n/config";
 import { HostProviders } from "~/HostProviders";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+import { ContributionOwnerScope, nativeOwner } from "@opencop/contributions/containment";
 import { notificationsPageQueryKey } from "~/features/notifications/notifications.queries";
 import { createTestUser } from "./fixtures/user";
 
@@ -33,6 +37,14 @@ export interface AppRenderOptions extends Omit<RenderOptions, "wrapper"> {
     readonly onLocationChange?: (location: ObservedLocation) => void;
     /** Pre-seeded cache entries, keyed by JSON-stringified queryKey. */
     readonly queryData?: Readonly<Record<string, unknown>>;
+}
+
+/** The owner a render uses when it names none; set by {@link withOwner}. */
+let fileOwner: string | undefined;
+
+/** Render every harness render of the enclosing file as native subject `owner`. */
+export function setDefaultRenderOwner(owner: string | undefined): void {
+    fileOwner = owner;
 }
 
 export type ObservedLocation = {
@@ -66,10 +78,13 @@ const EMPTY_NOTIFICATIONS_PAGE: Page<OpencopNotification> = {
 const ENABLE_EVERY_SOURCE = { shouldEnableOnRegister: () => true };
 
 interface HarnessConfig {
+    host: Host;
+    interaction: InteractionRuntime;
     queryClient: QueryClient;
     user: AuthUser | null;
     initialRoute: string;
     onLocationChange?: (location: ObservedLocation) => void;
+    owner?: string;
 }
 
 /** Splits harness-only options from the leftover RTL options and wires state. */
@@ -97,7 +112,18 @@ function buildConfig(options: AppRenderOptions): { config: HarnessConfig; rest: 
         }
     }
 
-    return { config: { queryClient, user, initialRoute, onLocationChange }, rest };
+    return {
+        config: {
+            host: testHost(),
+            interaction: testRuntime(),
+            queryClient,
+            user,
+            initialRoute,
+            onLocationChange,
+            owner: fileOwner,
+        },
+        rest,
+    };
 }
 
 function LocationObserver({ onLocationChange }: Pick<HarnessConfig, "onLocationChange">) {
@@ -117,10 +143,18 @@ function makeWrapper(config: HarnessConfig) {
                 <MemoryRouter initialEntries={[config.initialRoute]}>
                     <LocationObserver onLocationChange={config.onLocationChange} />
                     <HostProviders
+                        host={config.host}
+                        interaction={config.interaction}
                         queryClient={config.queryClient}
                         ingestPolicy={ENABLE_EVERY_SOURCE}
                     >
-                        {children}
+                        {config.owner ? (
+                            <ContributionOwnerScope owner={nativeOwner(config.owner)}>
+                                {children}
+                            </ContributionOwnerScope>
+                        ) : (
+                            children
+                        )}
                     </HostProviders>
                 </MemoryRouter>
             </ThemeProvider>
@@ -168,6 +202,7 @@ function customRenderHook<Result, Props>(
 
 // One import surface: re-export the rest of RTL, then shadow `render`/`renderHook`.
 export * from "@testing-library/react";
+export { testHost, testRuntime } from "./host";
 export { customRender as render };
 export { customRenderHook as renderHook };
 export { default as userEvent } from "@testing-library/user-event";

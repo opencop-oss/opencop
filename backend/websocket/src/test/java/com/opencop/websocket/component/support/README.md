@@ -11,7 +11,7 @@ These conventions are the baseline for new suites. The support tree here is inte
 - Websocket component tests should use a real servlet container on a random local port and connect through a real WebSocket client.
 - Component tests should exercise the real `WebSocketConfig`, `SecurityConfig`, `OCMPWebSocketHandler`, `SessionExpiryKiller`, and `WsSessionRegistry` wiring for the flow under test.
 - Do not mock `OCMPWebSocketHandler`, `WsSessionRegistry`, `SessionExpiryKiller`, the Spring WebSocket container, or the client session just to make the test easier to write.
-- Use dev-mode handshake support for component tests unless the explicit goal is to verify authenticated session handoff from Spring Session.
+- Use dev-mode handshake support for component tests unless the explicit goal is to verify authenticated session handoff from Spring Session, or the test needs several sockets of one user: dev mode gives every socket a user of its own. Such a suite extends `AbstractWebSocketComponentIT` and overrides only `opencop.dev.mode` and `spring.session.store-type`.
 - Only mock true external seams outside the websocket module contract, such as IAM access lookups, Redis-backed listener inputs, initial event replay, or other infrastructure that belongs to another module or deployed runtime.
 - Topic-subscription authorization tests in dev mode should use same-character UUIDs when the goal is to pass the handler's dev-mode access shortcut without introducing IAM or database setup.
 

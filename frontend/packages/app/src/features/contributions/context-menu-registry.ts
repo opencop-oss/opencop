@@ -5,24 +5,14 @@ import { useMemo, useSyncExternalStore } from "react";
 import Logger from "js-logger";
 import type { Element } from "@opencop/elements";
 import type { ContextMenuItemContribution } from "@opencop/contributions";
-import { createContextMenuRegistry, type ContextMenuOpenedOn } from "@opencop/contributions/host";
-import { hostContainment } from "~/features/contributions/contribution-guard";
+import { contributionsIn, type ContextMenuOpenedOn } from "@opencop/contributions/host";
+import type { Host } from "@opencop/contributions/host";
+import { useAppHost } from "./HostContext";
+import { ownsElement } from "./element-type-registry";
 
 const logger = Logger.get("plugins");
 
-/**
- * The app's context-menu registry — the one instance of `createContextMenuRegistry`, on
- * the host's containment — and the hooks the menu reads it through.
- */
-export const contextMenuRegistry = createContextMenuRegistry({ containment: hostContainment });
-
 export type { ContextMenuOpenedOn };
-
-/** Contribute a context-menu item, owned by `owner`. */
-export const registerContextMenuItem = contextMenuRegistry.register;
-
-/** The contributed items for what the menu was opened on, by order (undeclared last). */
-export const resolveContextMenuItems = contextMenuRegistry.resolve;
 
 const reportedMissingTools = new Set<string>();
 
@@ -38,28 +28,46 @@ export function reportMissingTool(item: ContextMenuItemContribution, toolId: str
     );
 }
 
+/** The contributed items the menu lists before its own items, and after them. */
+export interface ContextMenuItems {
+    readonly before: readonly ContextMenuItemContribution[];
+    readonly after: readonly ContextMenuItemContribution[];
+}
+
+const NO_ITEMS: ContextMenuItems = { before: [], after: [] };
+
 /**
- * The contributed items for an element, or for empty map when `element` is
- * absent, in this mode; re-resolved when the items change.
+ * The contributed items for what the menu opened on (`element`, or bare ground when absent) in
+ * this mode: `before` and `after` the host's own block per `CONTEXT_MENU_LAYOUT`; re-resolved
+ * when the items change. An element whose type no owner holds (`ownsElement`) gets none: an
+ * item for its type may assume the type's class.
  */
 export function useContextMenuItems(
     element: Element | undefined,
     historical: boolean,
-): readonly ContextMenuItemContribution[] {
-    const all = useSyncExternalStore(contextMenuRegistry.subscribe, contextMenuRegistry.getEntries);
+): ContextMenuItems {
+    const host = useAppHost();
+    const { contextMenu } = host.registries;
+    const all = useSyncExternalStore(contextMenu.subscribe, contextMenu.getEntries);
     const type = element?.type;
-    return useMemo(
-        () => resolveContextMenuItems({ type, historical }, all),
-        [all, type, historical],
-    );
+    const unowned = !!element && !ownsElement(host, element);
+    return useMemo(() => {
+        if (unowned) return NO_ITEMS;
+        const entries = contextMenu.resolve({ type, historical }, all);
+        const host = entries.findIndex((entry) => "host" in entry);
+        return {
+            before: contributionsIn(entries.slice(0, Math.max(host, 0))),
+            after: contributionsIn(entries.slice(host + 1)),
+        };
+    }, [contextMenu, all, type, historical, unowned]);
 }
 
 /** Every registration, by identity, for tests that check what a disposal removed. */
-export function getContextMenuEntries(): readonly object[] {
-    return contextMenuRegistry.getEntries();
+export function getContextMenuEntries(host: Host): readonly object[] {
+    return host.registries.contextMenu.getEntries();
 }
 
 /** How many items are registered, for tests that assert disposal empties the registry. */
-export function getContextMenuItemCount(): number {
-    return contextMenuRegistry.getEntries().length;
+export function getContextMenuItemCount(host: Host): number {
+    return host.registries.contextMenu.getEntries().length;
 }

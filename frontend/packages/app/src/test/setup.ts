@@ -4,76 +4,27 @@
 /**
  * Central Vitest setup file (wired via `vitest.config.ts` → `test.setupFiles`).
  * Runs once per test file before any test. Owns, in one place:
- *   - jest-dom matcher registration
+ *   - the jest-dom matchers and the Chakra v3 DOM polyfills, through the plugin SDK's
+ *     test setup (`@opencop/plugin-sdk/testing/setup`), which a plugin's tests run too
  *   - a fake IndexedDB (the real `IngestProvider` persists to it)
- *   - the Chakra v3 DOM polyfills (previously copy-pasted per test file)
  *   - the MSW server lifecycle + the three-layer "no unmocked network" guarantee
  *   - a reset of module-local CSRF state between tests
  *   - a reset of the module-level `OCMPClient` singleton between tests
+ *   - a `pagehide` after every test, so debounced writers flush before the next test
  *
  * No provider logic lives here — that is `index.tsx`.
  */
-import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { clearCsrfToken } from "@opencop/api";
-import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { server } from "./server";
 import { drainUnhandledRequests, unhandledRequests } from "./no-network";
 import { virtualizerMock } from "./react-virtual-mock";
 import { websocketMock } from "./websocket-mock";
 
-// ---------------------------------------------------------------------------
-// Chakra UI v3 DOM polyfills — happy-dom/jsdom don't implement these fully.
-// Registered once here; per-file copies were deleted during the harness migration.
-// ---------------------------------------------------------------------------
-class ResizeObserverMock {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-}
-class IntersectionObserverMock {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-    takeRecords() {
-        return [];
-    }
-    readonly root = null;
-    readonly rootMargin = "";
-    readonly thresholds = [];
-}
-
-globalThis.ResizeObserver = ResizeObserverMock as typeof ResizeObserver;
-globalThis.IntersectionObserver =
-    IntersectionObserverMock as unknown as typeof IntersectionObserver;
-
-if (!globalThis.matchMedia) {
-    globalThis.matchMedia = (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-    });
-}
-
-Element.prototype.scrollTo ??= () => {};
-Element.prototype.scrollIntoView ??= () => {};
-globalThis.requestAnimationFrame ??= (cb: FrameRequestCallback) =>
-    setTimeout(() => cb(performance.now()), 0) as unknown as number;
-
-if (!("createObjectURL" in URL)) {
-    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:mock";
-}
-if (!navigator.clipboard) {
-    Object.defineProperty(navigator, "clipboard", {
-        value: { writeText: vi.fn(async () => {}) },
-        configurable: true,
-    });
-}
+// The jest-dom matchers and the Chakra UI v3 DOM polyfills: the same setup a plugin's own
+// tests run.
+import "@opencop/plugin-sdk/testing/setup";
 
 // ---------------------------------------------------------------------------
 // No unmocked network: HTTP calls need MSW handlers, unhandled requests fail in
@@ -129,6 +80,11 @@ beforeEach(() => {
 
 afterEach(() => {
     server.resetHandlers();
+    // The page goes away after every test, so end it as a browser does. Debounced
+    // writers flush on `pagehide` (the map store's URL storage): otherwise a write
+    // armed near a test's end lands in the next test, or fires after the file's DOM
+    // is torn down ("location is not defined").
+    window.dispatchEvent(new Event("pagehide"));
     // The OCMPClient singleton self-cleans: RTL's auto-cleanup unmounts each
     // render, which releases the ref-counted client (clientEntry → null). We
     // deliberately do NOT import the hook here — statically pre-loading it from

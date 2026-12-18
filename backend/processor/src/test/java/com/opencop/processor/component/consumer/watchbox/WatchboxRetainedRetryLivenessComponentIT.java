@@ -82,7 +82,7 @@ class WatchboxRetainedRetryLivenessComponentIT {
   private static final int WEDGED_PARTITION = 0;
   private static final int HEALTHY_PARTITION = 1;
 
-  @Autowired private KafkaTemplate<String, Feature> featureKafkaTemplate;
+  @Autowired private KafkaTemplate<String, Object> featureKafkaTemplate;
   @Autowired private KafkaListenerEndpointRegistry registry;
   @Autowired private EmbeddedKafkaBroker broker;
   @Autowired private RetryControl retryControl;

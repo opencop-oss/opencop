@@ -57,7 +57,7 @@ export function RemarksSection({ details }: RemarksSectionProps) {
     if (sourceId === "local") {
         return (
             <Center w="full" h="full">
-                <Text fontStyle="italic" textStyle="sm">
+                <Text fontStyle="italic" textStyle="xs" color="fg.muted">
                     {t("events.broadcastToAddRemark")}
                 </Text>
             </Center>
@@ -66,10 +66,10 @@ export function RemarksSection({ details }: RemarksSectionProps) {
 
     if (loading && showSkeleton) {
         return (
-            <VStack w="full" h="full">
+            <VStack w="full" h="full" gap="1" pt="1">
                 {Array.from({ length: 3 }).map((_, i) => (
                     // eslint-disable-next-line @eslint-react/no-array-index-key
-                    <Skeleton key={i} w="full" h="32" />
+                    <Skeleton key={i} w="full" h="12" />
                 ))}
             </VStack>
         );
@@ -78,7 +78,7 @@ export function RemarksSection({ details }: RemarksSectionProps) {
     if (isError) {
         return (
             <Center w="full" h="full">
-                <Text color="red.400" fontStyle="italic" textStyle="sm">
+                <Text color="red.400" fontStyle="italic" textStyle="xs">
                     {t("events.errorFetchingRemarks")}
                 </Text>
             </Center>
@@ -87,14 +87,14 @@ export function RemarksSection({ details }: RemarksSectionProps) {
 
     return (
         remarks && (
-            <Flex direction="column" gap="4" py={3} height="100%">
+            <Flex direction="column" gap="1" height="100%">
                 {isEditor && (
                     <>
                         <CreateRemark addRemark={addRemark} />
                         <Divider />
                     </>
                 )}
-                <VStack w="full" h="full" overflowY="auto">
+                <VStack w="full" h="full" overflowY="auto" gap="0">
                     {remarks.map((remark) => (
                         <RemarkCard key={remark.id} remark={remark} sourceId={sourceId} />
                     ))}

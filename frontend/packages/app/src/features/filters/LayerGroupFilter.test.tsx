@@ -9,6 +9,7 @@ import { useFilterPanelStore } from "./filter-panel.store";
 import { LayerGroupFilter } from "./LayerGroupFilter";
 
 vi.mock("@opencop/ingest", () => ({
+    useObjectGroups: () => ({ status: "waiting", groups: [] }),
     useSourceState: vi.fn().mockReturnValue("idle"),
     useSourceCount: vi.fn().mockReturnValue(0),
     useElementActions: vi.fn().mockReturnValue({ hideSource: vi.fn(), showSource: vi.fn() }),

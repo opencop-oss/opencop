@@ -3,8 +3,9 @@
 
 package com.opencop.processor.technical.gateway.db.watchbox;
 
+import com.opencop.core.sdk.technical.leadership.LeaderOnlyTickGuard;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
-import com.opencop.processor.technical.spring.config.ProcessorStartupLeader;
 import io.micrometer.core.instrument.Tags;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -19,10 +20,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Leader-elected, age-based batched retention cleanup for a watchbox runtime table. The watchbox
+ * Leader-only, age-based batched retention cleanup for a watchbox runtime table. The watchbox
  * tables have no partition drops, so a bounded batched delete bounds their growth; the tick bound
  * keeps a large backlog from monopolizing the connection, and the bound-exhausted counter is the
  * backlog alarm. One instance per table, wired in {@code WatchboxStateConfig}.
+ *
+ * <p>The executor always runs; a tick deletes only while this Processor leads (see {@code
+ * LeadershipCoordinator}). Leadership is checked again before every further delete batch and before
+ * the in-memory companion prune, so a revoke stops a multi-batch tick at the next batch boundary
+ * and the new leader carries on from there.
  */
 public class WatchboxRetentionCleanupScheduler {
 
@@ -51,7 +57,7 @@ public class WatchboxRetentionCleanupScheduler {
   // null means the table has no in-memory companion.
   private final ToIntFunction<Instant> postSweep;
   private final String metricPrefix;
-  private final ProcessorStartupLeader startupLeader;
+  private final LeaderOnlyTickGuard leaderTicks;
   private final Clock clock;
   private final ProcessorMetrics metrics;
   private final ScheduledExecutorService executor;
@@ -61,10 +67,10 @@ public class WatchboxRetentionCleanupScheduler {
       Settings settings,
       ExpiredBatchDelete delete,
       String metricPrefix,
-      ProcessorStartupLeader startupLeader,
+      LeadershipCoordinator leadership,
       Clock clock,
       ProcessorMetrics metrics) {
-    this(subject, settings, delete, null, metricPrefix, startupLeader, clock, metrics);
+    this(subject, settings, delete, null, metricPrefix, leadership, clock, metrics);
   }
 
   public WatchboxRetentionCleanupScheduler(
@@ -73,7 +79,7 @@ public class WatchboxRetentionCleanupScheduler {
       ExpiredBatchDelete delete,
       ToIntFunction<Instant> postSweep,
       String metricPrefix,
-      ProcessorStartupLeader startupLeader,
+      LeadershipCoordinator leadership,
       Clock clock,
       ProcessorMetrics metrics) {
     this.subject = subject;
@@ -81,7 +87,7 @@ public class WatchboxRetentionCleanupScheduler {
     this.delete = delete;
     this.postSweep = postSweep;
     this.metricPrefix = metricPrefix;
-    this.startupLeader = startupLeader;
+    this.leaderTicks = new LeaderOnlyTickGuard(leadership, "watchbox " + subject + " cleanup");
     this.clock = clock;
     this.metrics = metrics;
     this.executor =
@@ -99,10 +105,8 @@ public class WatchboxRetentionCleanupScheduler {
       log.info("Watchbox {} cleanup is disabled", subject);
       return;
     }
-    if (!startupLeader.isLeader()) {
-      log.info("Watchbox {} cleanup is disabled on this non-leader Processor", subject);
-      return;
-    }
+    // Always scheduled: each tick checks leadership, so a Processor that gains leadership later
+    // resumes this cleanup without a restart.
     log.info(
         "Starting watchbox {} cleanup every {} after initial delay {}",
         subject,
@@ -121,22 +125,16 @@ public class WatchboxRetentionCleanupScheduler {
   }
 
   void tick() {
-    if (!settings.enabled() || !startupLeader.isLeader()) {
+    if (!settings.enabled() || !leaderTicks.admitTick()) {
       return;
     }
     var startedAt = clock.instant();
     var cutoff = startedAt.minus(settings.retention());
-    var deletedRows = 0;
-    var boundExhausted = false;
-    for (int batch = 0; batch < settings.maxBatchesPerTick(); batch++) {
-      var deleted = delete.delete(cutoff, settings.batchSize());
-      deletedRows += deleted;
-      if (deleted < settings.batchSize()) {
-        break;
-      }
-      boundExhausted = batch + 1 == settings.maxBatchesPerTick();
-    }
-    var pruned = postSweep == null ? 0 : postSweep.applyAsInt(cutoff);
+    var sweep = deleteExpiredBatches(cutoff);
+    var deletedRows = sweep.deletedRows();
+    // The companion prune touches only this process's memory, but it is part of this leader-only
+    // tick, so it is skipped once leadership has ended.
+    var pruned = postSweep == null || !leaderTicks.admitTick() ? 0 : postSweep.applyAsInt(cutoff);
     if (postSweep != null && (deletedRows > 0 || pruned > 0)) {
       log.info(
           "Watchbox {} cleanup deleted {} rows and pruned {} idle scopes",
@@ -149,7 +147,7 @@ public class WatchboxRetentionCleanupScheduler {
     if (deletedRows > 0) {
       metrics.incrementCounter(metricPrefix + ".deleted_rows", Tags.empty(), deletedRows);
     }
-    if (boundExhausted) {
+    if (sweep.boundExhausted()) {
       // A burst of these right after a fleet reset (watchbox feature re-enable /
       // bumpAllActiveConfigEpochs) is the expected drain of the stranded generation, not organic
       // backlog: the reset freezes the prior generation's timestamps together, so one retention
@@ -170,6 +168,25 @@ public class WatchboxRetentionCleanupScheduler {
         Duration.between(startedAt, clock.instant()));
   }
 
+  // Stops at the next batch boundary once leadership ends, so a revoked Processor deletes at most
+  // the batch it had already started. A tick stopped this way never reports the bound exhausted.
+  private Sweep deleteExpiredBatches(Instant cutoff) {
+    var deletedRows = 0;
+    var boundExhausted = false;
+    for (int batch = 0; batch < settings.maxBatchesPerTick(); batch++) {
+      if (batch > 0 && !leaderTicks.admitTick()) {
+        break;
+      }
+      var deleted = delete.delete(cutoff, settings.batchSize());
+      deletedRows += deleted;
+      if (deleted < settings.batchSize()) {
+        break;
+      }
+      boundExhausted = batch + 1 == settings.maxBatchesPerTick();
+    }
+    return new Sweep(deletedRows, boundExhausted);
+  }
+
   private void safeTick() {
     try {
       tick();
@@ -177,4 +194,7 @@ public class WatchboxRetentionCleanupScheduler {
       log.warn("Watchbox {} cleanup tick failed: {}", subject, exception.getMessage(), exception);
     }
   }
+
+  /** Rows one tick deleted, and whether it used its whole batch bound. */
+  private record Sweep(int deletedRows, boolean boundExhausted) {}
 }

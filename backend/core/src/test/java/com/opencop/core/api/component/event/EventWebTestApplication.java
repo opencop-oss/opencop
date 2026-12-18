@@ -14,12 +14,12 @@ import com.opencop.core.api.event.business.policy.EventAuthorizationPolicy;
 import com.opencop.core.api.event.business.policy.HistoricalTracksAuthorizationPolicy;
 import com.opencop.core.api.event.business.policy.HistoricalTracksPreflightPlanner;
 import com.opencop.core.api.event.business.policy.HistoricalTracksRequestPolicy;
-import com.opencop.core.api.event.business.usecase.attachment.CreateFileEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.attachment.CreateUrlEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.attachment.DeleteFileEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.attachment.DeleteUrlEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.attachment.GetFileEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.attachment.GetUrlEventAttachmentUsecase;
+import com.opencop.core.api.event.business.usecase.attachment.UploadFileEventAttachmentUsecase;
 import com.opencop.core.api.event.business.usecase.event.HistoricalTracksAckFactory;
 import com.opencop.core.api.event.business.usecase.event.HistoricalTracksJobSubmissionFactory;
 import com.opencop.core.api.event.business.usecase.event.LayerBroadcastEventHandler;
@@ -49,13 +49,16 @@ import com.opencop.core.api.general.business.usecase.media.UrlStreamableAttachme
 import com.opencop.core.api.general.ports.gateway.job.JobPublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.usecase.media.DeleteMedia;
+import com.opencop.core.api.general.ports.usecase.media.DirectMediaUpload;
 import com.opencop.core.api.general.ports.usecase.media.PrepareAttachmentStream;
 import com.opencop.core.api.general.ports.usecase.media.RetrieveMedia;
-import com.opencop.core.api.general.ports.usecase.media.UploadMedia;
 import com.opencop.core.api.general.technical.config.MediaMtxProperties;
 import com.opencop.core.api.general.technical.endpoint.media.StreamAuthorizationEndpoint;
 import com.opencop.core.api.general.technical.endpoint.media.StreamAuthorizationTelemetry;
 import com.opencop.core.api.general.technical.gateway.authorization.AuthorizationService;
+import com.opencop.core.api.general.technical.gateway.db.media.JpaMediaRepository;
+import com.opencop.core.api.general.technical.gateway.db.media.MediaEntity;
+import com.opencop.core.api.general.technical.gateway.db.media.MediaJpaRepository;
 import com.opencop.core.api.general.technical.gateway.db.remarks.RemarkEntity;
 import com.opencop.core.api.general.technical.gateway.db.remarks.RemarkJpaRepository;
 import com.opencop.core.api.general.technical.gateway.db.remarks.RemarkRepository;
@@ -102,6 +105,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
     basePackageClasses = {
       EventAttachmentEntity.class,
       MediaAttachmentEntity.class,
+      MediaEntity.class,
       MediaUrlEntity.class,
       RemarkEntity.class,
       InternalUserEntity.class,
@@ -111,6 +115,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 @EnableJpaRepositories(
     basePackageClasses = {
       EventAttachmentJpaRepository.class,
+      MediaJpaRepository.class,
       MediaUrlJpaRepository.class,
       RemarkJpaRepository.class
     })
@@ -119,6 +124,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
   EventAttachmentEndpoint.class,
   StreamAuthorizationEndpoint.class,
   JpaEventAttachmentRepository.class,
+  JpaMediaRepository.class,
   HistoricalTracksEndpoint.class,
   RemarksEndpoint.class,
   RetrieveEventDetails.class,
@@ -127,7 +133,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
   EventAttachmentCreateRegistry.class,
   EventAttachmentGetRegistry.class,
   EventAttachmentDeleteRegistry.class,
-  CreateFileEventAttachmentUsecase.class,
+  UploadFileEventAttachmentUsecase.class,
   CreateUrlEventAttachmentUsecase.class,
   GetFileEventAttachmentUsecase.class,
   GetUrlEventAttachmentUsecase.class,
@@ -189,8 +195,8 @@ public class EventWebTestApplication {
   }
 
   @Bean
-  UploadMedia uploadMedia() {
-    return mock(UploadMedia.class);
+  DirectMediaUpload directMediaUpload() {
+    return mock(DirectMediaUpload.class);
   }
 
   @Bean

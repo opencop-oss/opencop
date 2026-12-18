@@ -1,0 +1,28 @@
+{
+    "editor": {
+        "colorLabel": "Couleur du texte",
+        "contentLabel": "Texte",
+        "contentPlaceholder": "Saisir le contenu de la zone…",
+        "sizeInvalid": "La taille du texte doit être un nombre, éventuellement suivi de {{unit}}.",
+        "sizeLabelWithUnit": "Taille du texte ({{unit}})",
+        "sizePresets": "Tailles prédéfinies",
+        "sizeUnitInfo": "Mesurée sur la carte (Web Mercator), et non au sol : elle correspond à la distance au sol à l’équateur et en couvre moins vers les pôles — environ la moitié à 60° — pour que le texte reste proportionnel à son cadre.",
+        "sizeUnitInfoLabel": "À propos des unités de taille du texte",
+        "title": "ZONE DE TEXTE",
+        "visibleDescription": "Masquer le texte sans le supprimer.",
+        "visibleLabel": "Afficher le texte"
+    },
+    "editorPanel": {
+        "collapse": "Réduire le panneau",
+        "expand": "Développer le panneau"
+    },
+    "style": {
+        "fillColor": "Couleur de remplissage",
+        "strokeColor": "Couleur du contour",
+        "strokePattern": "Style du trait",
+        "strokeWeight": "Épaisseur du trait"
+    },
+    "toolbar": {
+        "textbox": "Zone de texte"
+    }
+}

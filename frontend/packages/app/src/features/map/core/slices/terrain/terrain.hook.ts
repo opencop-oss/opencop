@@ -8,6 +8,9 @@ import type { TerrainActions, TerrainState } from "./terrain.slice";
 export const useTerrainState = <T>(selector: (state: TerrainState) => T): T =>
     useMapStore(selector);
 
+/** Whether flat rasters (imagery, weather) are suspended: they can't drape on a drawn terrain mesh. */
+export const useRastersSuspended = (): boolean => useTerrainState((s) => s.terrainConfig != null);
+
 export const useTerrainActions = (): TerrainActions =>
     useMapStore(
         useShallow((state) => ({

@@ -1,10 +1,10 @@
-# @deck.gl/core@9.3.1 — post-process effect `isActive` gate
+# @deck.gl/core@9.3.11 — post-process effect `isActive` gate
 
-- **Patch file:** `patches/@deck.gl+core+9.3.1.patch`
+- **Patch file:** `patches/@deck.gl+core+9.3.11.patch`
 - **Targets:** `node_modules/@deck.gl/core/src/lib/deck-renderer.ts` and `src/lib/effect.ts` (+ built `dist/lib/deck-renderer.js`, `dist/lib/effect.d.ts`)
-- **Original upstream version:** 9.3.1
+- **Original upstream version:** 9.3.11 (originally written against 9.3.1; re-keyed, source unchanged)
 - **Created:** 6/28/2026
-- **Last reviewed against upstream:** 6/28/26
+- **Last reviewed against upstream:** 10/30/26 (9.3.11)
 - **Issue** Not filed
 
 ## Status

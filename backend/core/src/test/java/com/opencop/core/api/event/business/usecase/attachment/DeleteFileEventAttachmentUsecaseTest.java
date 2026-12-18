@@ -23,8 +23,10 @@ import com.opencop.core.api.general.ports.usecase.media.ThumbnailRef;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.media.EventAttachmentAssociation;
 import com.opencop.core.sdk.ports.gateway.media.EventAttachmentRepository;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.time.Instant;
@@ -111,7 +113,7 @@ class DeleteFileEventAttachmentUsecaseTest {
         .thenReturn(new MediaView(mediaRecord(mediaId, otherUser), "url", List.of()));
     doThrow(new GlobalOpenCopException("forbidden", HttpStatus.FORBIDDEN))
         .when(attachmentPolicy)
-        .assertOwnerOrAdmin(any(OpenCopPrincipal.class), any(UUID.class));
+        .assertCanRemoveAttachment(any(OpenCopPrincipal.class), any(UUID.class));
 
     var resolved = usecase.resolve(command(mediaId)).orElseThrow();
 
@@ -131,9 +133,33 @@ class DeleteFileEventAttachmentUsecaseTest {
     var resolved = usecase.resolve(command(mediaId)).orElseThrow();
 
     resolved.delete();
-    verify(attachmentPolicy).assertOwnerOrAdmin(any(OpenCopPrincipal.class), eq(ownerId));
+    verify(attachmentPolicy).assertCanRemoveAttachment(any(OpenCopPrincipal.class), eq(ownerId));
     verify(deleteMedia).delete(mediaId);
     verify(eventAttachmentRepository).delete(SOURCE_ID, OBJECT_ID, mediaId);
+  }
+
+  /**
+   * A file a source keeps once and attached to several of its objects stays attached to the others:
+   * only this object's link goes, and the file goes with the last.
+   */
+  @Test
+  void resolve_whenAnotherObjectStillHasTheFile_removesOnlyThisObjectsLink()
+      throws MediaNotFoundException {
+    var mediaId = UUID.randomUUID();
+    var thumbId = UUID.randomUUID();
+    when(retrieveMedia.getWithoutAccessCheck(mediaId))
+        .thenReturn(
+            new MediaView(
+                mediaRecord(mediaId, null),
+                "url",
+                List.of(new ThumbnailRef(thumbId, "thumb-url", 64, 64, "image/png"))));
+    when(eventAttachmentRepository.findAssociationsByAttachmentId(mediaId))
+        .thenReturn(List.of(new EventAttachmentAssociation(SOURCE_ID, "other-object", mediaId)));
+
+    usecase.resolve(command(mediaId)).orElseThrow().delete();
+
+    verify(eventAttachmentRepository).delete(SOURCE_ID, OBJECT_ID, mediaId);
+    verify(deleteMedia, never()).delete(any());
   }
 
   private static DeleteEventAttachmentCommand command(UUID attachmentId) {
@@ -154,7 +180,8 @@ class DeleteFileEventAttachmentUsecaseTest {
         "image/jpeg",
         null,
         null,
-        MediaUsage.EVENT_DETAIL);
+        MediaUsage.EVENT_DETAIL,
+        MediaStatus.READY);
   }
 
   private static OpenCopPrincipal principal() {

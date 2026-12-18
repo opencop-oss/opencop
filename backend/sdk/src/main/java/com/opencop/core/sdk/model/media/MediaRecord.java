@@ -22,4 +22,5 @@ public record MediaRecord(
     String mimeType,
     MediaAttributes attributes,
     UUID thumbnailOf,
-    MediaUsage usage) {}
+    MediaUsage usage,
+    MediaStatus status) {}

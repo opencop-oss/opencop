@@ -7,8 +7,8 @@
  * resolution of its own defaults.
  *
  * A **leaf**: it depends on `@opencop/elements`, turf and
- * math.gl — plus React and lodash for the session scope only, and the types of
- * `@opencop/scene` and `@opencop/utils` for how a session product looks — and on nothing
+ * math.gl — plus React and lodash for the session scope only, and the unit types of
+ * `@opencop/utils` — and on nothing
  * host-side or plugin-side. A native subject and a plugin
  * declare a tool against the same declarations rather than against two that have
  * to agree, and both import this package **directly** — `@opencop/plugin-sdk`
@@ -39,31 +39,30 @@
 
 export {
     ToolError,
-    DEFAULT_TOOL_ORDER,
-    INTERACTION_TOOL_GROUP,
     resolveGrammar,
     type ToolParams,
     type LabelUnits,
     type ToolDescriptor,
     type DrawKit,
-    type ToolLocation,
-    type InputSpec,
-    type SliderSpec,
-    type SwatchSpec,
-    type NumberSpec,
-    type SelectSpec,
-    type WeightSpec,
-    type PatternSpec,
-    type StyleSpec,
     type CompletionHost,
 } from "./tool";
+
+export type {
+    InputSpec,
+    SliderSpec,
+    SwatchSpec,
+    NumberSpec,
+    SelectSpec,
+    WeightSpec,
+    PatternSpec,
+    StyleSpec,
+} from "./style-spec";
 
 export {
     ELEMENT_STORE_ID,
     SESSION_STORE_ID,
     producedElementType,
     productionError,
-    styleError,
     type ProductTarget,
 } from "./product-target";
 
@@ -101,7 +100,13 @@ export {
     type TraceGrammarConfig,
 } from "./grammars";
 
-export type { ControlPoint, EditIntent, EditModel, ScreenProjector } from "./edit-model";
+export type {
+    ControlPoint,
+    EditIntent,
+    EditModel,
+    HitTolerance,
+    ScreenProjector,
+} from "./edit-model";
 
 export { dist, pointToSegmentDistance, positionPairs, setVertex } from "./screen-math";
 
@@ -125,7 +130,7 @@ export { rectangleEditModel } from "./rectangle.model";
 
 export { kits } from "./kits";
 
-export type { ToolSession, ToolPhase } from "./tool-session";
+export type { ToolActivationBlock, ToolSession, ToolPhase } from "./tool-session";
 export {
     ToolSessionScope,
     useToolSession,

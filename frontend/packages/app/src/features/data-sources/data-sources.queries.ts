@@ -8,6 +8,7 @@ import {
     getSourceCandidatesForLayer,
     getUsersForDataSource,
     getLayersForDataSource,
+    configureConnection,
     createConnectionV2,
     deleteDataSource,
     addLayersToDataSource,
@@ -15,17 +16,22 @@ import {
     addUsersToDataSource,
     deleteUserFromDataSource,
     disconnectDataSource,
+    ApiError,
+    getConnectionExtensions,
     getDataSource,
     patchDataSource,
     reconnectDataSource,
 } from "@opencop/api";
 import type {
+    ConnectionAccessChange,
     ConnectionCreatedV2Response,
+    ConnectionSettingsChange,
     CreateConnectionV2Request,
     DataSourceInfo,
     DataSourcePatch,
     MyDataSource,
 } from "@opencop/api";
+import { ConnectionConfigurationError } from "./data-source-errors";
 import { auditQueries } from "../admin/audit/audit.queries";
 import { layerQueries } from "../layers/layers.queries";
 import { userQueries } from "../users/users.queries";
@@ -82,6 +88,11 @@ function withDevTestSource(sources: MyDataSource[]): MyDataSource[] {
     return [...injected, ...sources];
 }
 
+/** A 4xx that answers the same on every try: not a timeout (408) or rate limit (429). */
+function isRefusal(status: number): boolean {
+    return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 export const dataSourceQueries = {
     all: ["dataSources"] as const,
     lists: () => [...dataSourceQueries.all, "list"] as const,
@@ -129,6 +140,17 @@ export const dataSourceQueries = {
             queryKey: [...dataSourceQueries.detail(id).queryKey, "layers"] as const,
             queryFn: ({ signal }) => getLayersForDataSource(id, { signal }),
             enabled: !!id,
+        }),
+    /** The extensions the connection offers the viewer, with the operations they may invoke. */
+    extensions: (id: string) =>
+        queryOptions({
+            queryKey: [...dataSourceQueries.detail(id).queryKey, "extensions"] as const,
+            queryFn: ({ signal }) => getConnectionExtensions(id, { signal }),
+            enabled: !!id,
+            // A refusal (4xx) answers the same on every try, so show its error row at once. A
+            // timeout (408) or rate limit (429) is transient and retried like a server failure.
+            retry: (failureCount, error) =>
+                !(error instanceof ApiError && isRefusal(error.status)) && failureCount < 2,
         }),
 };
 
@@ -294,14 +316,39 @@ export const dataSourceMutations = {
                 });
             },
         }),
-    update: (queryClient: QueryClient) =>
+    /**
+     * Saves an edit form: the access change first, since Core rejects more of those, then the
+     * metadata. They are separate requests, so a failed metadata patch leaves the access change
+     * applied; re-sending it on retry changes nothing.
+     */
+    edit: (queryClient: QueryClient) =>
         mutationOptions({
-            mutationKey: [...dataSourceQueries.all, "update"],
-            mutationFn: ({ id, data }: { id: string; data: DataSourcePatch }) =>
-                patchDataSource(id, data),
-            onSuccess: async (_, { id, data }) => {
-                applyAcknowledgedPatch(queryClient, id, data);
-                await Promise.all([
+            mutationKey: [...dataSourceQueries.all, "edit"],
+            mutationFn: async ({
+                id,
+                metadata,
+                accessChange,
+            }: {
+                id: string;
+                metadata?: DataSourcePatch;
+                accessChange?: ConnectionAccessChange;
+            }) => {
+                if (accessChange) {
+                    await configureConnection(id, accessChange).catch((error: unknown) => {
+                        throw new ConnectionConfigurationError(error);
+                    });
+                }
+                if (metadata) await patchDataSource(id, metadata);
+            },
+            onSuccess: (_, { id, metadata, accessChange }) => {
+                applyAcknowledgedPatch(queryClient, id, {
+                    ...metadata,
+                    ...(accessChange && { access: accessChange.access }),
+                });
+            },
+            // On settle, not success: the access change may have landed before a later failure.
+            onSettled: (_, __, { id }) =>
+                Promise.all([
                     queryClient.invalidateQueries({ queryKey: dataSourceQueries.lists() }),
                     queryClient.invalidateQueries({
                         queryKey: dataSourceQueries.detail(id).queryKey,
@@ -310,8 +357,28 @@ export const dataSourceMutations = {
                         queryKey: userQueries.details(),
                         predicate: (query) => query.queryKey.at(-1) === "dataSources",
                     }),
-                ]);
+                    queryClient.invalidateQueries({ queryKey: auditQueries.all }),
+                ]),
+        }),
+    /** Replaces or clears a connection's settings overrides, applied without a restart. */
+    configureSettings: (queryClient: QueryClient) =>
+        mutationOptions({
+            mutationKey: [...dataSourceQueries.all, "configureSettings"],
+            mutationFn: ({ id, change }: { id: string; change: ConnectionSettingsChange }) =>
+                configureConnection(id, change),
+            onSuccess: (updated, { id }) => {
+                queryClient.setQueryData(dataSourceQueries.detail(id).queryKey, (previous) =>
+                    previous ? { ...previous, ...updated } : updated,
+                );
             },
+            // A failed request may still have committed, so both settle back to the server's record.
+            onSettled: (_, __, { id }) =>
+                Promise.all([
+                    queryClient.invalidateQueries({
+                        queryKey: dataSourceQueries.detail(id).queryKey,
+                    }),
+                    queryClient.invalidateQueries({ queryKey: dataSourceQueries.lists() }),
+                ]),
         }),
     disconnect: (queryClient: QueryClient) =>
         mutationOptions({

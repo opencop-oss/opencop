@@ -22,14 +22,15 @@
  */
 import type { InteractionHost } from "../contract";
 import { getInteractionState } from "../session/interaction.store";
-import { resolveEscape, resolveShortcut } from "./derive/keyboard-ladder";
+import { resolveEscape } from "./derive/keyboard-ladder";
 import { dismissEscapeSlot, isEscapeSlotActive } from "./escape-claimants";
 import { escapeIsExcepted, everyKeyIsExcepted, sampleKeyboardContext } from "./exceptions";
 import { matchKeyBinding } from "./key-bindings";
 import { activate, canActivate } from "../session/commands";
 import { deliverSessionEnter } from "../session/session-enter";
+import type { RuntimeState } from "../state";
 
-export function attachKeyboardRouter(host: InteractionHost): () => void {
+export function attachKeyboardRouter(rt: RuntimeState, host: InteractionHost): () => void {
     const { environment } = host;
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -41,10 +42,10 @@ export function attachKeyboardRouter(host: InteractionHost): () => void {
             // The registry's answer per slot. One record, so a new slot fails
             // to compile here until it is supplied.
             const slots = {
-                session: isEscapeSlotActive("session"),
-                surface: isEscapeSlotActive("surface"),
-                "map-selection": isEscapeSlotActive("map-selection"),
-                "area-selection": isEscapeSlotActive("area-selection"),
+                session: isEscapeSlotActive(rt, "session"),
+                surface: isEscapeSlotActive(rt, "surface"),
+                "map-selection": isEscapeSlotActive(rt, "map-selection"),
+                "area-selection": isEscapeSlotActive(rt, "area-selection"),
             };
             // A foreign overlay holds Escape; a map-owned surface is ours and
             // wins its slot instead.
@@ -53,23 +54,23 @@ export function attachKeyboardRouter(host: InteractionHost): () => void {
             const resolution = resolveEscape(slots);
             if (resolution.rung === "none") return;
             e.stopPropagation();
-            dismissEscapeSlot(resolution.rung);
+            dismissEscapeSlot(rt, resolution.rung);
             return;
         }
 
         if (e.key === "Enter") {
-            deliverSessionEnter();
+            deliverSessionEnter(rt);
             return;
         }
 
-        const { session } = getInteractionState();
+        const { session } = getInteractionState(rt);
 
         // A modified chord: a registered key binding's, when idle; the
         // browser's otherwise, and whenever no binding can act — the default is
         // prevented only for a binding that ran.
         if (e.ctrlKey || e.metaKey) {
             if (session.kind !== "idle") return;
-            const binding = matchKeyBinding(e);
+            const binding = matchKeyBinding(rt, e);
             if (binding?.canRun()) {
                 e.preventDefault();
                 binding.run();
@@ -82,10 +83,10 @@ export function attachKeyboardRouter(host: InteractionHost): () => void {
         // trace mid-press included); a tool merely waiting for its first
         // click is preempted, exactly as from the toolbar.
         if (e.altKey) return;
-        const descriptor = resolveShortcut(e.key, environment.tools());
-        if (descriptor && canActivate(descriptor.id)) {
+        const toolId = environment.toolForShortcut(e.key);
+        if (toolId && canActivate(rt, toolId)) {
             e.preventDefault();
-            activate(descriptor.id);
+            activate(rt, toolId);
         }
     };
 

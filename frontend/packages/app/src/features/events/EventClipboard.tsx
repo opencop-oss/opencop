@@ -12,6 +12,7 @@ import { startEdit } from "~/features/map/interaction-runtime/session/commands";
 import { useToast } from "~/features/notifications/use-toast.hook";
 import { useEventClipboardStore } from "./event-clipboard.store";
 import { buildEventClipboardPayload, createPastedEvent } from "./event-clipboard.util";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 function hasSelectedText(): boolean {
     return (window.getSelection()?.toString().trim().length ?? 0) > 0;
@@ -35,6 +36,7 @@ function hasSelectedText(): boolean {
  * Pure side-effect component — renders nothing.
  */
 export function EventClipboard(): ReactNode {
+    const interaction = useInteractionRuntime();
     const mapManager = useMapManager();
     const { t } = useTranslation();
     const { showToast } = useToast();
@@ -60,7 +62,7 @@ export function EventClipboard(): ReactNode {
             return selected ? get(selected) : undefined;
         };
 
-        const unregisterCopy = registerKeyBinding({
+        const unregisterCopy = registerKeyBinding(interaction, {
             key: "c",
             modifier: "ctrlOrMeta",
             // Text selected on the page is the browser's to copy.
@@ -75,7 +77,7 @@ export function EventClipboard(): ReactNode {
             },
         });
 
-        const unregisterPaste = registerKeyBinding({
+        const unregisterPaste = registerKeyBinding(interaction, {
             key: "v",
             modifier: "ctrlOrMeta",
             canRun: () => useEventClipboardStore.getState().copiedEvent !== null,
@@ -84,7 +86,7 @@ export function EventClipboard(): ReactNode {
                 if (!copied) return;
                 const pasted = createPastedEvent(copied, mapManager.pointerLngLat() ?? undefined);
                 if (!pasted) return;
-                startEdit(pasted, true);
+                startEdit(interaction, pasted, true);
             },
         });
 
@@ -92,7 +94,7 @@ export function EventClipboard(): ReactNode {
             unregisterCopy();
             unregisterPaste();
         };
-    }, [mapManager, showCopyToast, get]);
+    }, [interaction, mapManager, showCopyToast, get]);
 
     return null;
 }

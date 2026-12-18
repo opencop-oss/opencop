@@ -165,10 +165,10 @@ export function OcColorPicker({
                         <Tabs.Root defaultValue="picker" size="sm" variant="line">
                             <Tabs.List borderBottomColor="border.muted">
                                 <Tabs.Trigger value="picker" fontSize="xs" px="3">
-                                    {t("colorPicker.tabPicker", "Picker")}
+                                    {t("ui:colorPicker.tabPicker", "Picker")}
                                 </Tabs.Trigger>
                                 <Tabs.Trigger value="swatches" fontSize="xs" px="3">
-                                    {t("colorPicker.tabSwatches", "Swatches")}
+                                    {t("ui:colorPicker.tabSwatches", "Swatches")}
                                 </Tabs.Trigger>
                                 <Tabs.Trigger value="rgba" fontSize="xs" px="3">
                                     RGBA
@@ -209,7 +209,7 @@ export function OcColorPicker({
                                                 value={hexInput}
                                                 placeholder={DEFAULT_COLOR}
                                                 aria-label={t(
-                                                    "colorPicker.hexInput",
+                                                    "ui:colorPicker.hexInput",
                                                     "Hex color value",
                                                 )}
                                                 onChange={(e) => setHexInput(e.target.value)}
@@ -228,7 +228,7 @@ export function OcColorPicker({
                                                     disabled={resetDisabled}
                                                     onClick={onReset}
                                                 >
-                                                    {t("colorPicker.reset", "Reset")}
+                                                    {t("ui:colorPicker.reset", "Reset")}
                                                 </Button>
                                             )}
                                         </HStack>
@@ -340,7 +340,7 @@ function ChannelRow({
                     <Slider.Track>
                         <Slider.Range bg={color} />
                     </Slider.Track>
-                    <Slider.Thumb index={0} boxSize="3" />
+                    <Slider.Thumb index={0} />
                 </Slider.Control>
             </Slider.Root>
             <Input

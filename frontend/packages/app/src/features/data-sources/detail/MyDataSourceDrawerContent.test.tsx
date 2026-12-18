@@ -55,7 +55,12 @@ function ListDrivenDrawer(): ReactElement | null {
 
 describe("MyDataSourceDrawerContent", () => {
     beforeEach(() => {
-        server.use(http.get(`${API_BASE}/profile/mapping`, () => HttpResponse.json([])));
+        server.use(
+            http.get(`${API_BASE}/profile/mapping`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/integrations/:id/versions/:version/connection/settings`, () =>
+                HttpResponse.json({ sections: [] }),
+            ),
+        );
     });
 
     it("keeps the acknowledged name when the detail readback fails after a save", async () => {
@@ -113,6 +118,37 @@ describe("MyDataSourceDrawerContent", () => {
         await waitFor(() => expect(detailReads).toBeGreaterThan(1));
         await user.click(screen.getByRole("button", { name: "Edit Data Source" }));
         expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("Renamed source");
+    });
+
+    it("edits the Overview, with its Save and Cancel, from whatever section is open", async () => {
+        server.use(
+            http.get(`${API_BASE}/me/sources`, () => HttpResponse.json([SUMMARY])),
+            http.get(`${API_BASE}/connections/${SOURCE_ID}`, () =>
+                HttpResponse.json({
+                    id: SOURCE_ID,
+                    name: "Owned TCP source",
+                    state: "CONNECTED",
+                    access: "R",
+                    transportType: "TCP",
+                    defaultVisible: true,
+                    setup: { kind: "TCP", mapperId: "mapper-1", values: {} },
+                }),
+            ),
+            http.get(`${API_BASE}/sources/${SOURCE_ID}/users`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/sources/${SOURCE_ID}/layers`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/me/layers`, () => HttpResponse.json([])),
+        );
+        const user = userEvent.setup();
+        render(<ListDrivenDrawer />);
+
+        const drawer = await screen.findByRole("dialog");
+        await user.click(await within(drawer).findByRole("tab", { name: "Layers" }));
+        await user.click(within(drawer).getByRole("button", { name: "Edit Data Source" }));
+
+        expect(await within(drawer).findByRole("textbox", { name: "Name" })).toBeVisible();
+        expect(within(drawer).getByRole("button", { name: "Save" })).toBeVisible();
+        await user.click(within(drawer).getByRole("button", { name: "Cancel" }));
+        expect(within(drawer).queryByRole("textbox", { name: "Name" })).toBeNull();
     });
 
     it("reads the integration and its unavailable status from the connection detail", async () => {
@@ -220,10 +256,8 @@ describe("MyDataSourceDrawerContent", () => {
         expect(within(drawer).getByText("Egress Mapper")).toBeVisible();
 
         await user.click(within(drawer).getByRole("button", { name: "Edit Data Source" }));
-        expect(within(drawer).getByRole("textbox", { name: "Egress Mapper" })).toHaveValue(
-            "COT egress",
-        );
-        expect(within(drawer).queryByRole("textbox", { name: "Mapper" })).toBeNull();
+        expect(within(drawer).getByText("COT egress")).toBeVisible();
+        expect(within(drawer).getByRole("textbox", { name: "Name" })).toBeVisible();
     });
 
     describe("write capability", () => {
@@ -294,6 +328,38 @@ describe("MyDataSourceDrawerContent", () => {
                 ).not.toBeInTheDocument(),
             );
             expect(within(drawer).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+        });
+    });
+
+    describe("Object groups section", () => {
+        const WAITING = "No object groups have been received for this data source.";
+
+        function serveSource() {
+            server.use(
+                http.get(`${API_BASE}/me/sources`, () => HttpResponse.json([SUMMARY])),
+                http.get(`${API_BASE}/connections/${SOURCE_ID}`, () =>
+                    HttpResponse.json({
+                        id: SOURCE_ID,
+                        name: "Owned TCP source",
+                        state: "CONNECTED",
+                        access: "R",
+                        transportType: "TCP",
+                        defaultVisible: true,
+                        setup: { kind: "TCP", mapperId: "mapper-1", values: {} },
+                    }),
+                ),
+            );
+        }
+
+        it("is offered, and shows why it is empty", async () => {
+            serveSource();
+            const user = userEvent.setup();
+            render(<ListDrivenDrawer />);
+
+            const drawer = await screen.findByRole("dialog");
+            await user.click(await within(drawer).findByRole("tab", { name: "Object groups" }));
+
+            expect(await within(drawer).findByText(WAITING)).toBeVisible();
         });
     });
 });

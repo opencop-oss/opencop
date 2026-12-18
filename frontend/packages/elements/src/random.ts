@@ -173,7 +173,7 @@ export function randomRectangle() {
 
 /**
  * A concrete SIDC for generated fixtures. Spelled out rather than pulled from
- * `@opencop/symbology` — this package does not interpret codes, and fixtures
+ * a MIL-STD plugin — this package does not interpret codes, and fixtures
  * need a real one so they render. Friendly land unit, no entity.
  */
 const FIXTURE_SIDC = "10031000000000000000";

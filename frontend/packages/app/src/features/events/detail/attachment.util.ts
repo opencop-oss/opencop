@@ -3,6 +3,88 @@
 
 import type { FileAttachment, StreamKind, UrlAttachment, UrlAttachmentRecord } from "@opencop/api";
 
+type AttachmentFamily = "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT";
+
+const MB = 1024 * 1024;
+
+/** Per-family upload caps. Mirrors opencop-java `AttachmentFormat` (authoritative); change both together. */
+const ATTACHMENT_MAX_BYTES: Record<AttachmentFamily, number> = {
+    IMAGE: 25 * MB,
+    DOCUMENT: 50 * MB,
+    AUDIO: 100 * MB,
+    VIDEO: 250 * MB,
+};
+
+/**
+ * Accepted extensions → family. Matched on extension rather than `File.type`, which browsers
+ * leave empty for some formats (e.g. `.md`). Files aren't inspected anywhere; the name decides.
+ * Mirrors opencop-java `AttachmentFormat`; change both together.
+ */
+const ATTACHMENT_EXTENSIONS: Record<string, AttachmentFamily> = {
+    jpg: "IMAGE",
+    jpeg: "IMAGE",
+    jpe: "IMAGE",
+    jfif: "IMAGE",
+    png: "IMAGE",
+    webp: "IMAGE",
+    gif: "IMAGE",
+    bmp: "IMAGE",
+    tif: "IMAGE",
+    tiff: "IMAGE",
+    svg: "IMAGE",
+    mp4: "VIDEO",
+    m4v: "VIDEO",
+    mov: "VIDEO",
+    webm: "VIDEO",
+    mp3: "AUDIO",
+    m4a: "AUDIO",
+    wav: "AUDIO",
+    ogg: "AUDIO",
+    oga: "AUDIO",
+    opus: "AUDIO",
+    pdf: "DOCUMENT",
+    docx: "DOCUMENT",
+    csv: "DOCUMENT",
+    md: "DOCUMENT",
+    markdown: "DOCUMENT",
+};
+
+/** Value for a file input's `accept` attribute. */
+export const ATTACHMENT_ACCEPT = Object.keys(ATTACHMENT_EXTENSIONS)
+    .map((ext) => `.${ext}`)
+    .join(",");
+
+export type AttachmentFileCheck =
+    | { ok: true }
+    | { ok: false; reason: "unsupportedType" }
+    | { ok: false; reason: "tooLarge"; maxMb: number };
+
+/** Client-side pre-check so obviously unsupported or oversized files fail before uploading. */
+export function checkAttachmentFile(file: Pick<File, "name" | "size">): AttachmentFileCheck {
+    const dot = file.name.lastIndexOf(".");
+    const family =
+        dot <= 0 ? undefined : ATTACHMENT_EXTENSIONS[file.name.slice(dot + 1).toLowerCase()];
+    if (!family) return { ok: false, reason: "unsupportedType" };
+    const max = ATTACHMENT_MAX_BYTES[family];
+    return file.size > max ? { ok: false, reason: "tooLarge", maxMb: max / MB } : { ok: true };
+}
+
+/**
+ * Whether the file's URL renders in the browser. Matches the backend's delivery policy: images,
+ * audio, video and PDF render inline; other documents, SVG (which can carry script) and TIFF
+ * (which browsers can't display), download.
+ * Mirrors opencop-java `MediaDelivery.of`; change both together.
+ */
+export function rendersInline(attachment: FileAttachment): boolean {
+    const { contentType, mimeType } = attachment.record;
+    return (
+        (contentType === "IMAGE" && mimeType !== "image/svg+xml" && mimeType !== "image/tiff") ||
+        contentType === "VIDEO" ||
+        contentType === "AUDIO" ||
+        mimeType === "application/pdf"
+    );
+}
+
 export function getThumbnailUrl(attachment: FileAttachment): string | null {
     return (
         attachment.thumbnails?.[0]?.url ??

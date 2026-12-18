@@ -7,5 +7,7 @@ public enum CacheChannel {
   REAL_TIME_EVENTS,
   OPENCOP_NOTIFICATIONS,
   HISTORY_EVENTS,
-  WATCHBOX_ALERTS
+  WATCHBOX_ALERTS,
+  /** Each committed change to a source's Object Groups, as an {@code ObjectGroupAnnouncement}. */
+  OBJECT_GROUP_CHANGES
 }

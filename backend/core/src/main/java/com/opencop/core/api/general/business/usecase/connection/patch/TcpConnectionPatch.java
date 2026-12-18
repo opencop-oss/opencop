@@ -9,24 +9,21 @@ import com.opencop.core.api.general.business.model.connection.ValidatedConnectio
 import com.opencop.core.api.general.business.policy.connection.TcpMapperFramingPolicy;
 import com.opencop.core.api.general.business.policy.connection.access.AllowedAccessModesPolicy;
 import com.opencop.core.api.general.business.policy.connection.access.ConnectionAccessChangePolicy;
-import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.api.general.business.usecase.connection.mapping.StoredTcpFraming;
 import com.opencop.core.sdk.business.registry.integration.connection.mapping.ConnectionMappingRegistry;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
-import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
-import com.opencop.core.sdk.model.connection.spec.transport.TcpFraming;
-import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class TcpConnectionPatch implements ConnectionProtocolPatch {
   private static final Logger log = LoggerFactory.getLogger(TcpConnectionPatch.class);
 
-  private final DataSourceRepository dataSources;
+  private final StoredTcpFraming storedFraming;
   private final ConnectionMappingRegistry mappingRegistry;
 
   public TcpConnectionPatch(
-      DataSourceRepository dataSources, ConnectionMappingRegistry mappingRegistry) {
-    this.dataSources = dataSources;
+      StoredTcpFraming storedFraming, ConnectionMappingRegistry mappingRegistry) {
+    this.storedFraming = storedFraming;
     this.mappingRegistry = mappingRegistry;
   }
 
@@ -50,25 +47,12 @@ public final class TcpConnectionPatch implements ConnectionProtocolPatch {
           TcpMapperFramingPolicy.existingMismatch(
               mappingRegistry.findTcp(current.integration()),
               current.ingressMapperId(),
-              storedFraming(current));
+              storedFraming.find(current.id()));
       if (reason != null) {
         log.warn(
             "CONNECTION_MAPPING_MISMATCH reason={} connectionId={}", reason.code(), current.id());
       }
     }
     return current.enabled() && (effective.access() != null || effective.integration() != null);
-  }
-
-  private TcpFraming storedFraming(ConnectionMetadata current) {
-    return dataSources
-        .findById(current.id())
-        .map(
-            source ->
-                source instanceof SocketDataSource socket
-                        && socket.spec() != null
-                        && socket.spec().transport() instanceof TcpConfig tcp
-                    ? tcp.framing()
-                    : null)
-        .orElse(null);
   }
 }

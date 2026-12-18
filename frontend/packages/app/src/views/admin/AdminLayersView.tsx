@@ -16,7 +16,7 @@ import type { ResourceTableToolbar } from "@opencop/ui";
 import type { SortingState } from "@tanstack/react-table";
 import { useState, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { auditColumns } from "~/features/admin/audit-columns.util";
 import { ViewDrawerProvider, useViewDrawerContext } from "~/features/drawers/ViewDrawerContext";
 import { FaArchive, FaCog, FaDownload, FaFilter, FaPlus } from "react-icons/fa";
@@ -437,7 +437,7 @@ function AdminLayersViewContent() {
         isRefreshing: isFetching,
         actions: [
             {
-                label: t("common.create"),
+                label: t("common:create"),
                 icon: <FaPlus />,
                 showLabel: true,
                 menuItems: [
@@ -499,14 +499,14 @@ function AdminLayersViewContent() {
                 disabled: !allSelectedAreLayers,
             },
             {
-                label: t("common.export"),
+                label: t("common:export"),
                 icon: <FaDownload />,
                 showLabel: true,
                 onClick: () => setModal({ type: "exportLayers", subjects: [...selectedLayers] }),
                 disabled: !allSelectedAreLayers,
             },
             {
-                label: t("common.archive"),
+                label: t("common:archive"),
                 icon: <FaArchive />,
                 disabled: !allSelectedAreLayers,
                 onClick: handleBulkDelete,

@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Box } from "@chakra-ui/react";
+import { Flex } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import {
@@ -13,11 +13,14 @@ import {
     TbToggleRight,
     TbPlug,
     TbTransform,
+    TbLicense,
 } from "react-icons/tb";
 import { Hub, HubCard } from "@opencop/ui";
 import { BreadcrumbLayout } from "~/layouts/BreadcrumbLayout";
 import { AdminBreadcrumbs } from "~/features/admin/AdminBreadcrumbs";
 import { AdminBuildFooter } from "~/features/admin/AdminBuildFooter";
+import { useLicenseDisplay } from "~/features/license/use-license-display.hook";
+import { PluginsAttentionAlert } from "~/features/plugin-manager/PluginsAttentionAlert";
 
 const cards = [
     { key: "users", titleKey: "adminNav.users" as const, icon: <TbUsers />, path: "/admin/users" },
@@ -65,6 +68,17 @@ const cards = [
     },
 ];
 
+/**
+ * Shown only in builds with licensing. It looks the same in every license state: the build
+ * footer's status line carries the state.
+ */
+const licenseCard = {
+    key: "license",
+    titleKey: "adminNav.license" as const,
+    icon: <TbLicense />,
+    path: "/admin/license",
+};
+
 export function AdminHubView() {
     return (
         <BreadcrumbLayout
@@ -79,11 +93,15 @@ export function AdminHubView() {
 export function AdminHubCards() {
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const licenseDisplay = useLicenseDisplay();
+    const visibleCards = licenseDisplay.kind === "hidden" ? cards : [...cards, licenseCard];
 
     return (
-        <Box flex="1" minH="0" overflowY="auto" mx={-1} px={1} pb={4}>
+        // A flex column, so the build footer's `mt="auto"` keeps it at the bottom of the viewport.
+        <Flex direction="column" flex="1" minH="0" overflowY="auto" mx={-1} px={1} pb={4}>
+            <PluginsAttentionAlert />
             <Hub>
-                {cards.map(({ key, titleKey, icon, path }) => (
+                {visibleCards.map(({ key, titleKey, icon, path }) => (
                     <HubCard
                         key={key}
                         title={t(titleKey)}
@@ -93,6 +111,6 @@ export function AdminHubCards() {
                 ))}
             </Hub>
             <AdminBuildFooter />
-        </Box>
+        </Flex>
     );
 }

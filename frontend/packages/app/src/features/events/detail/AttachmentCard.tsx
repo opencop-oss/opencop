@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Center, Flex, HStack, IconButton, Image, Text, VStack } from "@chakra-ui/react";
-import type { EventAttachment, FileAttachment } from "@opencop/api";
+import type { ReadyAttachment, FileAttachment } from "@opencop/api";
 import { useTranslation } from "react-i18next";
-import { FaExternalLinkAlt, FaTrash, FaVideo, FaCamera } from "react-icons/fa";
-import { ConfirmDialog, FileTypeIcon, Tooltip } from "@opencop/ui";
+import { FaDownload, FaExternalLinkAlt, FaTrash, FaVideo, FaCamera } from "react-icons/fa";
+import { ConfirmDialog, FileTypeIcon, OcTooltip } from "@opencop/ui";
 import { formatBytes } from "~/format.util";
 import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
-import { formatDateMilitary } from "~/date.util";
+import { formatDateMilitary } from "@opencop/utils";
 import { useState } from "react";
 import { useAttachmentMutations } from "../use-attachment-mutations.hook";
 import {
     getThumbnailUrl,
     isCameraFeed,
+    rendersInline,
     streamKindName,
     streamUrlTitle,
     urlAttachmentLabelKey,
@@ -22,7 +23,7 @@ import {
 const CONFIRM_LABEL_MAX_LENGTH = 60;
 
 interface AttachmentCardProps {
-    attachment: EventAttachment;
+    attachment: ReadyAttachment;
     sourceId: string;
     objectId: string;
     canDelete: boolean;
@@ -38,26 +39,26 @@ const FileTooltipContent = ({ attachment }: { attachment: FileAttachment }) => {
         <VStack align="start" gap="1" fontSize="xs" maxW="280px">
             <Flex gap="2" align="baseline">
                 <Text fontWeight="semibold" minW="70px" flexShrink={0}>
-                    {t("common.filename")}:
+                    {t("common:filename")}:
                 </Text>
                 <Text wordBreak="break-word">{originalFilename}</Text>
             </Flex>
             <Flex gap="2">
                 <Text fontWeight="semibold" minW="70px">
-                    {t("common.size")}:
+                    {t("common:size")}:
                 </Text>
                 <Text>{formatBytes(sizeBytes)}</Text>
             </Flex>
             <Flex gap="2">
                 <Text fontWeight="semibold" minW="70px">
-                    {t("common.type")}:
+                    {t("common:type")}:
                 </Text>
-                <Text wordBreak="break-word">{mimeType ?? t("common.notAvailable")}</Text>
+                <Text wordBreak="break-word">{mimeType ?? t("common:notAvailable")}</Text>
             </Flex>
             {attributes?.widthPx != null && attributes?.heightPx != null && (
                 <Flex gap="2">
                     <Text fontWeight="semibold" minW="70px">
-                        {t("common.dimensions")}:
+                        {t("common:dimensions")}:
                     </Text>
                     <Text>
                         {attributes.widthPx} × {attributes.heightPx}
@@ -66,12 +67,12 @@ const FileTooltipContent = ({ attachment }: { attachment: FileAttachment }) => {
             )}
             <Flex gap="2">
                 <Text fontWeight="semibold" minW="70px">
-                    {t("common.uploaded")}:
+                    {t("common:uploaded")}:
                 </Text>
                 <Text>{formatDateMilitary(createdAt, timezone)}</Text>
             </Flex>
             <Text mt="1" opacity={0.5} fontStyle="italic">
-                {t("common.clickToPreview")}
+                {t("common:clickToPreview")}
             </Text>
         </VStack>
     );
@@ -90,6 +91,8 @@ export function AttachmentCard({
     const { deleteAttachment } = useAttachmentMutations({ sourceId, objectId });
 
     const isUrl = attachment.kind === "URL";
+    const opensInline = isUrl || rendersInline(attachment);
+    const openLabel = opensInline ? t("common:openInBrowser") : t("events.downloadFile");
     const showCameraIcon = isUrl && isCameraFeed(attachment.record.streamKind);
     const label = isUrl ? attachment.record.url : attachment.record.originalFilename;
     const confirmLabel =
@@ -107,13 +110,13 @@ export function AttachmentCard({
 
     const card = (
         <HStack
-            gap="3"
-            px="3"
-            py="2.5"
-            borderRadius="lg"
+            gap="2"
+            px="1.5"
+            py="1"
+            borderRadius="sm"
             border="1px solid"
-            borderColor="border.muted"
-            bg="glass.subtle"
+            borderColor="border"
+            bg="bg.elevated"
             width="full"
             transition="background 0.15s ease"
             _hover={{
@@ -125,8 +128,8 @@ export function AttachmentCard({
                 onClick={onOpen}
                 aria-label={title}
                 flexShrink={0}
-                boxSize="10"
-                borderRadius="md"
+                boxSize="8"
+                borderRadius="sm"
                 borderWidth="1px"
                 borderColor="transparent"
                 overflow="hidden"
@@ -176,10 +179,10 @@ export function AttachmentCard({
                 )}
             </Center>
 
-            <VStack align="start" flex={1} minW={0} gap="0.5">
+            <VStack align="start" flex={1} minW={0} gap="0">
                 <Box as="button" onClick={onOpen} cursor="pointer" maxW="full">
                     <Text
-                        fontSize="sm"
+                        fontSize="xs"
                         fontWeight="medium"
                         color="fg"
                         truncate
@@ -189,7 +192,7 @@ export function AttachmentCard({
                         {title}
                     </Text>
                 </Box>
-                <Text color="fg.muted" fontSize="xs">
+                <Text color="fg.muted" fontSize="2xs">
                     {subLabel}
                 </Text>
             </VStack>
@@ -204,28 +207,25 @@ export function AttachmentCard({
                     flexShrink={0}
                 >
                     {!isUrl && (
-                        <Tooltip
-                            content={t("common.openInBrowser")}
-                            positioning={{ placement: "top" }}
-                        >
+                        <OcTooltip content={openLabel} positioning={{ placement: "top" }}>
                             <IconButton
                                 asChild
                                 size="sm"
                                 variant="ghost"
                                 color="fg.muted"
                                 _hover={{ color: "brand.fg" }}
-                                aria-label={t("common.openInBrowser")}
+                                aria-label={openLabel}
                             >
                                 <a href={attachment.url} target="_blank" rel="noopener noreferrer">
-                                    <FaExternalLinkAlt />
+                                    {opensInline ? <FaExternalLinkAlt /> : <FaDownload />}
                                 </a>
                             </IconButton>
-                        </Tooltip>
+                        </OcTooltip>
                     )}
                     {canDelete && (
                         <>
-                            <Tooltip
-                                content={t("common.delete")}
+                            <OcTooltip
+                                content={t("common:delete")}
                                 positioning={{ placement: "top" }}
                             >
                                 <IconButton
@@ -233,16 +233,16 @@ export function AttachmentCard({
                                     variant="ghost"
                                     color="fg.muted"
                                     _hover={{ color: "red.fg" }}
-                                    aria-label={t("common.delete")}
+                                    aria-label={t("common:delete")}
                                     onClick={() => setConfirmOpen(true)}
                                 >
                                     <FaTrash />
                                 </IconButton>
-                            </Tooltip>
+                            </OcTooltip>
                             <ConfirmDialog
                                 open={confirmOpen}
                                 onClose={() => setConfirmOpen(false)}
-                                title={t("common.confirm")}
+                                title={t("common:confirm")}
                                 message={t("events.confirmDeleteAttachment", {
                                     name: confirmLabel,
                                 })}
@@ -261,12 +261,12 @@ export function AttachmentCard({
     if (isUrl) return card;
 
     return (
-        <Tooltip
+        <OcTooltip
             positioning={{ placement: "right-start", gutter: 8 }}
             uppercase={false}
             content={<FileTooltipContent attachment={attachment} />}
         >
             {card}
-        </Tooltip>
+        </OcTooltip>
     );
 }

@@ -169,47 +169,47 @@ class EventAttachmentPolicyTest {
   }
 
   @Test
-  void assertOwnerOrAdmin_whenOwnerPasses() {
-    policy.assertOwnerOrAdmin(principal(), USER_ID);
+  void assertCanRemoveAttachment_whenOwnerPasses() {
+    policy.assertCanRemoveAttachment(principal(), USER_ID);
   }
 
   @Test
-  void assertOwnerOrAdmin_whenAdminPasses() {
-    policy.assertOwnerOrAdmin(principal(false, true), UUID.randomUUID());
+  void assertCanRemoveAttachment_whenAdminPasses() {
+    policy.assertCanRemoveAttachment(principal(false, true), UUID.randomUUID());
   }
 
   @Test
-  void assertOwnerOrAdmin_whenLoginAdminIsCurrentlyDemotedThrows403() {
+  void assertCanRemoveAttachment_whenLoginAdminIsCurrentlyDemotedThrows403() {
     var ex =
         assertThrows(
             GlobalOpenCopException.class,
-            () -> policy.assertOwnerOrAdmin(principal(true, false), UUID.randomUUID()));
+            () -> policy.assertCanRemoveAttachment(principal(true, false), UUID.randomUUID()));
 
     assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
   }
 
   @Test
-  void assertOwnerOrAdmin_whenNeitherThrows403() {
+  void assertCanRemoveAttachment_whenNeitherThrows403() {
     var ex =
         assertThrows(
             GlobalOpenCopException.class,
-            () -> policy.assertOwnerOrAdmin(principal(), UUID.randomUUID()));
+            () -> policy.assertCanRemoveAttachment(principal(), UUID.randomUUID()));
 
     assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
   }
 
+  /**
+   * One no user owns, as a file its source keeps or a link its integration attached, is the
+   * source's: whoever may change the event's attachments removes it, not only a global admin.
+   */
   @Test
-  void assertOwnerOrAdmin_whenOwnerIsNullNonAdminThrows403() {
-    var ex =
-        assertThrows(
-            GlobalOpenCopException.class, () -> policy.assertOwnerOrAdmin(principal(), null));
-
-    assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
+  void assertCanRemoveAttachment_whenNoUserOwnsItPasses() {
+    policy.assertCanRemoveAttachment(principal(), null);
   }
 
   @Test
-  void assertOwnerOrAdmin_whenOwnerIsNullAdminPasses() {
-    policy.assertOwnerOrAdmin(principal(false, true), null);
+  void assertCanRemoveAttachment_whenOwnerIsNullAdminPasses() {
+    policy.assertCanRemoveAttachment(principal(false, true), null);
   }
 
   private static OpenCopPrincipal principal() {

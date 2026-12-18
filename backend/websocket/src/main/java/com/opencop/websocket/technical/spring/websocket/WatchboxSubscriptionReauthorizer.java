@@ -3,9 +3,9 @@
 
 package com.opencop.websocket.technical.spring.websocket;
 
+import com.opencop.websocket.business.model.subscription.SubscriptionRevocation;
 import com.opencop.websocket.ports.business.usecase.watchbox.WatchboxSubscribeAuthorizer;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.socket.handler.SessionLimitExceededException;
 
 /**
  * Bounds the admission-time-only subscribe window (see {@code WatchboxSubscribeAccessPolicy}) with
@@ -48,9 +47,7 @@ import org.springframework.web.socket.handler.SessionLimitExceededException;
  */
 public class WatchboxSubscriptionReauthorizer {
 
-  static final String REVOCATIONS_METRIC = "opencop.websocket.subscriptions.revoked";
   static final String ERRORS_METRIC = "opencop.websocket.subscriptions.reauth.errors";
-  static final String REVOKED_CODE = "SUBSCRIPTION_REVOKED";
 
   /**
    * Retry pacing while a destination's check is unanswerable; see the catch in {@link
@@ -65,6 +62,7 @@ public class WatchboxSubscriptionReauthorizer {
 
   private final WsSessionRegistry registry;
   private final WatchboxSubscribeAuthorizer authorizer;
+  private final SessionSubscriptionRevoker revoker;
   private final MeterRegistry meterRegistry;
   private final Clock clock;
   private final Duration interval;
@@ -74,12 +72,14 @@ public class WatchboxSubscriptionReauthorizer {
   public WatchboxSubscriptionReauthorizer(
       WsSessionRegistry registry,
       WatchboxSubscribeAuthorizer authorizer,
+      SessionSubscriptionRevoker revoker,
       MeterRegistry meterRegistry,
       Clock clock,
       Duration interval,
       LongSupplier ticker) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.authorizer = Objects.requireNonNull(authorizer, "authorizer");
+    this.revoker = Objects.requireNonNull(revoker, "revoker");
     this.meterRegistry = Objects.requireNonNull(meterRegistry, "meterRegistry");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.interval = Objects.requireNonNull(interval, "interval");
@@ -161,7 +161,7 @@ public class WatchboxSubscriptionReauthorizer {
           break;
         }
         if (!allowed) {
-          revoke(session, destination);
+          revoker.revoke(session, destination, SubscriptionRevocation.REAUTH_DENIED);
         }
       }
       synchronized (state) {
@@ -244,38 +244,6 @@ public class WatchboxSubscriptionReauthorizer {
     private InFlightAttempt(Instant startedAt, long startedNanos) {
       this.startedAt = startedAt;
       this.deadlineNanos = startedNanos + IN_FLIGHT_FOLLOWER_GRACE.toNanos();
-    }
-  }
-
-  private void revoke(UserSession session, String destination) {
-    if (!registry.revoke(destination, session)) {
-      return;
-    }
-    meterRegistry.counter(REVOCATIONS_METRIC, "reason", "REAUTH_DENIED").increment();
-    log.warn(
-        "Revoked subscription of user {} to {}: no longer authorized",
-        session.getUserId(),
-        destination);
-    notifyRevoked(session, destination);
-  }
-
-  // Same nack shape as admission rejections, so clients handle one error-frame contract. Send
-  // failures are only logged: the revocation itself already happened, and a socket that cannot
-  // receive frames is on its way out of the lifecycle machinery anyway.
-  private void notifyRevoked(UserSession session, String destination) {
-    var ws = session.getWebsocketSession();
-    if (ws == null || !ws.isOpen()) {
-      return;
-    }
-    try {
-      ws.sendMessage(
-          UserErrorFrames.errorFrame(REVOKED_CODE, destination, "Subscription access revoked"));
-    } catch (SessionLimitExceededException | IOException exception) {
-      log.warn(
-          "Failed to notify session {} of revocation from {}: {}",
-          ws.getId(),
-          destination,
-          exception.toString());
     }
   }
 }

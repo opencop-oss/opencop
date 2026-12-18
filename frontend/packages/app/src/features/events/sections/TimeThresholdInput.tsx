@@ -53,13 +53,14 @@ export function TimeThresholdInput({ thresholds, onChange, label }: TimeThreshol
     };
 
     return (
-        <Flex align="center" gap={2}>
-            <Text fontSize="xs" opacity={0.8} whiteSpace="nowrap" minW="16">
+        <Flex align="center" gap={1.5}>
+            <Text fontSize="xs" fontWeight="500" color="fg.muted" whiteSpace="nowrap" minW="16">
                 {label}
             </Text>
             <Input
                 type="text"
-                size="xs"
+                size="panel"
+                variant="flushed"
                 value={editingHours !== null ? editingHours : hours.toString()}
                 onChange={(e) => setEditingHours(e.target.value)}
                 onBlur={handleHoursBlur}
@@ -71,7 +72,8 @@ export function TimeThresholdInput({ thresholds, onChange, label }: TimeThreshol
             </Text>
             <Input
                 type="text"
-                size="xs"
+                size="panel"
+                variant="flushed"
                 value={editingMinutes !== null ? editingMinutes : minutes.toString()}
                 onChange={(e) => setEditingMinutes(e.target.value)}
                 onBlur={handleMinutesBlur}
@@ -83,7 +85,8 @@ export function TimeThresholdInput({ thresholds, onChange, label }: TimeThreshol
             </Text>
             <Input
                 type="text"
-                size="xs"
+                size="panel"
+                variant="flushed"
                 value={editingSeconds !== null ? editingSeconds : seconds.toString()}
                 onChange={(e) => setEditingSeconds(e.target.value)}
                 onBlur={handleSecondsBlur}

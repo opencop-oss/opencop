@@ -1,0 +1,13 @@
+{
+    "editor": {
+        "circle": "Cercle",
+        "circleHint": "Mesure la superficie et la circonférence",
+        "line": "Ligne",
+        "lineHint": "Mesure la longueur totale et les angles des segments",
+        "polygon": "Polygone",
+        "polygonHint": "Mesure le périmètre et la superficie"
+    },
+    "toolbar": {
+        "measure": "Mesure"
+    }
+}

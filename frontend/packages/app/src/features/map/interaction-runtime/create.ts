@@ -36,7 +36,13 @@
 import { assertNever } from "assert-never";
 import type { DescriptorResolver, InteractionHost, InteractionRuntime } from "./contract";
 import { attachHost } from "./host";
-import { bindingKey, getInteractionState, subscribeInteraction } from "./session/interaction.store";
+import {
+    INITIAL_INTERACTION_STATE,
+    bindingKey,
+    getInteractionState,
+    subscribeInteraction,
+} from "./session/interaction.store";
+import { createRuntimeState } from "./state";
 import { sessionEscape } from "./session/session";
 import { bindSession } from "./session/bind";
 import { cancel, exit, resetInteraction, restart } from "./session/commands";
@@ -54,24 +60,25 @@ import {
     surfacePointerOwner,
     withdrawSurface,
 } from "./arbitration/surface";
+import type { RuntimeState } from "./state";
 
 /** The session as the Escape channel sees it: one claimant, whose meaning is its own. */
-function sessionEscapeClaimant(resolve: DescriptorResolver): EscapeClaimant {
+function sessionEscapeClaimant(rt: RuntimeState, resolve: DescriptorResolver): EscapeClaimant {
     return {
-        isActive: () => getInteractionState().session.kind !== "idle",
+        isActive: () => getInteractionState(rt).session.kind !== "idle",
         dismiss: () => {
-            const { session } = getInteractionState();
+            const { session } = getInteractionState(rt);
             if (session.kind === "idle") return;
             const outcome = sessionEscape(session, resolve);
             switch (outcome) {
                 case "restart":
-                    restart();
+                    restart(rt);
                     return;
                 case "cancel":
-                    cancel();
+                    cancel(rt);
                     return;
                 case "exit":
-                    exit();
+                    exit(rt);
                     return;
                 default:
                     assertNever(outcome);
@@ -81,12 +88,12 @@ function sessionEscapeClaimant(resolve: DescriptorResolver): EscapeClaimant {
 }
 
 /** The session as the pointer channel sees it: one owner, whose handler set and its identity are its own. */
-function sessionPointerOwner(): PointerOwner {
+function sessionPointerOwner(rt: RuntimeState): PointerOwner {
     return {
-        isActive: () => getInteractionState().session.kind !== "idle",
-        identity: () => bindingKey(getInteractionState().session),
-        bind: (host) => bindSession(getInteractionState().session, host),
-        subscribe: (listener) => subscribeInteraction(listener),
+        isActive: () => getInteractionState(rt).session.kind !== "idle",
+        identity: () => bindingKey(getInteractionState(rt).session),
+        bind: (host) => bindSession(rt, getInteractionState(rt).session, host),
+        subscribe: (listener) => subscribeInteraction(rt, listener),
     };
 }
 
@@ -95,36 +102,46 @@ function sessionPointerOwner(): PointerOwner {
  * requires. Part of `attach`; on its own it is what the runner canary attaches
  * beside a bare runner to have something to bind.
  */
-export function attachPointerOwners(): () => void {
-    return registerPointerOwners({
-        session: sessionPointerOwner(),
-        surface: surfacePointerOwner,
-        ambient: ambientPointerOwner,
+export function attachPointerOwners(rt: RuntimeState): () => void {
+    return registerPointerOwners(rt, {
+        session: sessionPointerOwner(rt),
+        surface: surfacePointerOwner(rt),
+        ambient: ambientPointerOwner(rt),
     });
 }
 
+/**
+ * A new interaction runtime: its own state, idle and detached. Each runtime is whole on its
+ * own — two runtimes share no session, owner, claimant or listener.
+ */
 export function createInteractionRuntime(): InteractionRuntime {
+    const rt = createRuntimeState(INITIAL_INTERACTION_STATE);
     let disposers: Array<() => void> | null = null;
 
-    return {
+    return Object.assign(rt, {
         attach(host: InteractionHost) {
             if (disposers) throw new Error("the interaction runtime is already attached");
             disposers = [
                 // Teardown first: end any session (releasing custody) before the
                 // host, the runner and the appliers detach beneath it; then empty
                 // the surface slot without closing — the surfaces unmount with the map.
-                () => resetInteraction(),
-                () => withdrawSurface(),
-                attachHost(host),
-                attachPointerOwners(),
-                attachRunner(host),
-                attachKeyboardRouter(host),
-                attachAppliers(host),
-                attachRegistryWatch(host.environment),
-                registerEscapeClaimant("session", sessionEscapeClaimant(host.environment.tool)),
-                registerEscapeClaimant("surface", surfaceEscapeClaimant),
-                subscribeSessionLifecycle((event) => {
-                    if (event.type === "activated" || event.type === "edit-started") closeSurface();
+                () => resetInteraction(rt),
+                () => withdrawSurface(rt),
+                attachHost(rt, host),
+                attachPointerOwners(rt),
+                attachRunner(rt, host),
+                attachKeyboardRouter(rt, host),
+                attachAppliers(rt, host),
+                attachRegistryWatch(rt, host.environment),
+                registerEscapeClaimant(
+                    rt,
+                    "session",
+                    sessionEscapeClaimant(rt, host.environment.tool),
+                ),
+                registerEscapeClaimant(rt, "surface", surfaceEscapeClaimant(rt)),
+                subscribeSessionLifecycle(rt, (event) => {
+                    if (event.type === "activated" || event.type === "edit-started")
+                        closeSurface(rt);
                 }),
             ];
         },
@@ -134,5 +151,5 @@ export function createInteractionRuntime(): InteractionRuntime {
             disposers = null;
             for (const dispose of pending) dispose();
         },
-    };
+    });
 }

@@ -20,6 +20,12 @@ export interface SelectionEditability {
     /** Per-element editability keyed by `getElementKey`; empty until `permissionStatus` is "ready". */
     editability: ReadonlyMap<string, Editability>;
     permissionStatus: SelectionPermissionStatus;
+    /**
+     * Status of the data-source membership list alone. Unlike `permissionStatus` it is not
+     * "ready" just because the selection is all local. Cached data wins over a failed refetch,
+     * so it reports "error" only when there is no list to fall back on.
+     */
+    dataSourcesStatus: SelectionPermissionStatus;
     myLayers: readonly MyLayerInfo[];
     myDataSources: readonly MyDataSource[];
 }
@@ -45,6 +51,12 @@ export function useSelectionEditability(elements: readonly Element[]): Selection
             : layerQuery.isError || dataSourceQuery.isError
               ? "error"
               : "pending";
+    const dataSourcesStatus: SelectionPermissionStatus =
+        dataSourceQuery.data !== undefined
+            ? "ready"
+            : dataSourceQuery.isError
+              ? "error"
+              : "pending";
 
     const editability = useMemo(() => {
         if (permissionStatus !== "ready") return new Map<string, Editability>();
@@ -56,5 +68,5 @@ export function useSelectionEditability(elements: readonly Element[]): Selection
         );
     }, [elements, myDataSources, myLayers, permissionStatus]);
 
-    return { editability, permissionStatus, myLayers, myDataSources };
+    return { editability, permissionStatus, dataSourcesStatus, myLayers, myDataSources };
 }

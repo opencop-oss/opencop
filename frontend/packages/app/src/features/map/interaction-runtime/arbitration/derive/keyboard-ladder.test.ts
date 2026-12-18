@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { ToolDescriptor } from "@opencop/tools";
-import { resolveEscape, resolveShortcut, type EscapeSlot } from "./keyboard-ladder";
+import { resolveEscape, type EscapeSlot } from "./keyboard-ladder";
 
 /**
  * The Escape ladder, pinned as a table — one rung per press, top wins. This is
@@ -68,18 +67,5 @@ describe("resolveEscape — the ladder order", () => {
 
     it("nothing standing: Escape does nothing", () => {
         expect(resolveEscape(slots())).toEqual({ rung: "none" });
-    });
-});
-
-describe("resolveShortcut", () => {
-    it("finds the descriptor that declared the letter", () => {
-        const point: ToolDescriptor = {
-            id: "pointTool",
-            label: "point",
-            icon: () => null,
-            shortcut: "p",
-        };
-        expect(resolveShortcut("P", [point])?.id).toBe("pointTool");
-        expect(resolveShortcut("x", [point])).toBeUndefined();
     });
 });

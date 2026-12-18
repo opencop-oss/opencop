@@ -5,21 +5,31 @@ package com.opencop.core.sdk.technical.mapper.engine.extractor.kml;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.opencop.core.sdk.model.mapper.MappedRecord;
+import com.opencop.core.sdk.model.mapper.MappingError;
+import com.opencop.core.sdk.model.mapper.MappingResponse;
 import com.opencop.core.sdk.model.mapper.OnMissing;
 import com.opencop.core.sdk.model.mapper.config.XmlFormatConfig;
 import com.opencop.core.sdk.model.mapper.profile.DynamicMapper;
 import com.opencop.core.sdk.model.mapper.rules.MappingRule;
 import com.opencop.core.sdk.model.mapper.selector.RecordSelector;
 import com.opencop.core.sdk.model.mapper.source.XPathSource;
+import com.opencop.core.sdk.technical.mapper.MappingProperties;
 import com.opencop.core.sdk.technical.mapper.engine.MapperEngineException;
+import com.opencop.core.sdk.technical.mapper.engine.session.MappingSession;
+import com.opencop.core.sdk.technical.mapper.engine.transformer.TransformEngine;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import net.sf.saxon.s9api.XdmNode;
+import org.geojson.LngLatAlt;
 import org.geojson.Point;
+import org.geojson.Polygon;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class KmlExtractorTest {
 
@@ -70,9 +80,9 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
-    String geojson = extractor.selectString(record, ruleWithXPath("kmlgeom:geojson"));
+    String geojson = extractor.selectString(recordNode, ruleWithXPath("kmlgeom:geojson"));
 
     assertNotNull(geojson);
     assertTrue(geojson.contains("\"type\":\"Point\""));
@@ -104,12 +114,13 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
     assertEquals(
-        "#FF0000FF", extractor.selectString(record, ruleWithXPath("kmlstyle:strokeColor")));
-    assertEquals("2.5", extractor.selectString(record, ruleWithXPath("kmlstyle:strokeWidth")));
-    assertEquals("#00FF007F", extractor.selectString(record, ruleWithXPath("kmlstyle:fillColor")));
+        "#FF0000FF", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeColor")));
+    assertEquals("2.5", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeWidth")));
+    assertEquals(
+        "#00FF007F", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:fillColor")));
   }
 
   @Test
@@ -146,10 +157,10 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
     assertEquals(
-        "#00FF00FF", extractor.selectString(record, ruleWithXPath("kmlstyle:strokeColor")));
+        "#00FF00FF", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeColor")));
   }
 
   @Test
@@ -168,10 +179,10 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
-    assertNull(extractor.selectString(record, ruleWithXPath("kmlstyle:strokeColor")));
-    assertNull(extractor.selectString(record, ruleWithXPath("kmlstyle:strokeWidth")));
+    assertNull(extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeColor")));
+    assertNull(extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeWidth")));
   }
 
   @Test
@@ -197,12 +208,13 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
     assertEquals(
-        "#FF00FFFF", extractor.selectString(record, ruleWithXPath("kmlstyle:strokeColor")));
-    assertEquals("#FF00FFFF", extractor.selectString(record, ruleWithXPath("kmlstyle:fillColor")));
-    assertNull(extractor.selectString(record, ruleWithXPath("kmlstyle:fillOpacity")));
+        "#FF00FFFF", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:strokeColor")));
+    assertEquals(
+        "#FF00FFFF", extractor.selectString(recordNode, ruleWithXPath("kmlstyle:fillColor")));
+    assertNull(extractor.selectString(recordNode, ruleWithXPath("kmlstyle:fillOpacity")));
   }
 
   @Test
@@ -219,13 +231,14 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
-    XdmNode record = extractor.selectRecords(bytes(xml), profile).getFirst();
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
 
-    assertNull(extractor.selectString(record, ruleWithXPath("kmlgeom:geojson")));
+    assertNull(extractor.selectString(recordNode, ruleWithXPath("kmlgeom:geojson")));
   }
 
   @Test
-  void invalid_geometry_throws_mapper_engine_exception() {
+  void invalid_geometry_fails_only_when_the_placemark_geometry_is_read()
+      throws MapperEngineException {
     String xml =
         """
         <kml xmlns=\"http://www.opengis.net/kml/2.2\">
@@ -239,10 +252,130 @@ class KmlExtractorTest {
     DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
     KmlExtractor extractor = KmlExtractor.fromProfile(profile);
 
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
+
+    assertEquals("BadGeom", extractor.selectString(recordNode, ruleWithXPath("kml:name/text()")));
+    MappingRule geomRule = ruleWithXPath("kmlgeom:geojson");
     MapperEngineException ex =
         assertThrows(
-            MapperEngineException.class, () -> extractor.selectRecords(bytes(xml), profile));
+            MapperEngineException.class, () -> extractor.selectString(recordNode, 0, geomRule));
+    assertEquals("KML_GEOMETRY_ERROR", ex.getCode());
+    assertTrue(
+        ex.getMessage().startsWith("Failed to read the geometry of placemark 1: "),
+        ex.getMessage());
+  }
 
+  @Test
+  void a_placemark_with_an_unreadable_geometry_fails_alone() throws Exception {
+    String xml =
+        """
+        <kml xmlns=\"http://www.opengis.net/kml/2.2\">
+          <Document>
+            <Placemark>
+              <name>Good A</name>
+              <Point><coordinates>-70,46,0</coordinates></Point>
+            </Placemark>
+            <Placemark>
+              <name>Bad</name>
+              <Point><coordinates>bad,coords</coordinates></Point>
+            </Placemark>
+            <Placemark>
+              <name>Good B</name>
+              <Point><coordinates>-71,47,0</coordinates></Point>
+            </Placemark>
+          </Document>
+        </kml>
+        """;
+
+    MappingResponse response = bundledKmlSession().execute(bytes(xml));
+
+    assertEquals(List.of(0, 2), response.records().stream().map(MappedRecord::index).toList());
+    assertEquals(1, response.errors().size(), "Expected one error, got: " + response.errors());
+    MappingError error = response.errors().getFirst();
+    assertEquals("KML_GEOMETRY_ERROR", error.code());
+    assertEquals(1, error.recordIndex());
+    assertTrue(
+        error.message().startsWith("Failed to read the geometry of placemark 2: "),
+        error.message());
+  }
+
+  @Test
+  void an_unclosed_ring_is_closed() throws Exception {
+    String xml =
+        """
+        <kml xmlns=\"http://www.opengis.net/kml/2.2\">
+          <Placemark>
+            <name>Unclosed</name>
+            <Polygon><outerBoundaryIs><LinearRing>
+              <coordinates>-70,46,0 -69,46,0 -69,47,0 -70,47,0</coordinates>
+            </LinearRing></outerBoundaryIs></Polygon>
+          </Placemark>
+        </kml>
+        """;
+
+    DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
+    KmlExtractor extractor = KmlExtractor.fromProfile(profile);
+
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
+    String geoJson = extractor.selectString(recordNode, 0, ruleWithXPath("kmlgeom:geojson"));
+
+    List<LngLatAlt> ring = new ObjectMapper().readValue(geoJson, Polygon.class).getExteriorRing();
+    assertEquals(5, ring.size());
+    assertEquals(ring.getFirst(), ring.getLast());
+  }
+
+  @Test
+  void a_ring_of_two_points_fails_its_placemark() throws MapperEngineException {
+    String xml =
+        """
+        <kml xmlns=\"http://www.opengis.net/kml/2.2\">
+          <Placemark>
+            <name>Degenerate</name>
+            <Polygon><outerBoundaryIs><LinearRing>
+              <coordinates>-70,46,0 -69,46,0</coordinates>
+            </LinearRing></outerBoundaryIs></Polygon>
+          </Placemark>
+        </kml>
+        """;
+
+    DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
+    KmlExtractor extractor = KmlExtractor.fromProfile(profile);
+
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
+    MappingRule geomRule = ruleWithXPath("kmlgeom:geojson");
+
+    MapperEngineException ex =
+        assertThrows(
+            MapperEngineException.class, () -> extractor.selectString(recordNode, 0, geomRule));
+    assertEquals("KML_GEOMETRY_ERROR", ex.getCode());
+    assertTrue(
+        ex.getMessage().endsWith("A polygon ring needs at least three points, but has 2"),
+        ex.getMessage());
+  }
+
+  @Test
+  void a_closed_ring_of_two_points_fails_its_placemark() throws MapperEngineException {
+    String xml =
+        """
+        <kml xmlns=\"http://www.opengis.net/kml/2.2\">
+          <Placemark>
+            <name>Degenerate</name>
+            <Polygon><outerBoundaryIs><LinearRing>
+              <coordinates>-70,46,0 -69,46,0 -70,46,0</coordinates>
+            </LinearRing></outerBoundaryIs></Polygon>
+          </Placemark>
+        </kml>
+        """;
+
+    DynamicMapper profile = profileWithRecordXPath("//kml:Placemark");
+    KmlExtractor extractor = KmlExtractor.fromProfile(profile);
+
+    XdmNode recordNode = extractor.selectRecords(bytes(xml), profile).getFirst();
+    MappingRule geomRule = ruleWithXPath("kmlgeom:geojson");
+
+    MapperEngineException ex =
+        assertThrows(
+            MapperEngineException.class, () -> extractor.selectString(recordNode, 0, geomRule));
     assertEquals("KML_GEOMETRY_ERROR", ex.getCode());
   }
 
@@ -264,13 +397,13 @@ class KmlExtractorTest {
     List<String> expectedNames = List.of("SAMPLE POINT A", "SAMPLE POINT B");
     List<double[]> expectedCoordinates =
         List.of(new double[] {-100.10d, 40.10d, 0d}, new double[] {-100.20d, 40.20d, 0d});
-    tools.jackson.databind.ObjectMapper objectMapper = new tools.jackson.databind.ObjectMapper();
+    ObjectMapper objectMapper = new ObjectMapper();
     for (int index = 0; index < records.size(); index++) {
-      XdmNode record = records.get(index);
+      XdmNode recordNode = records.get(index);
       assertEquals(
           expectedNames.get(index),
-          extractor.selectString(record, ruleWithXPath("kml:name/text()")));
-      String geoJson = extractor.selectString(record, ruleWithXPath("kmlgeom:geojson"));
+          extractor.selectString(recordNode, ruleWithXPath("kml:name/text()")));
+      String geoJson = extractor.selectString(recordNode, ruleWithXPath("kmlgeom:geojson"));
       assertNotNull(geoJson, "Expected point GeoJSON for synthetic placemark");
       Point point = objectMapper.readValue(geoJson, Point.class);
       double[] expected = expectedCoordinates.get(index);
@@ -278,7 +411,7 @@ class KmlExtractorTest {
       assertEquals(expected[1], point.getCoordinates().getLatitude());
       assertEquals(expected[2], point.getCoordinates().getAltitude());
 
-      String iconHref = extractor.selectString(record, ruleWithXPath("kmlstyle:iconHref"));
+      String iconHref = extractor.selectString(recordNode, ruleWithXPath("kmlstyle:iconHref"));
       assertEquals("icons/sample-marker.png", iconHref);
     }
   }
@@ -287,26 +420,7 @@ class KmlExtractorTest {
   void synthetic_spaced_point_coordinates_full_mapping_session() throws Exception {
     byte[] kml = syntheticSpacedPoints();
 
-    byte[] profileJson =
-        KmlExtractorTest.class
-            .getClassLoader()
-            .getResourceAsStream("profiles/mappers/kml+kmz.v1.json")
-            .readAllBytes();
-    tools.jackson.databind.ObjectMapper om = new tools.jackson.databind.ObjectMapper();
-    var profileNode = om.readTree(profileJson);
-    DynamicMapper dynMapper = om.treeToValue(profileNode.get("dynamicMapper"), DynamicMapper.class);
-
-    KmlExtractor extractor = KmlExtractor.fromProfile(dynMapper);
-    com.opencop.core.sdk.technical.mapper.engine.transformer.TransformEngine transformEngine =
-        (input, steps) -> input;
-    var props =
-        new com.opencop.core.sdk.technical.mapper.MappingProperties(
-            UUID.randomUUID(), null, false, List.of());
-    var session =
-        new com.opencop.core.sdk.technical.mapper.engine.session.MappingSession<>(
-            transformEngine, dynMapper, extractor, props);
-
-    com.opencop.core.sdk.model.mapper.MappingResponse response = session.execute(kml);
+    MappingResponse response = bundledKmlSession().execute(kml);
 
     assertEquals(2, response.records().size(), "Expected both synthetic placemarks to map cleanly");
     assertTrue(response.errors().isEmpty(), "Expected no errors, got: " + response.errors());
@@ -318,7 +432,7 @@ class KmlExtractorTest {
     String kmlText = new String(kml, StandardCharsets.UTF_8);
 
     long missingColorStyles =
-        java.util.regex.Pattern.compile("<PolyStyle>\\s*<fill>0</fill>\\s*</PolyStyle>")
+        Pattern.compile("<PolyStyle>\\s*<fill>0</fill>\\s*</PolyStyle>")
             .matcher(kmlText)
             .results()
             .count();
@@ -348,26 +462,7 @@ class KmlExtractorTest {
   void missing_poly_style_color_full_mapping_session() throws Exception {
     byte[] kml = missingPolyStyleColor();
 
-    byte[] profileJson =
-        KmlExtractorTest.class
-            .getClassLoader()
-            .getResourceAsStream("profiles/mappers/kml+kmz.v1.json")
-            .readAllBytes();
-    tools.jackson.databind.ObjectMapper om = new tools.jackson.databind.ObjectMapper();
-    var profileNode = om.readTree(profileJson);
-    DynamicMapper dynMapper = om.treeToValue(profileNode.get("dynamicMapper"), DynamicMapper.class);
-
-    KmlExtractor extractor = KmlExtractor.fromProfile(dynMapper);
-    com.opencop.core.sdk.technical.mapper.engine.transformer.TransformEngine transformEngine =
-        (input, steps) -> input;
-    var props =
-        new com.opencop.core.sdk.technical.mapper.MappingProperties(
-            UUID.randomUUID(), null, false, List.of());
-    var session =
-        new com.opencop.core.sdk.technical.mapper.engine.session.MappingSession<>(
-            transformEngine, dynMapper, extractor, props);
-
-    com.opencop.core.sdk.model.mapper.MappingResponse response = session.execute(kml);
+    MappingResponse response = bundledKmlSession().execute(kml);
 
     assertEquals(3, response.records().size(), "Expected all three generic regions to map");
     assertTrue(response.errors().isEmpty(), "Expected no errors, got: " + response.errors());
@@ -398,7 +493,27 @@ class KmlExtractorTest {
   }
 
   private static int occurrences(String value, String token) {
-    return value.split(java.util.regex.Pattern.quote(token), -1).length - 1;
+    return value.split(Pattern.quote(token), -1).length - 1;
+  }
+
+  private static MappingSession<XdmNode> bundledKmlSession() throws Exception {
+    try (InputStream input =
+        KmlExtractorTest.class
+            .getClassLoader()
+            .getResourceAsStream("profiles/mappers/kml+kmz.v1.json")) {
+      assertNotNull(input, "Bundled KML/KMZ mapper profile must exist");
+      ObjectMapper objectMapper = new ObjectMapper();
+      DynamicMapper dynMapper =
+          objectMapper.treeToValue(
+              objectMapper.readTree(input.readAllBytes()).get("dynamicMapper"),
+              DynamicMapper.class);
+      TransformEngine transformEngine = (value, steps) -> value;
+      return new MappingSession<>(
+          transformEngine,
+          dynMapper,
+          KmlExtractor.fromProfile(dynMapper),
+          new MappingProperties(UUID.randomUUID(), null, false));
+    }
   }
 
   private static DynamicMapper profileWithRecordXPath(String recordXPath) {

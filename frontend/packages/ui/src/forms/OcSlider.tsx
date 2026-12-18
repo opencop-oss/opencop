@@ -132,19 +132,10 @@ function _Slider({
             {...rest.rootProps}
         >
             <Slider.Control>
-                <Slider.Track bg="border.muted" borderRadius="0" {...rest.trackProps}>
+                <Slider.Track {...rest.trackProps}>
                     <Slider.Range />
                 </Slider.Track>
-                <Slider.Thumbs
-                    borderRadius="0"
-                    w="2"
-                    borderWidth="1px"
-                    borderColor="border"
-                    bg="active"
-                    boxShadow="active"
-                    aria-label={rest.ariaLabel}
-                    {...rest.thumbProps}
-                />
+                <Slider.Thumbs aria-label={rest.ariaLabel} {...rest.thumbProps} />
             </Slider.Control>
         </Slider.Root>
     );

@@ -6,8 +6,6 @@ package com.opencop.core.api.event.technical.endpoint;
 import com.opencop.core.api.event.business.policy.EventAttachmentPolicy;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachment;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand;
-import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.EventAttachmentFile;
-import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.FilePayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventAttachmentCommand.UrlPayload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentType;
 import com.opencop.core.api.general.ports.usecase.media.AttachmentView;
@@ -21,19 +19,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.multipart.MultipartHttpServletRequest;
-import org.springframework.web.util.WebUtils;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
 public final class EventAttachmentCreateRegistry {
-
-  private static final Logger log = LoggerFactory.getLogger(EventAttachmentCreateRegistry.class);
 
   record RegisterUrlRequest(String url, String streamKind) {}
 
@@ -85,10 +77,8 @@ public final class EventAttachmentCreateRegistry {
     }
   }
 
+  /** Files aren't sent here; the browser uploads them straight to storage (see uploads). */
   private static EventAttachmentType attachmentType(MediaType contentType) {
-    if (MediaType.MULTIPART_FORM_DATA.isCompatibleWith(contentType)) {
-      return EventAttachmentType.FILE;
-    }
     if (MediaType.APPLICATION_JSON.isCompatibleWith(contentType)) {
       return EventAttachmentType.URL;
     }
@@ -99,47 +89,8 @@ public final class EventAttachmentCreateRegistry {
   private CreateEventAttachmentCommand.Payload payload(
       EventAttachmentType attachmentType, HttpServletRequest request) throws IOException {
     return switch (attachmentType) {
-      case FILE -> filePayload(request);
       case URL -> urlPayload(request);
     };
-  }
-
-  private static FilePayload filePayload(HttpServletRequest request) throws IOException {
-    var multipart = WebUtils.getNativeRequest(request, MultipartHttpServletRequest.class);
-    if (multipart == null) {
-      throw new GlobalOpenCopException(
-          "Expected a multipart/form-data request", HttpStatus.BAD_REQUEST);
-    }
-
-    var original = multipart.getFile("original");
-    if (original == null || original.isEmpty()) {
-      throw new GlobalOpenCopException(
-          "Missing required multipart part 'original'", HttpStatus.BAD_REQUEST);
-    }
-
-    return new FilePayload(
-        new EventAttachmentFile(
-            original.getOriginalFilename(),
-            original.getContentType(),
-            original.getSize(),
-            original.getInputStream()),
-        multipart.getFiles("thumbnails").stream()
-            .map(
-                thumb -> {
-                  try {
-                    return new EventAttachmentFile(
-                        thumb.getOriginalFilename(),
-                        thumb.getContentType(),
-                        thumb.getSize(),
-                        thumb.getInputStream());
-                  } catch (IOException e) {
-                    log.error(
-                        "Failed to read attachment thumbnail {}", thumb.getOriginalFilename(), e);
-                    throw new GlobalOpenCopException(
-                        "Failed to read attachment thumbnail", HttpStatus.INTERNAL_SERVER_ERROR);
-                  }
-                })
-            .toList());
   }
 
   private UrlPayload urlPayload(HttpServletRequest request) throws IOException {

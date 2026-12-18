@@ -9,7 +9,6 @@ public enum OpencopKafkaHeaders {
   SOURCE_ID("opencop-source-id"),
   OBJECT_ID("opencop-object-id"),
   OPENCOP_TYPE("opencop-type"),
-  ICON_REFS("opencop-icon-refs"),
   LAYER_ID("opencop-layer-id"),
   CONTENT_KIND("opencop-content-kind");
 

@@ -8,7 +8,7 @@
  */
 import * as turf from "@turf/turf";
 import type { CircleElement } from "@opencop/elements";
-import type { EditIntent, EditModel, ScreenProjector } from "./edit-model";
+import type { EditIntent, EditModel, HitTolerance, ScreenProjector } from "./edit-model";
 import { dist } from "./screen-math";
 
 const MIN_RADIUS_METERS = 10;
@@ -32,11 +32,11 @@ function isOnBoundary(
     screen: readonly [number, number],
     lngLat: readonly [number, number],
     project: ScreenProjector,
-    tolerancePx: number,
+    tolerance: HitTolerance,
 ): boolean {
     const bearing = turf.bearing(element.geometry.getOrigin(), [lngLat[0], lngLat[1]]);
     const boundary = boundaryScreenPoint(element, bearing, project);
-    return boundary !== undefined && dist(boundary, screen) <= tolerancePx;
+    return boundary !== undefined && dist(boundary, screen) <= tolerance.grabPx;
 }
 
 function isInside(element: CircleElement, lngLat: readonly [number, number]): boolean {
@@ -60,8 +60,8 @@ export const circleEditModel: EditModel<CircleElement> = {
         element.geometry.setOrigin([lngLat[0], lngLat[1]]);
     },
 
-    hitTest(element, screen, lngLat, project, tolerancePx): EditIntent {
-        if (isOnBoundary(element, screen, lngLat, project, tolerancePx)) {
+    hitTest(element, screen, lngLat, project, tolerance): EditIntent {
+        if (isOnBoundary(element, screen, lngLat, project, tolerance)) {
             return { kind: "boundary" };
         }
         if (isInside(element, lngLat)) return { kind: "body" };

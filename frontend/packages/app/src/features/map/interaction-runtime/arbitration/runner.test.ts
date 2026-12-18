@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /** The runner: the owner's set is what is bound, and nothing else is. See `~/test/interaction-runtime-harness` for the fixtures. */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { Line, Point, Polygon } from "@opencop/elements";
-import { registerTool } from "~/features/contributions/tool-registry";
+
 import { useStackedObjectSelectionStore } from "~/features/map/stacked-object-selection.store";
 import { useAreaSelectionStore } from "~/features/selection/area-selection.store";
 import { getInteractionState } from "../session/interaction.store";
 import { activate, exit } from "../session/commands";
 import { currentPointerOwner } from "./pointer-owners";
-import { registerPickResponse } from "./pick-responses";
+
+import { nativeOwner } from "~/features/contributions/contribution-guard";
 import { openSurface, registerContextMenuOpener, withdrawSurface } from "./surface";
 import {
     attachRuntime,
@@ -20,11 +21,21 @@ import {
     mapMouse,
     installInteractionRuntimeHarness,
 } from "~/test/interaction-runtime-harness";
+import { registerTool } from "~/test/registries";
+import { testHost } from "~/test/host";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 installInteractionRuntimeHarness();
 
 afterEach(() => {
-    withdrawSurface();
+    withdrawSurface(rt);
 });
 
 describe("binding identity", () => {
@@ -69,7 +80,7 @@ describe("ambient owns the pointer when nothing else does", () => {
     it("a primary click selects the picked element, or clears when nothing is under it", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
-        expect(currentPointerOwner()).toBe("ambient");
+        expect(currentPointerOwner(rt)).toBe("ambient");
 
         const el = Point.create({ position: [0, 0] });
         deps.fireDeck("onClick", deckClick([el]), el);
@@ -117,15 +128,15 @@ describe("ambient owns the pointer when nothing else does", () => {
         const detach = attachRuntime(deps);
         registerTool(lineFixture);
 
-        expect(activate("fixtureLine")).toEqual({ ok: true });
-        expect(currentPointerOwner()).toBe("session");
+        expect(activate(rt, "fixtureLine")).toEqual({ ok: true });
+        expect(currentPointerOwner(rt)).toBe("session");
         const el = Point.create({ position: [0, 0] });
         deps.fireDeck("onClick", deckClick([el]), el);
         expect(deps.mapManager.selectElement).not.toHaveBeenCalled();
 
-        expect(exit()).toEqual({ ok: true });
-        expect(getInteractionState().session.kind).toBe("idle");
-        expect(currentPointerOwner()).toBe("ambient");
+        expect(exit(rt)).toEqual({ ok: true });
+        expect(getInteractionState(rt).session.kind).toBe("idle");
+        expect(currentPointerOwner(rt)).toBe("ambient");
         deps.fireDeck("onClick", deckClick([el]), el);
         expect(deps.mapManager.selectElement).toHaveBeenCalledWith(el);
 
@@ -135,27 +146,32 @@ describe("ambient owns the pointer when nothing else does", () => {
 
 describe("ambient dispatches a click by what was under the pointer", () => {
     const regions = () => ({ onClick: vi.fn() });
+    /** The id the host stores "opencop.regions"'s "regions" response under. */
+    const REGIONS = "opencop.regions:regions";
     const region = { key: "r1", type: "region" };
 
     it("a click on a store's object whose store has a response, with nothing beneath, is that response's, and nobody else acts on it", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         const response = regions();
-        const unregister = registerPickResponse("regions", response);
+        const unregister = testHost().registries.pickResponses.register(
+            nativeOwner("opencop.regions"),
+            { id: "regions", response },
+        );
 
         deps.fireDeck(
             "onClick",
             deckClick([], 0, {
                 layer: "scene",
                 object: {},
-                ref: { type: "regions", key: region.key },
+                ref: { type: REGIONS, key: region.key },
             }),
             undefined,
         );
 
         expect(response.onClick).toHaveBeenCalledTimes(1);
         expect(response.onClick.mock.calls[0][0]).toMatchObject({
-            hit: { responseId: "regions", ref: { type: "regions", key: region.key } },
+            hit: { responseId: REGIONS, ref: { type: REGIONS, key: region.key } },
             elements: [],
         });
         expect(deps.mapManager.handleEmptyClick).not.toHaveBeenCalled();
@@ -169,7 +185,10 @@ describe("ambient dispatches a click by what was under the pointer", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         const response = regions();
-        const unregister = registerPickResponse("regions", response);
+        const unregister = testHost().registries.pickResponses.register(
+            nativeOwner("opencop.regions"),
+            { id: "regions", response },
+        );
         const el = Point.create({ position: [0, 0] });
 
         // The nearest hit is the region; the element is beneath it in the stack.
@@ -178,7 +197,7 @@ describe("ambient dispatches a click by what was under the pointer", () => {
             deckClick([el], 0, {
                 layer: "scene",
                 object: {},
-                ref: { type: "regions", key: region.key },
+                ref: { type: REGIONS, key: region.key },
             }),
             undefined,
         );
@@ -210,21 +229,21 @@ describe("an open surface owns the pointer", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         const close = vi.fn();
-        openSurface({ id: "map-context-menu", close });
-        expect(currentPointerOwner()).toBe("surface");
+        openSurface(rt, { id: "map-context-menu", close });
+        expect(currentPointerOwner(rt)).toBe("surface");
 
         // On macOS the right button's click arrives after the contextmenu that
         // opened the menu; it must not flash the menu shut.
         deps.fireDeck("onClick", deckClick([], 2), undefined);
         expect(close).not.toHaveBeenCalled();
-        expect(currentPointerOwner()).toBe("surface");
+        expect(currentPointerOwner(rt)).toBe("surface");
 
         const el = Point.create({ position: [0, 0] });
         deps.fireDeck("onClick", deckClick([el]), el);
         expect(close).toHaveBeenCalledTimes(1);
         // The surface's set owned that click: ambient did not also act on it.
         expect(deps.mapManager.selectElement).not.toHaveBeenCalled();
-        expect(currentPointerOwner()).toBe("ambient");
+        expect(currentPointerOwner(rt)).toBe("ambient");
 
         detach();
     });
@@ -233,12 +252,12 @@ describe("an open surface owns the pointer", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         registerTool(lineFixture);
-        openSurface({ id: "stacked-object-selection", close: vi.fn() });
+        openSurface(rt, { id: "stacked-object-selection", close: vi.fn() });
 
-        expect(activate("fixtureLine")).toEqual({ ok: true });
+        expect(activate(rt, "fixtureLine")).toEqual({ ok: true });
         // The composition point closes the surface on activation, so the
         // session wins on both counts.
-        expect(currentPointerOwner()).toBe("session");
+        expect(currentPointerOwner(rt)).toBe("session");
 
         detach();
     });
@@ -249,7 +268,7 @@ describe("the context menu's trigger is ambient's", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         const open = vi.fn();
-        const unregister = registerContextMenuOpener(open);
+        const unregister = registerContextMenuOpener(rt, open);
 
         const ev = mapMouse([10, 20], { x: 30, y: 40 }, 2);
         deps.fire("contextmenu", ev);
@@ -280,14 +299,14 @@ describe("the context menu's trigger is ambient's", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
         const open = vi.fn();
-        const unregister = registerContextMenuOpener(open);
+        const unregister = registerContextMenuOpener(rt, open);
         registerTool(lineFixture);
-        expect(activate("fixtureLine")).toEqual({ ok: true });
+        expect(activate(rt, "fixtureLine")).toEqual({ ok: true });
 
         deps.fire("contextmenu", mapMouse([10, 20], { x: 30, y: 40 }, 2));
 
         expect(open).not.toHaveBeenCalled();
-        expect(getInteractionState().session.kind).toBe("draw");
+        expect(getInteractionState(rt).session.kind).toBe("draw");
 
         unregister();
         detach();

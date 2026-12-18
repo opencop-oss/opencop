@@ -1,24 +1,28 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Alert, Box, Button, Text, VStack } from "@chakra-ui/react";
-import { LayerToggleBody, PanelSectionHeading, SortableLayerList } from "@opencop/ui";
-import { arrayMove } from "@dnd-kit/sortable";
-import { useMemo } from "react";
+import { Alert, Button, VStack } from "@chakra-ui/react";
+import { NoResults, PanelHint, SortableLayerList } from "@opencop/ui";
+import { useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { LuCloudRainWind } from "react-icons/lu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getWeatherOpacity, useWeatherStore } from "./weather.store";
 import { isSupportedWeatherTile } from "./weather.util";
 import { SortableWeatherEntry } from "./SortableWeatherEntry";
 import { tileQueries } from "~/features/imagery/imagery.queries";
+import { matchesSearch } from "@opencop/utils";
+import { OverlayRow } from "~/features/overlays/OverlayRow";
 
 interface WeatherTileToggleProps {
     id: string;
     label: string;
     opacityLabel: string;
+    handle: ReactNode;
+    suspended: boolean;
 }
 
-function WeatherTileToggle({ id, label, opacityLabel }: WeatherTileToggleProps) {
+function WeatherTileToggle({ id, label, opacityLabel, handle, suspended }: WeatherTileToggleProps) {
     const layers = useWeatherStore((s) => s.layers);
     const checked = layers.find((l) => l.id === id)?.active ?? false;
     const opacity = getWeatherOpacity(layers, id);
@@ -26,18 +30,29 @@ function WeatherTileToggle({ id, label, opacityLabel }: WeatherTileToggleProps) 
     const setOpacity = useWeatherStore((s) => s.setOpacity);
 
     return (
-        <LayerToggleBody
+        <OverlayRow
             name={label}
-            checked={checked}
+            icon={<LuCloudRainWind size={13} />}
+            visible={checked}
+            onVisibleChange={() => toggleLayer(id)}
             opacity={opacity}
-            opacityLabel={opacityLabel}
-            onCheckedChange={() => toggleLayer(id)}
             onOpacityChange={(nextOpacity) => setOpacity(id, nextOpacity)}
+            opacityLabel={opacityLabel}
+            suspended={suspended}
+            handle={handle}
         />
     );
 }
 
-export function WeatherPanel() {
+interface WeatherPanelProps {
+    /** Filters the rows by name; reordering still acts on the full list. */
+    search?: string;
+    /** Locks the rows while terrain is drawn, since weather can't drape on it. */
+    suspended?: boolean;
+}
+
+/** The weather overlay rows of the Overlays tab: eye, drag handle and opacity. */
+export function WeatherPanel({ search = "", suspended = false }: WeatherPanelProps) {
     const { t } = useTranslation();
     const queryClient = useQueryClient();
     const layers = useWeatherStore((s) => s.layers);
@@ -77,63 +92,51 @@ export function WeatherPanel() {
         });
     }, [visibleTiles, layerIds]);
 
+    const shownTiles = orderedVisibleTiles.filter((tile) => matchesSearch(tile.name, search));
+
     return (
-        <VStack w="full" align="stretch" gap="4">
-            <Box>
-                <PanelSectionHeading>{t("weather.layersSection")}</PanelSectionHeading>
-                <SortableLayerList ids={layerIds} onReorder={(ids) => reorderLayers(ids)}>
-                    <VStack w="full" align="stretch" gap="0" divideY="1px">
-                        {orderedVisibleTiles.map((tile, i) => (
-                            <SortableWeatherEntry
-                                key={tile.id}
-                                id={tile.id}
-                                canMoveUp={i > 0}
-                                canMoveDown={i < orderedVisibleTiles.length - 1}
-                                onMoveUp={() => {
-                                    const idx = layerIds.indexOf(tile.id);
-                                    if (idx > 0) reorderLayers(arrayMove(layerIds, idx, idx - 1));
-                                }}
-                                onMoveDown={() => {
-                                    const idx = layerIds.indexOf(tile.id);
-                                    if (idx < layerIds.length - 1)
-                                        reorderLayers(arrayMove(layerIds, idx, idx + 1));
-                                }}
-                            >
+        <VStack w="full" align="stretch" gap="0">
+            <SortableLayerList ids={layerIds} onReorder={(ids) => reorderLayers(ids)}>
+                <VStack w="full" align="stretch" gap="0">
+                    {shownTiles.map((tile) => (
+                        <SortableWeatherEntry key={tile.id} id={tile.id}>
+                            {(handle) => (
                                 <WeatherTileToggle
                                     id={tile.id}
                                     label={tile.name}
                                     opacityLabel={opacityLabel}
+                                    handle={handle}
+                                    suspended={suspended}
                                 />
-                            </SortableWeatherEntry>
-                        ))}
-                    </VStack>
-                </SortableLayerList>
-                {isError && (
-                    <Alert.Root status="error" size="sm" mt="3">
-                        <Alert.Indicator />
-                        <Alert.Content>
-                            <Alert.Description>{t("weather.sourceLoadFailed")}</Alert.Description>
-                        </Alert.Content>
-                        <Button
-                            size="xs"
-                            variant="ghost"
-                            flexShrink={0}
-                            onClick={() =>
-                                queryClient.invalidateQueries({
-                                    queryKey: tileQueries.lists(),
-                                })
-                            }
-                        >
-                            {t("weather.retry")}
-                        </Button>
-                    </Alert.Root>
-                )}
-                {!isLoading && !isError && weatherTiles.length === 0 && (
-                    <Text mt="3" fontSize="sm" color="fg.muted">
-                        {t("weather.noSourcesAvailable")}
-                    </Text>
-                )}
-            </Box>
+                            )}
+                        </SortableWeatherEntry>
+                    ))}
+                </VStack>
+            </SortableLayerList>
+            <NoResults show={orderedVisibleTiles.length > 0 && shownTiles.length === 0} />
+            {isError && (
+                <Alert.Root status="error" size="sm" mt="1">
+                    <Alert.Indicator />
+                    <Alert.Content>
+                        <Alert.Description>{t("weather.sourceLoadFailed")}</Alert.Description>
+                    </Alert.Content>
+                    <Button
+                        size="xs"
+                        variant="ghost"
+                        flexShrink={0}
+                        onClick={() =>
+                            queryClient.invalidateQueries({
+                                queryKey: tileQueries.lists(),
+                            })
+                        }
+                    >
+                        {t("weather.retry")}
+                    </Button>
+                </Alert.Root>
+            )}
+            {!isLoading && !isError && weatherTiles.length === 0 && (
+                <PanelHint>{t("weather.noSourcesAvailable")}</PanelHint>
+            )}
         </VStack>
     );
 }

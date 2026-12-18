@@ -26,8 +26,7 @@ import org.springframework.kafka.core.ProducerFactory;
  * detection pattern
  *
  * <p>Usage: - Autowire as: KafkaTemplate<String, byte[]> rawBytesKafkaTemplate - Or
- * use @Qualifier("rawBytesKafkaTemplate") - Send with headers: opencop-source-id, opencop-event-id,
- * opencop-type
+ * use @Qualifier("rawBytesKafkaTemplate") - Send with headers: opencop-source-id, opencop-object-id
  */
 @Configuration
 public class RawBytesKafkaConfig {

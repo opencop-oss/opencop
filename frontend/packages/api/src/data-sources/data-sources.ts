@@ -3,6 +3,7 @@
 
 import { apiFetch, type FetchOptions } from "../client";
 import type { RecordQueryOptions } from "../common";
+import type { ApiErrorDetail } from "../error";
 import type { FramingMode } from "./integrations";
 
 export interface KafkaCredentials {
@@ -101,9 +102,19 @@ export interface DataSourceInfo extends ConnectionResponseFields {
     lastEventAt?: string | null;
     /** The mapper, framing and integration the connection runs with. */
     setup?: ConnectionSetup | null;
+    /** The settings this connection overrides; null when it overrides none. */
+    settings?: ConnectionSettingsValues | null;
+    /** Every declared setting as Core resolves it; null when they can't be resolved. */
+    effectiveSettings?: ConnectionSettingsValues | null;
+    settingsStatus?: ConnectionSettingsStatus | null;
+    /** Why the stored overrides no longer resolve; empty unless `settingsStatus` is `REJECTED`. */
+    settingsViolations?: ApiErrorDetail[];
     archivedAt?: string | null;
     archivedBy?: string | null;
 }
+
+/** Whether Core can resolve a connection's stored overrides against its deployment defaults. */
+export type ConnectionSettingsStatus = "NONE" | "RESOLVED" | "REJECTED";
 
 export interface SourceCandidate {
     id: string;
@@ -229,6 +240,12 @@ export type ConnectionSetup =
     | (ConnectionSetupFields & { kind: "UDP" | "RTSP" | "KAFKA" });
 
 /**
+ * Per-connection integration settings, keyed by section then field. A setting left out inherits the
+ * deployment default; booleans and numbers travel as JSON values, the rest (durations as ISO-8601) as text.
+ */
+export type ConnectionSettingsValues = Record<string, Record<string, string | number | boolean>>;
+
+/**
  * POST /v2/connections body for a TCP connection. `values` carries the selected extractor's
  * declared TEXT and SECRET fields, all as text; FILE fields travel as multipart parts instead.
  * `mapperId` (ingress) is sent for R and RW, `egressMapperId` for W and RW; framing is always sent.
@@ -243,6 +260,8 @@ export interface CreateTcpConnectionRequest {
     mapperId?: string;
     egressMapperId?: string;
     framing: TcpFramingSelection;
+    /** Only the settings that override a default; omitted when none do. */
+    settings?: ConnectionSettingsValues;
 }
 
 /**
@@ -257,6 +276,8 @@ export interface CreateMapperConnectionRequest {
     extractorId: string;
     values: Record<string, string>;
     mapperId: string;
+    /** Only the settings that override a default; omitted when none do. */
+    settings?: ConnectionSettingsValues;
 }
 
 export type CreateConnectionV2Request = CreateTcpConnectionRequest | CreateMapperConnectionRequest;
@@ -355,6 +376,33 @@ export async function patchDataSource(id: string, data: DataSourcePatch): Promis
         method: "PATCH",
         body: JSON.stringify(data),
         ignoreSuccessfulResponseBody: true,
+    });
+}
+
+/**
+ * A running connection's access and the mappers it needs. A mapper left out is set to none, so
+ * `mapperId` is required when the access reads and `egressMapperId` when it writes.
+ */
+export interface ConnectionAccessChange {
+    access: AccessMode;
+    mapperId?: string;
+    egressMapperId?: string;
+}
+
+/** Replaces a connection's whole settings overrides; `null` clears them, back to the defaults. */
+export interface ConnectionSettingsChange {
+    settings: ConnectionSettingsValues | null;
+}
+
+/** PATCH /v2/connections/{id}/configuration. Applied to the running connection without a restart. */
+export async function configureConnection(
+    id: string,
+    change: ConnectionAccessChange | ConnectionSettingsChange,
+): Promise<DataSourceInfo> {
+    return apiFetch<DataSourceInfo>(`${CONNECTIONS}/${id}/configuration`, {
+        apiVersion: "/v2",
+        method: "PATCH",
+        body: JSON.stringify(change),
     });
 }
 

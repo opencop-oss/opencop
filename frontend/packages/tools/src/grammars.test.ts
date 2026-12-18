@@ -61,7 +61,7 @@ function fakeRefs() {
         onPlace: vi.fn(() => {
             placed = true;
         }),
-        onComplete: vi.fn(),
+        finish: vi.fn(),
         onAbort: vi.fn(),
         onUpdate: vi.fn(),
     } satisfies DraftRefs;
@@ -137,16 +137,16 @@ describe("traceGrammar", () => {
 
         fireDoc("mouseup", { button: 0 });
 
-        expect(refs.onComplete).toHaveBeenCalledTimes(1);
-        expect(refs.onComplete).toHaveBeenCalledWith(refs.getDraft());
+        expect(refs.finish).toHaveBeenCalledTimes(1);
+        expect(refs.finish).toHaveBeenCalledWith(refs.getDraft());
         // The click the map may synthesize from the press–release pair is dropped first.
         expect(input.consumeNextClick).toHaveBeenCalledTimes(1);
         expect(input.consumeNextClick.mock.invocationCallOrder[0]).toBeLessThan(
-            refs.onComplete.mock.invocationCallOrder[0],
+            refs.finish.mock.invocationCallOrder[0],
         );
         // A second release (or a stray one) completes nothing.
         fireDoc("mouseup", { button: 0 });
-        expect(refs.onComplete).toHaveBeenCalledTimes(1);
+        expect(refs.finish).toHaveBeenCalledTimes(1);
     });
 
     it("moves before a press and releases without one are ignored", () => {
@@ -157,7 +157,7 @@ describe("traceGrammar", () => {
 
         expect(refs.getDraft()).toBeUndefined();
         expect(ctx.onPlace).not.toHaveBeenCalled();
-        expect(refs.onComplete).not.toHaveBeenCalled();
+        expect(refs.finish).not.toHaveBeenCalled();
     });
 
     it("buttons other than the primary neither start nor complete a trace", () => {
@@ -169,10 +169,10 @@ describe("traceGrammar", () => {
         fireMap("mousedown", mouse([0, 0], { x: 0, y: 0 }, 0));
         fireMap("mousemove", mouse([1, 0], { x: 40, y: 0 }));
         fireDoc("mouseup", { button: 2 });
-        expect(refs.onComplete).not.toHaveBeenCalled();
+        expect(refs.finish).not.toHaveBeenCalled();
 
         fireDoc("mouseup", { button: 0 });
-        expect(refs.onComplete).toHaveBeenCalledTimes(1);
+        expect(refs.finish).toHaveBeenCalledTimes(1);
     });
 
     it("a right-click mid-press abandons the trace; the release that follows completes nothing", () => {
@@ -188,7 +188,7 @@ describe("traceGrammar", () => {
         expect(refs.onAbort).toHaveBeenCalledTimes(1);
 
         fireDoc("mouseup", { button: 0 });
-        expect(refs.onComplete).not.toHaveBeenCalled();
+        expect(refs.finish).not.toHaveBeenCalled();
     });
 
     it("a right-click with no trace live only keeps the menu shut", () => {
@@ -302,7 +302,7 @@ describe("sequentialGrammar", () => {
         moveAndClick([0, 0]);
         doubleClick([1, 0]);
 
-        expect(refs.onComplete).not.toHaveBeenCalled();
+        expect(refs.finish).not.toHaveBeenCalled();
         // Still drawing: the next point follows the cursor after the two placed ones.
         fireMap("mousemove", at([1, 1]));
         expect(positions()).toEqual([0, 0, 1, 0, 1, 1]);
@@ -314,7 +314,7 @@ describe("sequentialGrammar", () => {
         moveAndClick([1, 0]);
         doubleClick([1, 1]);
 
-        expect(refs.onComplete).toHaveBeenCalledOnce();
+        expect(refs.finish).toHaveBeenCalledOnce();
         expect(positions()).toEqual([0, 0, 1, 0, 1, 1]);
     });
 
@@ -325,11 +325,11 @@ describe("sequentialGrammar", () => {
 
         // Two placed, the cursor not yet moved: two points — not a polygon.
         fireEnter();
-        expect(refs.onComplete).not.toHaveBeenCalled();
+        expect(refs.finish).not.toHaveBeenCalled();
 
         fireMap("mousemove", at([1, 1]));
         fireEnter();
-        expect(refs.onComplete).toHaveBeenCalledOnce();
+        expect(refs.finish).toHaveBeenCalledOnce();
     });
 
     it("Enter completes a draw whose max rules out the double-click", () => {
@@ -346,7 +346,7 @@ describe("sequentialGrammar", () => {
 
         fireEnter();
 
-        expect(refs.onComplete).toHaveBeenCalledOnce();
+        expect(refs.finish).toHaveBeenCalledOnce();
     });
 
     it("a draft created with all its points up front still locks one per click", () => {
@@ -354,6 +354,6 @@ describe("sequentialGrammar", () => {
         moveAndClick([0, 0]);
         moveAndClick([1, 1]);
 
-        expect(refs.onComplete).toHaveBeenCalledOnce();
+        expect(refs.finish).toHaveBeenCalledOnce();
     });
 });

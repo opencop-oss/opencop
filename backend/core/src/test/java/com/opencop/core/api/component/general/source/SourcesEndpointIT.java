@@ -20,7 +20,6 @@ import com.opencop.core.api.component.support.AbstractWebIT;
 import com.opencop.core.api.component.support.fixture.ConnectionFixtures;
 import com.opencop.core.api.component.support.fixture.LayerFixtures;
 import com.opencop.core.api.general.business.model.user.InternalUser;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.technical.gateway.UserService;
 import com.opencop.core.api.general.technical.gateway.notification.NotificationWorker;
@@ -39,6 +38,7 @@ import com.opencop.core.sdk.ports.exception.GlobalErrorResponse;
 import com.opencop.core.sdk.ports.gateway.api.ConnectInstanceResolver;
 import com.opencop.core.sdk.ports.gateway.api.ConnectService;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerAccessScope;
 import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -85,7 +86,7 @@ class SourcesEndpointIT extends AbstractWebIT {
   @MockitoBean private UserService userService;
   @MockitoBean private NotificationWorker notificationWorker;
   @MockitoBean private ConnectService connectService;
-  @MockitoBean private SocketReconciliationNudgePublisher nudgePublisher;
+  @MockitoBean private NudgePublisher nudgePublisher;
   @MockitoBean private ConnectInstanceResolver connectInstanceResolver;
   @MockitoBean private SourceRuntimeObservationReader sourceRuntimeObservationReader;
 
@@ -123,6 +124,12 @@ class SourcesEndpointIT extends AbstractWebIT {
     when(connectInstanceResolver.getAllInstanceIds()).thenReturn(List.of("connect-1", "connect-2"));
     when(connectInstanceResolver.getRoutableInstances(any()))
         .thenReturn(List.of(new ConnectInstanceInfo("connect-1", Instant.now(), 0, "reg-1", 1)));
+  }
+
+  @AfterEach
+  void tearDown() {
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   private void seedUser(UUID userId) {

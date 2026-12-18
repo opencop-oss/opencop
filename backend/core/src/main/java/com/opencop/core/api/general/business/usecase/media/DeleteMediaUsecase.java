@@ -33,7 +33,7 @@ public class DeleteMediaUsecase implements DeleteMedia {
   // row must not delete the physical blob while another row still references the same key.
   @Override
   public void delete(UUID mediaId) {
-    var record =
+    var mediaRecord =
         mediaRepository
             .findById(mediaId)
             .orElseThrow(
@@ -42,11 +42,11 @@ public class DeleteMediaUsecase implements DeleteMedia {
                         "Media not found: " + mediaId, HttpStatus.NOT_FOUND));
 
     var thumbnails = mediaRepository.findThumbnailsOf(mediaId);
-    var recordsDeletedByCascade = new ArrayList<MediaRecord>();
-    recordsDeletedByCascade.add(record);
-    recordsDeletedByCascade.addAll(thumbnails);
-    var deletedIds = recordsDeletedByCascade.stream().map(MediaRecord::id).toList();
-    var orphanedBlobKeys = orphanedBlobKeysAfterDelete(recordsDeletedByCascade, deletedIds);
+    var recordsDeleted = new ArrayList<MediaRecord>();
+    recordsDeleted.add(mediaRecord);
+    recordsDeleted.addAll(thumbnails);
+    var deletedIds = recordsDeleted.stream().map(MediaRecord::id).toList();
+    var orphanedBlobKeys = orphanedBlobKeysAfterDelete(recordsDeleted, deletedIds);
 
     mediaRepository.deleteById(mediaId);
 
@@ -62,13 +62,13 @@ public class DeleteMediaUsecase implements DeleteMedia {
       }
     }
 
-    log.info("Media deleted: id={}, blobKey={}", mediaId, record.blobKey());
+    log.info("Media deleted: id={}, blobKey={}", mediaId, mediaRecord.blobKey());
   }
 
   private List<String> orphanedBlobKeysAfterDelete(
-      List<MediaRecord> recordsDeletedByCascade, List<UUID> deletedIds) {
+      List<MediaRecord> recordsDeleted, List<UUID> deletedIds) {
     var orphanedBlobKeys = new LinkedHashSet<String>();
-    for (var mediaRecord : recordsDeletedByCascade) {
+    for (var mediaRecord : recordsDeleted) {
       if (!mediaRepository.existsByBlobKeyExcludingIds(mediaRecord.blobKey(), deletedIds)) {
         orphanedBlobKeys.add(mediaRecord.blobKey());
       }

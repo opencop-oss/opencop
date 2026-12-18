@@ -55,8 +55,8 @@ export function AddGroupDialog({ isOpen, onClose }: AddGroupDialogProps) {
             title={t("adminGroups.title")}
             secondaryText={t("adminGroups.newGroup")}
             onSubmit={handleSubmit}
-            submitLabel={t("common.create")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:create")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={createGroupMutation.isPending}
             submitDisabled={!canSubmit}
             size="sm"

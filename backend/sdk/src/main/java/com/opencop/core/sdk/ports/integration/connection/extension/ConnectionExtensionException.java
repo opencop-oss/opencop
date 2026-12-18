@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  *
  * <p>Codes starting {@code CONNECTION_}, {@code EXTENSION_} or {@code INTEGRATION_} are the host's,
  * so a client never mistakes an extension's answer for the host's. The only ones an extension may
- * use are those the {@link ConnectionRecordStore} raises, to pass such a failure on.
+ * use are those the {@link WritableConnectionRecords} raises, to pass such a failure on.
  */
 public final class ConnectionExtensionException extends Exception {
 
@@ -26,7 +26,7 @@ public final class ConnectionExtensionException extends Exception {
   private static final List<String> HOST_PREFIXES =
       List.of("CONNECTION_", "EXTENSION_", "INTEGRATION_");
   private static final Set<String> PASSED_ON_HOST_CODES =
-      Set.of(ConnectionRecordStore.REVISION_CONFLICT, ConnectionRecordStore.LIMIT_EXCEEDED);
+      Set.of(ConnectionRecords.REVISION_CONFLICT, ConnectionRecords.LIMIT_EXCEEDED);
 
   private final ExtensionFailure failure;
   private final String code;

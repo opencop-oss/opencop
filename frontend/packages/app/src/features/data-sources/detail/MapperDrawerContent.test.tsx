@@ -91,4 +91,20 @@ describe("MapperDrawerContent", () => {
         ])
             expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
     });
+
+    it.each([
+        { pluginManaged: true, type: "Integration" },
+        { pluginManaged: false, type: "Dynamic" },
+        { pluginManaged: undefined, type: "Dynamic" },
+    ])("shows Type $type when pluginManaged is $pluginManaged", async ({ pluginManaged, type }) => {
+        server.use(
+            http.get(`${API_BASE}/admin/profile/mapping/:id/versions`, () => HttpResponse.json([])),
+        );
+
+        renderMapper({ ...MAPPER, pluginManaged });
+
+        const drawer = await screen.findByRole("dialog");
+        expect(within(drawer).getByText("Type")).toBeVisible();
+        expect(within(drawer).getByText(type)).toBeVisible();
+    });
 });

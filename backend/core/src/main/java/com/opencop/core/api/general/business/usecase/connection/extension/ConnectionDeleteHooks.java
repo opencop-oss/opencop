@@ -3,6 +3,7 @@
 
 package com.opencop.core.api.general.business.usecase.connection.extension;
 
+import com.opencop.core.api.general.business.model.Caller;
 import com.opencop.core.api.general.ports.gateway.connection.extension.DeleteHookRunner;
 import com.opencop.core.api.general.ports.gateway.connection.extension.DeleteHookRunner.Outcome;
 import com.opencop.core.api.general.ports.gateway.connection.extension.DeleteHookTelemetry;
@@ -23,8 +24,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>What they need is read before the deletion, which removes the connection's secret material;
  * the hooks run only once the deletion is final, one after another, each within a time limit. They
- * are best effort: nothing about them can prevent, delay beyond its limit, or fail a deletion. Once
- * they have run, each extension's own secret entry on the connection is deleted.
+ * are best effort: nothing about them can prevent, delay beyond its limit, or fail a deletion.
  */
 public class ConnectionDeleteHooks {
 
@@ -36,7 +36,6 @@ public class ConnectionDeleteHooks {
   private final ExtensionConnections connections;
   private final ConnectionExtensionRegistry extensions;
   private final ExtensionContexts contexts;
-  private final ExtensionSecretEntries secretEntries;
   private final DeleteHookTelemetry telemetry;
   private final DeleteHookRunner runner;
   private final Duration timeout;
@@ -45,14 +44,12 @@ public class ConnectionDeleteHooks {
       ExtensionConnections connections,
       ConnectionExtensionRegistry extensions,
       ExtensionContexts contexts,
-      ExtensionSecretEntries secretEntries,
       DeleteHookTelemetry telemetry,
       DeleteHookRunner runner,
       Duration timeout) {
     this.connections = connections;
     this.extensions = extensions;
     this.contexts = contexts;
-    this.secretEntries = secretEntries;
     this.telemetry = telemetry;
     this.runner = runner;
     this.timeout = timeout;
@@ -61,19 +58,18 @@ public class ConnectionDeleteHooks {
   /**
    * Reads what the connection's extensions will need, before the deletion removes it.
    *
-   * @return what to run once the deletion is final: the hooks, then the deletion of the
-   *     integration's secret entries, which runs without hooks too, as for an integration version
-   *     declaring no extension, or not running here; nothing for a connection bound to no
-   *     integration, or when what the hooks need cannot be read
+   * @return the hooks, to run once the deletion is final; nothing for a connection carrying no
+   *     extension, of an integration declaring none or not running here, or when what the hooks
+   *     need cannot be read
    */
-  public Runnable prepare(UUID sourceId, UUID userId) {
+  public Runnable prepare(UUID sourceId, Caller actor) {
     try {
       var connection = connections.active(sourceId).orElse(null);
-      if (connection == null || connection.integration() == null) {
+      var integration =
+          connection == null ? null : connections.extensionsIntegration(connection).orElse(null);
+      if (integration == null) {
         return NONE;
       }
-      var integration = connection.integration();
-      Runnable retireEntries = () -> secretEntries.retire(sourceId, integration.integrationId());
       if (!connections.runsHere(integration)) {
         log.info(
             "Connection {} is deleted without its extensions' hooks: integration {} v{} does not"
@@ -81,19 +77,16 @@ public class ConnectionDeleteHooks {
             sourceId,
             integration.integrationId(),
             integration.schemaVersion());
-        return retireEntries;
+        return NONE;
       }
       var declared = extensions.extensionsOf(integration);
       if (declared.isEmpty()) {
-        return retireEntries;
+        return NONE;
       }
-      var deleted = capture(sourceId, userId, connection, integration);
-      return () -> {
-        deleted.ifPresentOrElse(
-            captured -> runInTurn(sourceId, declared, captured), () -> recordNotRun(declared));
-        // The hooks have run by now, so the entries they may have read can go.
-        retireEntries.run();
-      };
+      var deleted = capture(sourceId, actor, connection, integration);
+      return () ->
+          deleted.ifPresentOrElse(
+              captured -> runInTurn(sourceId, declared, captured), () -> recordNotRun(declared));
     } catch (RuntimeException unreadable) {
       log.warn(UNREADABLE, sourceId, unreadable);
       return NONE;
@@ -102,15 +95,15 @@ public class ConnectionDeleteHooks {
 
   /**
    * What the hooks need, or nothing when it cannot be read: the connection is then deleted without
-   * its hooks, though its extensions' secret entries are still deleted.
+   * its hooks.
    */
   private Optional<ExtensionContexts.DeletedConnection> capture(
       UUID sourceId,
-      UUID userId,
+      Caller actor,
       DataSource connection,
       IntegrationConnectionSchemaReference integration) {
     try {
-      return Optional.of(contexts.captureBeforeDeletion(connection, integration, userId));
+      return Optional.of(contexts.captureBeforeDeletion(connection, integration, actor));
     } catch (RuntimeException unreadable) {
       log.warn(UNREADABLE, sourceId, unreadable);
       return Optional.empty();

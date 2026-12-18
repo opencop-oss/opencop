@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DateTime } from "luxon";
-import { fireEvent, render, screen, waitFor } from "~/test";
+import { fireEvent, render, screen, waitFor, within } from "~/test";
 import { i18n } from "~/i18n/config";
 import { preferencesQueries } from "~/features/preferences/preferences.queries";
 import { MAX_HISTORICAL_RANGE_DAYS, useHistoricalStore } from "../data-plane/historical.store";
@@ -118,8 +118,11 @@ describe("HistoricalRangePicker", () => {
             expect(getStartInput().getAttribute("aria-invalid")).toBe("true");
             expect(getEndInput().getAttribute("aria-invalid")).toBeNull();
 
-            // Exactly one rangeMaxDays helper text in the popover — under Start.
-            const helpers = screen.getAllByText(/Date range must not exceed/i);
+            // Exactly one rangeMaxDays helper text in the popover — under Start. (The
+            // trigger's screen-reader description outside the popover carries it too.)
+            const helpers = within(screen.getByRole("dialog")).getAllByText(
+                /Date range must not exceed/i,
+            );
             // Status bar also carries the headline ("Range exceeds N days") but
             // the helper-text body string only matches the picker-level message.
             expect(helpers.length).toBe(1);
@@ -173,7 +176,9 @@ describe("HistoricalRangePicker", () => {
             setBufferTo(getStartInput(), "2026-03-16 12:00");
             fireEvent.blur(getStartInput());
 
-            const helper = screen.getByText(/Date range must not exceed/i);
+            const helper = within(screen.getByRole("dialog")).getByText(
+                /Date range must not exceed/i,
+            );
             expect(helper.textContent).toBe(
                 `Date range must not exceed ${MAX_HISTORICAL_RANGE_DAYS} days.`,
             );

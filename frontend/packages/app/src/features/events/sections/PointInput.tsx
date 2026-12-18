@@ -27,7 +27,10 @@ export function PointInput({
             label={t("coordinates.position")}
             error={error}
             showFormatSelector
+            inline
             readOnly={readOnly}
+            size="panel"
+            variant="flushed"
             {...inputProps}
         />
     );

@@ -3,6 +3,7 @@
 
 package com.opencop.core.api.component.general.connection;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -12,19 +13,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.opencop.core.api.component.general.source.DataSourceAutoStartWebTestApplication;
 import com.opencop.core.api.component.support.fixture.ConnectionFixtures;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.api.general.ports.gateway.repository.UnreadableConnectionSetupException;
 import com.opencop.core.sdk.component.ComponentWebIT;
 import com.opencop.core.sdk.component.database.AbstractDatabaseIT;
+import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.visibility.RecordVisibility;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.api.ConnectInstanceResolver;
 import com.opencop.core.sdk.ports.gateway.api.ConnectService;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -37,6 +42,8 @@ class DataSourceArchiveRepositoryIT extends AbstractDatabaseIT {
   private static final UUID ARCHIVED_SOURCE_ID =
       UUID.fromString("550e8400-e29b-41d4-a716-446655440a05");
   private static final UUID ARCHIVED_BY = UUID.fromString("550e8400-e29b-41d4-a716-446655440a06");
+  private static final String UNREADABLE_NAME = "Unreadable";
+  private static final String UNREADABLE_SETUP = "{\"transport\":{\"type\":\"no-such-transport\"}}";
   private static final UUID ACCESS_USER_ID =
       UUID.fromString("550e8400-e29b-41d4-a716-446655440a08");
   private static final UUID ACCESS_LAYER_ID =
@@ -45,7 +52,7 @@ class DataSourceArchiveRepositoryIT extends AbstractDatabaseIT {
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private JdbcTemplate jdbcTemplate;
   @MockitoBean private ConnectService connectService;
-  @MockitoBean private SocketReconciliationNudgePublisher nudgePublisher;
+  @MockitoBean private NudgePublisher nudgePublisher;
   @MockitoBean private ConnectInstanceResolver connectInstanceResolver;
 
   private ConnectionFixtures fixtures;
@@ -56,6 +63,12 @@ class DataSourceArchiveRepositoryIT extends AbstractDatabaseIT {
     fixtures.reset();
     fixtures.seedDefaultMapper(MAPPER_ID);
     seedUser(ARCHIVED_BY);
+  }
+
+  @AfterEach
+  void tearDown() {
+    // Other component suites share this database without resetting connection fixtures.
+    fixtures.reset();
   }
 
   @Test
@@ -70,6 +83,61 @@ class DataSourceArchiveRepositoryIT extends AbstractDatabaseIT {
         activeSources.stream().map(source -> source.id()).anyMatch(ACTIVE_SOURCE_ID::equals));
     assertFalse(
         activeSources.stream().map(source -> source.id()).anyMatch(ARCHIVED_SOURCE_ID::equals));
+  }
+
+  @Test
+  void aLiveConnectionCannotStoreASetupThatIsNotAnObjectButAnArchivedOneCan() {
+    fixtures.persistTcpSource(ACTIVE_SOURCE_ID, "Spec Alpha", MAPPER_ID, true, null);
+
+    assertThatThrownBy(
+            () ->
+                jdbcTemplate.update(
+                    "UPDATE profiles.data_source SET connection_spec = 'null'::jsonb WHERE id = ?",
+                    ACTIVE_SOURCE_ID))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("ck_data_source_connection_spec_object");
+
+    dataSourceRepository.archive(ACTIVE_SOURCE_ID, ARCHIVED_BY);
+    jdbcTemplate.update(
+        "UPDATE profiles.data_source SET connection_spec = 'null'::jsonb WHERE id = ?",
+        ACTIVE_SOURCE_ID);
+  }
+
+  /**
+   * A setup that is a JSON object passes the setup check yet still cannot be read. Single reads
+   * refuse such a connection with what deleting it needs, it still exists, and it can be archived.
+   */
+  @Test
+  void aConnectionWhoseStoredSetupCannotBeReadIsRefusedWithWhatDeletingItNeedsAndCanBeArchived() {
+    fixtures.persistTcpSource(ACTIVE_SOURCE_ID, UNREADABLE_NAME, MAPPER_ID, true, null);
+    jdbcTemplate.update(
+        "UPDATE profiles.data_source SET connection_spec = ?::jsonb WHERE id = ?",
+        UNREADABLE_SETUP,
+        ACTIVE_SOURCE_ID);
+
+    var refused =
+        assertThrows(
+            UnreadableConnectionSetupException.class,
+            () -> dataSourceRepository.findById(ACTIVE_SOURCE_ID));
+    assertEquals(UNREADABLE_NAME, refused.name());
+    assertEquals(TransportKind.TCP, refused.provider());
+    assertTrue(dataSourceRepository.exists(ACTIVE_SOURCE_ID));
+
+    dataSourceRepository.archive(ACTIVE_SOURCE_ID, ARCHIVED_BY);
+
+    assertNotNull(
+        jdbcTemplate.queryForObject(
+            "SELECT archived_at FROM profiles.data_source WHERE id = ?",
+            Instant.class,
+            ACTIVE_SOURCE_ID));
+  }
+
+  @Test
+  void existsFindsASourceByIdAndNothingForAnUnknownOne() {
+    fixtures.persistTcpSource(ACTIVE_SOURCE_ID, "Readable", MAPPER_ID, true, null);
+
+    assertTrue(dataSourceRepository.exists(ACTIVE_SOURCE_ID));
+    assertFalse(dataSourceRepository.exists(ARCHIVED_SOURCE_ID));
   }
 
   @Test

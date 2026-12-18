@@ -13,7 +13,6 @@ import com.opencop.core.api.general.business.usecase.connection.DataSourceAuditP
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.authorization.ConnectionAuthorization;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.ByodSourceStatePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
@@ -22,7 +21,9 @@ import com.opencop.core.sdk.model.datasource.ByodSourceState;
 import com.opencop.core.sdk.model.datasource.DataSource;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +35,7 @@ public class StopConnectionUsecase implements StopConnection {
 
   private static final Logger log = LoggerFactory.getLogger(StopConnectionUsecase.class);
   private final ConnectionAuthorization authorization;
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   private final DataSourceRepository dataSourceRepository;
   private final ConnectionMetadataGateway connections;
   private final String currentBrokerProvider;
@@ -46,7 +47,7 @@ public class StopConnectionUsecase implements StopConnection {
 
   public StopConnectionUsecase(
       ConnectionAuthorization authorization,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       DataSourceRepository dataSourceRepository,
       ConnectionMetadataGateway connections,
       CurrentBrokerProvider currentBrokerProvider,
@@ -100,9 +101,11 @@ public class StopConnectionUsecase implements StopConnection {
     // Persist user intent first. If the stop operation below fails:
     //   - Socket: connection may stay open until next service bounce, which won't restart
     //     it (enabled=false). No new data flows once the process exits.
-    //   - Kafka: topic stays writable until Core restart, when ACL reconciliation removes
-    //     the write ACL and publishes STOPPED to halt the Processor consumer.
-    // Either way, user intent is eventually applied. This is an intentional fail-open design.
+    //   - Kafka: topic stays writable until the stop is repeated, or until BYOD reconciliation
+    //     removes the write ACL and publishes STOPPED to halt the Processor consumer. That runs
+    //     on every Core start in static leadership mode, and in kubernetes mode once per Core
+    //     process that takes leadership.
+    // This is an intentional fail-open design.
     // Committed together with its row: the intent and the history of it stand or fall as one, and
     // if the Kafka or nudge work below fails the source is still recorded as stopped because in
     // the database it is. Its own transaction, since this method deliberately has no enclosing one.
@@ -144,7 +147,7 @@ public class StopConnectionUsecase implements StopConnection {
 
   private void publishReconciliationNudge(UUID sourceId) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Desired stop for source {} was persisted, but Postgres reconciliation nudge failed: {}",

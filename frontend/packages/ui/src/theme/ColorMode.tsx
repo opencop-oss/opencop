@@ -58,7 +58,7 @@ export function ColorModeButton({
     const { toggleColorMode } = useColorMode();
     return (
         <IconButton
-            aria-label={t("common.toggleColorMode")}
+            aria-label={t("common:toggleColorMode")}
             ref={ref}
             spinner
             onClick={toggleColorMode}

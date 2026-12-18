@@ -5,10 +5,12 @@ import {
     defaultPredicateDraft,
     draftFromPredicate,
     isEmptyPredicate,
+    isOfferedByDefault,
     isNonEmptyPredicate,
     parseEqualsPayload,
     parseExistsPayload,
     parseInPayload,
+    parseMatchesMaskPayload,
     parseSubstringInPayload,
     predicateDraftSchema,
     toPredicateError,
@@ -16,6 +18,7 @@ import {
     type EqualsPredicateDraft,
     type ErrorOf,
     type InPredicateDraft,
+    type MatchesMaskPredicateDraft,
     type ParseSubstringInResult,
     type ResultOf,
     type SubstringInPredicateDraft,
@@ -183,6 +186,44 @@ describe("in", () => {
     });
 });
 
+describe("matches-mask", () => {
+    const baseDraft = { id: "1", operator: "MATCHES_MASK" } as const;
+
+    it("errors out on empty value", () => {
+        const draft: MatchesMaskPredicateDraft = { ...baseDraft, value: [] };
+        expect(parseMatchesMaskPayload(draft)).toEqual({ ok: false, errors: "empty" });
+    });
+
+    it("rejects a mask of wildcards only, which would match everything", () => {
+        const draft = { ...baseDraft, value: ["S?G?UCI", "????????????????????"] };
+        expect(parseMatchesMaskPayload(draft)).toEqual({ ok: false, errors: "wildcards-only" });
+    });
+    it("passes masks of mixed lengths through", () => {
+        const draft: MatchesMaskPredicateDraft = {
+            ...baseDraft,
+            value: ["???610????1211??????", "S?G?UCI????????"],
+        };
+        expect(parseMatchesMaskPayload(draft)).toEqual({
+            ok: true,
+            result: {
+                operation: "MATCHES_MASK",
+                values: ["???610????1211??????", "S?G?UCI????????"],
+            },
+        });
+    });
+    it("round-trips a saved predicate into a draft", () => {
+        const draft = draftFromPredicate(
+            { path: "p", operation: "MATCHES_MASK", values: ["S?G?????????????"] },
+            "field",
+        );
+        expect(draft).toMatchObject({ operator: "MATCHES_MASK", value: ["S?G?????????????"] });
+    });
+    it("is offered only to fields that list it", () => {
+        expect(isOfferedByDefault("MATCHES_MASK")).toBe(false);
+        expect(isOfferedByDefault("SUBSTRING_IN")).toBe(true);
+    });
+});
+
 describe("equals", () => {
     const baseDraft = {
         id: "1",
@@ -210,12 +251,11 @@ describe("exists", () => {
 });
 
 // Two plain fields, the shape a host's built-in fields have.
-const KIND: FilterField = { id: "kind", labelKey: "k", path: "properties.opencop.kind", order: 10 };
+const KIND: FilterField = { id: "kind", labelKey: "k", path: "properties.opencop.kind" };
 const NAME: FilterField = {
     id: "displayName",
     labelKey: "n",
     path: "properties.opencop.displayName",
-    order: 20,
 };
 const FIELDS = [KIND, NAME];
 

@@ -2,12 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * React-facing selectors over the interaction session — the humble mirrors.
- * Peripheral consumers (panels, toggles, toolbar chrome) read these instead
- * of re-deriving mode conjunctions.
+ * The interaction session's read surface for code outside the runtime: React-facing
+ * selectors (the humble mirrors) and the store's read handles. Peripheral consumers
+ * (panels, toggles, toolbar chrome, the scene binding) read the session here and nowhere
+ * else — a lint rule refuses an import of the store from outside the runtime — so the
+ * session's shape can change behind one file.
  */
 import type { DraftObject } from "@opencop/elements";
 import { isCustodyDraw, isCustodyEdit, sessionDraft, useInteraction } from "./interaction.store";
+
+export {
+    getInteractionState,
+    isCustodyDraw,
+    isCustodyEdit,
+    sessionDraft,
+    subscribeInteraction,
+    useInteraction,
+} from "./interaction.store";
+export type { Session } from "./interaction.store";
 
 /**
  * True while a CUSTODY draw is open — a draw whose product will enter the

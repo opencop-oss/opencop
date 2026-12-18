@@ -1,9 +1,10 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { SocketMessage } from "@opencop/proto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SocketMessage, objectgroup } from "@opencop/proto";
 import Logger from "js-logger";
+import pako from "pako";
 import { isTerminalClose, OCMPClient, SESSION_ENDED } from "./OCMPClient";
 import type { WebsocketTransport, WebsocketTransportBuilder } from "./WebsocketTransport";
 
@@ -385,6 +386,34 @@ describe("OCMPClient subscription ownership", () => {
         expect(errorSpy.mock.calls.flat().map(String).join(" ")).not.toContain("SECRET");
     });
 
+    it("delivers a compressed Object Group snapshot decompressed, with its event headers", async () => {
+        const { client, ws } = createClient();
+        const handler = vi.fn();
+        ws.emitOpen();
+        client.subscribe("/topic/queue/event/source-1", handler);
+        const snapshot = objectgroup.v1.ObjectGroupsSnapshot.encode({
+            revision: 4,
+            part: 0,
+            last: true,
+            groups: [{ id: "id-a", key: "a", name: "Alpha" }],
+            memberships: [{ key: "a", members: [{ objectId: "obj-1" }] }],
+        }).finish();
+        const headers = { "event-type": "object-groups.snapshot", "event-version": "1" };
+
+        ws.emitMessage({
+            type: SocketMessage.Type.SEND,
+            destination: "/topic/queue/event/source-1",
+            payload: pako.gzip(snapshot),
+            headers,
+            compressed: true,
+        });
+
+        await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+        const [payload, delivered] = handler.mock.calls[0] as [Uint8Array, Record<string, string>];
+        expect(Array.from(payload)).toEqual(Array.from(snapshot));
+        expect(delivered).toEqual(headers);
+    });
+
     it("warns when a valid message has no local subscribers", async () => {
         const { ws } = createClient();
         const warnSpy = vi.spyOn(Logger.get("ws"), "warn").mockImplementation(() => undefined);
@@ -630,6 +659,262 @@ describe("OCMPClient subscription ownership", () => {
     });
 });
 
+describe("OCMPClient resubscribe and onSubscribe", () => {
+    const { SUBSCRIBE, UNSUBSCRIBE } = SocketMessage.Type;
+    const sent = (ws: MockWebsocketTransport) => typedDestinations(ws.decodeSentFrames());
+    const frame = (type: number, destination: string) => ({ type, destination });
+
+    async function deliver(ws: MockWebsocketTransport, destination: string): Promise<void> {
+        ws.emitMessage({
+            type: SocketMessage.Type.SEND,
+            destination,
+            payload: new Uint8Array([1]),
+        });
+    }
+
+    describe("resubscribe", () => {
+        it("sends UNSUBSCRIBE then SUBSCRIBE for a destination with one handler, and keeps the handler", async () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const handler = vi.fn();
+            client.subscribe("/topic/events", handler);
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(sent(ws)).toEqual([
+                frame(UNSUBSCRIBE, "/topic/events"),
+                frame(SUBSCRIBE, "/topic/events"),
+            ]);
+
+            await deliver(ws, "/topic/events");
+            await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+        });
+
+        it("sends one pair for a destination with two handlers, and keeps both", async () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const first = vi.fn();
+            const second = vi.fn();
+            client.subscribe("/topic/events", first);
+            client.subscribe("/topic/events", second);
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(sent(ws)).toEqual([
+                frame(UNSUBSCRIBE, "/topic/events"),
+                frame(SUBSCRIBE, "/topic/events"),
+            ]);
+
+            await deliver(ws, "/topic/events");
+            await vi.waitFor(() => {
+                expect(first).toHaveBeenCalledOnce();
+                expect(second).toHaveBeenCalledOnce();
+            });
+        });
+
+        it("touches only the destination it is given", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            client.subscribe("/topic/events", vi.fn());
+            client.subscribe("/topic/other", vi.fn());
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(sent(ws).map((f) => f.destination)).toEqual(["/topic/events", "/topic/events"]);
+        });
+
+        it("sends nothing for a destination with no handler", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const handler = vi.fn();
+            client.subscribe("/topic/events", handler);
+            client.unsubscribe("/topic/events", handler);
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+            client.resubscribe("/topic/never-subscribed");
+
+            expect(ws.sent).toHaveLength(0);
+        });
+
+        it("sends nothing while the socket is closed, and the next open sends one SUBSCRIBE", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            client.subscribe("/topic/events", vi.fn());
+            ws.emitClose(1006);
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(ws.sent).toHaveLength(0);
+
+            ws.emitOpen();
+
+            expect(sent(ws)).toEqual([frame(SUBSCRIBE, "/topic/events")]);
+        });
+    });
+
+    describe("onSubscribe", () => {
+        it("fires once for the first handler on an open socket, after the frame is on the wire", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const seen: unknown[][] = [];
+            const onSubscribe = vi.fn(() => seen.push(sent(ws)));
+
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe });
+
+            expect(onSubscribe).toHaveBeenCalledOnce();
+            expect(seen).toEqual([[frame(SUBSCRIBE, "/topic/events")]]);
+        });
+
+        it("does not fire for a second handler on the destination, nor for a repeat registration", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const first = vi.fn();
+            const second = vi.fn();
+            const handler = vi.fn();
+            client.subscribe("/topic/events", handler, { onSubscribe: first });
+
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe: second });
+            client.subscribe("/topic/events", handler, { onSubscribe: first });
+
+            expect(first).toHaveBeenCalledOnce();
+            expect(second).not.toHaveBeenCalled();
+            expect(ws.decodeSentFrames()).toHaveLength(1);
+        });
+
+        it("does not fire for a subscribe made while closed, fires when the socket opens, and again on a replacement connection", () => {
+            const { client, ws } = createClient();
+            const onSubscribe = vi.fn();
+
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe });
+
+            expect(onSubscribe).not.toHaveBeenCalled();
+
+            ws.emitOpen();
+
+            expect(onSubscribe).toHaveBeenCalledTimes(1);
+
+            ws.emitClose(1006);
+            ws.emitReconnect();
+            ws.emitOpen();
+
+            expect(onSubscribe).toHaveBeenCalledTimes(2);
+        });
+
+        it("fires for each restored destination after its own SUBSCRIBE", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const order: string[] = [];
+            client.subscribe("/topic/a", vi.fn(), { onSubscribe: () => order.push("a") });
+            client.subscribe("/topic/b", vi.fn(), { onSubscribe: () => order.push("b") });
+            order.length = 0;
+            ws.emitClose(1006);
+            ws.clearSent();
+
+            ws.emitOpen();
+
+            expect(order).toEqual(["a", "b"]);
+            expect(sent(ws)).toEqual([frame(SUBSCRIBE, "/topic/a"), frame(SUBSCRIBE, "/topic/b")]);
+        });
+
+        it("fires once after a resubscribe, after both frames", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const seen: unknown[][] = [];
+            const onSubscribe = vi.fn(() => seen.push(sent(ws)));
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe });
+            onSubscribe.mockClear();
+            seen.length = 0;
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(onSubscribe).toHaveBeenCalledOnce();
+            expect(seen).toEqual([
+                [frame(UNSUBSCRIBE, "/topic/events"), frame(SUBSCRIBE, "/topic/events")],
+            ]);
+        });
+
+        it("does not fire for a resubscribe that sends nothing", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const onSubscribe = vi.fn();
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe });
+            onSubscribe.mockClear();
+            ws.emitClose(1006);
+
+            client.resubscribe("/topic/events");
+
+            expect(onSubscribe).not.toHaveBeenCalled();
+        });
+
+        it("never fires for a handler removed before the first open", () => {
+            const { client, ws } = createClient();
+            const onSubscribe = vi.fn();
+            const handler = vi.fn();
+            client.subscribe("/topic/events", handler, { onSubscribe });
+            client.unsubscribe("/topic/events", handler);
+
+            ws.emitOpen();
+
+            expect(onSubscribe).not.toHaveBeenCalled();
+        });
+
+        it("tells every handler on the destination, and a callback that throws stops neither the others nor the send", () => {
+            const logged = vi.spyOn(Logger.get("ws"), "error").mockImplementation(() => undefined);
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const first = vi.fn(() => {
+                throw new Error("callback failed");
+            });
+            const second = vi.fn();
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe: first });
+            client.subscribe("/topic/events", vi.fn(), { onSubscribe: second });
+            first.mockClear();
+            logged.mockClear();
+            ws.clearSent();
+
+            client.resubscribe("/topic/events");
+
+            expect(first).toHaveBeenCalledOnce();
+            expect(second).toHaveBeenCalledOnce();
+            expect(sent(ws)).toEqual([
+                frame(UNSUBSCRIBE, "/topic/events"),
+                frame(SUBSCRIBE, "/topic/events"),
+            ]);
+            expect(logged.mock.calls).toEqual([
+                ["Subscriber failed for destination:", "/topic/events"],
+            ]);
+        });
+
+        it("does not restore a destination that an earlier callback removed during the same restore", () => {
+            const { client, ws } = createClient();
+            ws.emitOpen();
+            const removedHandler = vi.fn();
+            let removeOnRestore = false;
+            client.subscribe("/topic/a", vi.fn(), {
+                onSubscribe: () => {
+                    if (removeOnRestore) client.unsubscribe("/topic/b", removedHandler);
+                },
+            });
+            client.subscribe("/topic/b", removedHandler);
+            ws.emitClose(1006);
+            ws.clearSent();
+            removeOnRestore = true;
+
+            ws.emitOpen();
+
+            expect(sent(ws).filter((f) => f.type === SUBSCRIBE)).toEqual([
+                frame(SUBSCRIBE, "/topic/a"),
+            ]);
+        });
+    });
+});
+
 describe("OCMPClient terminal session close", () => {
     it("closes the transport before forwarding a terminal close event", () => {
         const onClose = vi.fn((event: CloseEvent) => {
@@ -708,31 +993,31 @@ describe("OCMPClient terminal session close", () => {
     });
 });
 
-describe("OCMPClient protocol errors", () => {
-    /** An `ERROR` frame as the server sends it: no destination, the topic in a header. */
-    function errorFrame({
-        code = "SUBSCRIBE_DENIED",
-        operation = "SUBSCRIBE",
-        rejected,
-        reason = "",
-    }: {
-        code?: string;
-        operation?: string;
-        rejected?: string;
-        reason?: string;
-    }): SocketMessage.$Properties {
-        return {
-            type: SocketMessage.Type.ERROR,
-            destination: "",
-            headers: {
-                code,
-                operation,
-                ...(rejected === undefined ? {} : { "rejected-destination": rejected }),
-            },
-            payload: new TextEncoder().encode(reason),
-        };
-    }
+/** An `ERROR` frame as the server sends it: no destination, the topic in a header. */
+function errorFrame({
+    code = "SUBSCRIBE_DENIED",
+    operation = "SUBSCRIBE",
+    rejected,
+    reason = "",
+}: {
+    code?: string;
+    operation?: string;
+    rejected?: string;
+    reason?: string;
+}): SocketMessage.$Properties {
+    return {
+        type: SocketMessage.Type.ERROR,
+        destination: "",
+        headers: {
+            code,
+            operation,
+            ...(rejected === undefined ? {} : { "rejected-destination": rejected }),
+        },
+        payload: new TextEncoder().encode(reason),
+    };
+}
 
+describe("OCMPClient protocol errors", () => {
     it("delivers a decoded error to both the client-wide sink and the named subscription", async () => {
         const onProtocolError = vi.fn();
         const onError = vi.fn();
@@ -884,5 +1169,393 @@ describe("OCMPClient protocol errors", () => {
 
         await vi.waitFor(() => expect(onProtocolError).toHaveBeenCalledOnce());
         expect(onError).toHaveBeenCalledOnce();
+    });
+});
+
+describe("OCMPClient retry after SUBSCRIPTION_FAILED", () => {
+    const { SUBSCRIBE, UNSUBSCRIBE } = SocketMessage.Type;
+    const TOPIC = "/topic/events";
+
+    /** Wire frames of one type for a destination, in order. */
+    const wire = (ws: MockWebsocketTransport, type: number, destination = TOPIC) =>
+        typedDestinations(ws.decodeSentFrames()).filter(
+            (f) => f.type === type && f.destination === destination,
+        );
+
+    /**
+     * Gives an emitted frame's async decode macrotask turns until `condition` holds. Only
+     * `setTimeout`, `clearTimeout` and `Date` are faked, so the macrotask queue still turns;
+     * `vi.waitFor` is avoided because it advances fake timers itself and would fire the retry it
+     * is meant to observe.
+     */
+    async function until(condition: () => boolean): Promise<void> {
+        for (let turn = 0; turn < 200; turn++) {
+            if (condition()) return;
+            await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        throw new Error("the frame was never dispatched");
+    }
+
+    /** The client-wide error sink, called first for every error frame, so a call means "dispatched". */
+    let sink = vi.fn();
+
+    function newClient(options: Parameters<typeof createClient>[0] = {}) {
+        return createClient({ ...options, onProtocolError: sink });
+    }
+
+    async function fail(
+        ws: MockWebsocketTransport,
+        rejected: string | null = TOPIC,
+        code = "SUBSCRIPTION_FAILED",
+    ): Promise<void> {
+        const before = sink.mock.calls.length;
+        ws.emitMessage(
+            errorFrame({ code, rejected: rejected ?? undefined, reason: "snapshot failed" }),
+        );
+        await until(() => sink.mock.calls.length > before);
+    }
+
+    beforeEach(() => {
+        sink = vi.fn();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        // Zero jitter: the first delay is exactly 1000 ms, then 2000, 4000, capped at 30000.
+        vi.spyOn(Math, "random").mockReturnValue(0);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("sends one SUBSCRIBE after the delay, keeps the handler, and the handler hears the next message", async () => {
+        const handler = vi.fn();
+        const onError = vi.fn();
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, handler, { onError });
+        ws.clearSent();
+
+        await fail(ws);
+        // The error is still delivered as before; the retry only adds a later SUBSCRIBE.
+        expect(onError).toHaveBeenCalledOnce();
+        expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+
+        vi.advanceTimersByTime(999);
+        expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+        vi.advanceTimersByTime(1);
+        // The pair `resubscribe` sends, in that order.
+        expect(typedDestinations(ws.decodeSentFrames())).toEqual([
+            { type: UNSUBSCRIBE, destination: TOPIC },
+            { type: SUBSCRIBE, destination: TOPIC },
+        ]);
+
+        ws.emitMessage({
+            type: SocketMessage.Type.SEND,
+            destination: TOPIC,
+            payload: new Uint8Array([1]),
+        });
+        await until(() => handler.mock.calls.length > 0);
+        expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it("sends the UNSUBSCRIBE and SUBSCRIBE pair when the failure describes a subscription the client has since replaced", async () => {
+        // The server ended the subscription, the client resubscribed before the ERROR reached it,
+        // and the server now holds the new subscription: a bare SUBSCRIBE would be ignored.
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, vi.fn());
+        client.resubscribe(TOPIC);
+        ws.clearSent();
+
+        await fail(ws);
+        vi.advanceTimersByTime(1000);
+
+        expect(typedDestinations(ws.decodeSentFrames())).toEqual([
+            { type: UNSUBSCRIBE, destination: TOPIC },
+            { type: SUBSCRIBE, destination: TOPIC },
+        ]);
+    });
+
+    it("doubles the delay while failures follow each retry, up to the cap", async () => {
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, vi.fn());
+        ws.clearSent();
+
+        const gaps = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+        for (const gap of gaps) {
+            const before = wire(ws, SUBSCRIBE).length;
+            await fail(ws);
+            vi.advanceTimersByTime(gap - 1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(before);
+            vi.advanceTimersByTime(1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(before + 1);
+        }
+    });
+
+    it("sends a single SUBSCRIBE when more failures arrive before the retry fires", async () => {
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, vi.fn());
+        ws.clearSent();
+
+        await fail(ws);
+        await fail(ws);
+        await fail(ws);
+        vi.advanceTimersByTime(60_000);
+
+        expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+    });
+
+    it("tells each handler's onSubscribe once when the retry goes out, and not when the frame is dropped", async () => {
+        const first = vi.fn();
+        const second = vi.fn();
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, vi.fn(), { onSubscribe: first });
+        client.subscribe(TOPIC, vi.fn(), { onSubscribe: second });
+        first.mockClear();
+        second.mockClear();
+
+        await fail(ws);
+        vi.advanceTimersByTime(1000);
+        expect(first).toHaveBeenCalledOnce();
+        expect(second).toHaveBeenCalledOnce();
+
+        // The transport stops being open without the client hearing a close: the frame is dropped.
+        first.mockClear();
+        await fail(ws);
+        ws.close();
+        vi.advanceTimersByTime(2000);
+        expect(first).not.toHaveBeenCalled();
+    });
+
+    it("lets every handler on the destination hear the error and sends one retry", async () => {
+        const onErrorA = vi.fn();
+        const onErrorB = vi.fn();
+        const { client, ws } = newClient();
+        ws.emitOpen();
+        client.subscribe(TOPIC, vi.fn(), { onError: onErrorA });
+        client.subscribe(TOPIC, vi.fn(), { onError: onErrorB });
+        ws.clearSent();
+
+        await fail(ws);
+        vi.advanceTimersByTime(60_000);
+
+        expect(onErrorA).toHaveBeenCalledOnce();
+        expect(onErrorB).toHaveBeenCalledOnce();
+        expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+    });
+
+    describe("what cancels a pending retry", () => {
+        it("removing the last handler sends the UNSUBSCRIBE and no SUBSCRIBE", async () => {
+            const handler = vi.fn();
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, handler);
+            ws.clearSent();
+
+            await fail(ws);
+            client.unsubscribe(TOPIC, handler);
+            // Checked before time advances: a timer left behind would fire and remove itself.
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+            expect(wire(ws, UNSUBSCRIBE)).toHaveLength(1);
+        });
+
+        it("removing one of two handlers leaves the retry", async () => {
+            const leaving = vi.fn();
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, leaving);
+            client.subscribe(TOPIC, vi.fn());
+            ws.clearSent();
+
+            await fail(ws);
+            client.unsubscribe(TOPIC, leaving);
+            vi.advanceTimersByTime(1000);
+
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+        });
+
+        it("keeps retry state per destination", async () => {
+            const OTHER = "/topic/other";
+            const leaves = vi.fn();
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+            client.subscribe(OTHER, leaves);
+            ws.clearSent();
+
+            await fail(ws, TOPIC);
+            vi.advanceTimersByTime(1000);
+            await fail(ws, TOPIC);
+            await fail(ws, OTHER);
+            vi.advanceTimersByTime(1000);
+            // Each destination retries on its own clock: OTHER's retry must not resubscribe TOPIC.
+            expect(wire(ws, SUBSCRIBE, OTHER)).toHaveLength(1);
+            expect(wire(ws, SUBSCRIBE, TOPIC)).toHaveLength(1);
+
+            // A handler leaving OTHER leaves TOPIC's pending retry alone.
+            await fail(ws, OTHER);
+            client.unsubscribe(OTHER, leaves);
+            vi.advanceTimersByTime(1000);
+            expect(wire(ws, SUBSCRIBE, TOPIC)).toHaveLength(2);
+        });
+
+        it("a close cancels it, and the reconnect sends one SUBSCRIBE", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+            ws.clearSent();
+
+            await fail(ws);
+            ws.emitClose(1006);
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+
+            ws.emitOpen();
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+            vi.advanceTimersByTime(60_000);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+        });
+
+        it("disconnect() cancels it", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+            ws.clearSent();
+
+            await fail(ws);
+            client.disconnect();
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+        });
+
+        it("a resubscribe leaves one pair on the wire and no later duplicate, and the delay stays longer", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+            ws.clearSent();
+
+            await fail(ws);
+            client.resubscribe(TOPIC);
+            // Past when the cancelled retry would have fired, and inside the quiet period.
+            vi.advanceTimersByTime(1000);
+            expect(wire(ws, UNSUBSCRIBE)).toHaveLength(1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+
+            // The count was kept: the next failure waits 2 s, not 1 s.
+            await fail(ws);
+            vi.advanceTimersByTime(1999);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+            vi.advanceTimersByTime(1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(2);
+        });
+
+        it("an onError that removes the last handler leaves no retry", async () => {
+            const handler = vi.fn();
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, handler, {
+                onError: () => client.unsubscribe(TOPIC, handler),
+            });
+            ws.clearSent();
+
+            await fail(ws);
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+        });
+    });
+
+    describe("the delay after a retry", () => {
+        it("a failure soon after the retry's SUBSCRIBE keeps the longer delay, even when a message arrived", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            const handler = vi.fn();
+            client.subscribe(TOPIC, handler);
+
+            await fail(ws);
+            vi.advanceTimersByTime(1000);
+            ws.emitMessage({
+                type: SocketMessage.Type.SEND,
+                destination: TOPIC,
+                payload: new Uint8Array([1]),
+            });
+            await until(() => handler.mock.calls.length > 0);
+            vi.advanceTimersByTime(5000);
+            ws.clearSent();
+
+            await fail(ws);
+            vi.advanceTimersByTime(1999);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+            vi.advanceTimersByTime(1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+        });
+
+        it("a failure 30 s or more after the last SUBSCRIBE starts again at the base delay", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+
+            await fail(ws);
+            vi.advanceTimersByTime(1000);
+            await fail(ws);
+            vi.advanceTimersByTime(2000);
+
+            vi.advanceTimersByTime(30_000);
+            ws.clearSent();
+            await fail(ws);
+            vi.advanceTimersByTime(999);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+            vi.advanceTimersByTime(1);
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(1);
+        });
+    });
+
+    describe("what is not retried", () => {
+        it.each([
+            "SUBSCRIBE_DENIED",
+            "SUBSCRIPTION_REVOKED",
+            "INVALID_DESTINATION",
+            "INVALID_TOPIC",
+            "UNKNOWN_TOPIC",
+            "SEND_NOT_SUPPORTED",
+        ])("%s sends nothing, and the sink and handler still hear it", async (code) => {
+            const onError = vi.fn();
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn(), { onError });
+            ws.clearSent();
+
+            await fail(ws, TOPIC, code);
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+
+            expect(sink).toHaveBeenCalledOnce();
+            expect(onError).toHaveBeenCalledOnce();
+            expect(wire(ws, SUBSCRIBE)).toHaveLength(0);
+        });
+
+        it("a failure with no rejected-destination, or for a destination with no handler, sends nothing", async () => {
+            const { client, ws } = newClient();
+            ws.emitOpen();
+            client.subscribe(TOPIC, vi.fn());
+            ws.clearSent();
+
+            await fail(ws, null);
+            await fail(ws, "/topic/unsubscribed");
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(60_000);
+
+            expect(sink).toHaveBeenCalledTimes(2);
+            expect(ws.decodeSentFrames()).toHaveLength(0);
+        });
     });
 });

@@ -39,16 +39,17 @@ management:
         include: health
 
 opencop:
-  processor:
-    startup-leader:
-      enabled: ${PROCESSOR_STARTUP_LEADER_ENABLED:false}
-      lock-key: ${PROCESSOR_STARTUP_LEADER_LOCK_KEY:opencop:processor:startup-leader}
+  leadership:
+    role: processor
+  media:
+    max-attachments-per-event: ${MEDIA_MAX_ATTACHMENTS_PER_EVENT:20}
   pipeline:
     publish:
-      # Per-object partition keys on the mapped and validated hops preserve a conforming BYOD
-      # producer's publication order end to end. Kill switch: off reverts both hops to key-less
-      # spread publishing (the pre-keying placement); watchbox detection then relies solely on
-      # its order-tolerant fold (watch the stale_dropped_transition fold outcome while off).
+      # Per-object partition keys on the mapped and validated hops preserve a connection's, or a
+      # conforming BYOD producer's, publication order end to end. Kill switch: off reverts the
+      # processor's publishes on both hops to key-less spread publishing (the pre-keying
+      # placement); Core's broadcasts stay keyed. Watchbox detection then relies solely on its
+      # order-tolerant fold (watch the stale_dropped_transition fold outcome while off).
       keyed: ${PIPELINE_KEYED_PUBLISH:true}
   watchbox:
     pipeline:
@@ -147,6 +148,14 @@ opencop:
         maxSizeBytes: 8_192_000 # 8mb
         valueType: raw
         stage: RAW
+        # A raw batch carrying Group Changes records memberships in Postgres. A dead-lettered batch
+        # loses its objects for every stage and can no longer be replayed in source order, so a
+        # database outage retries in place until Postgres returns. A broker failure publishing the
+        # mapped objects takes maxRetries and then dead-letters the batch, whose memberships are
+        # already recorded. A consumer that loses the batch's partition meanwhile still applies the
+        # batch once Postgres returns, after the new owner's newer messages; an old retire can then
+        # leave a group Core reactivated RETIRED until its integration creates it again.
+        retryInPlaceFailures: true
       validation:
         topic: opencop.geo.mapped
         groupId: opencop-validation

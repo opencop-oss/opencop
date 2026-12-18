@@ -12,8 +12,10 @@ import com.opencop.core.sdk.technical.mapper.engine.extractor.RecordExtractor;
 import com.opencop.core.sdk.technical.mapper.engine.extractor.xml.XmlExtractor;
 import com.opencop.core.sdk.technical.model.kml.KmlStyle;
 import java.io.ByteArrayInputStream;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,7 +30,10 @@ import net.sf.saxon.s9api.XdmItem;
 import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmValue;
 import org.apache.commons.lang3.StringUtils;
+import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.LinearRing;
 import org.locationtech.jts.io.ParseException;
 import org.locationtech.jts.io.geojson.GeoJsonWriter;
 import org.locationtech.jts.io.kml.KMLReader;
@@ -41,13 +46,16 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
   private static final Pattern COORDINATES_ELEMENT =
       Pattern.compile("(<(?:\\w+:)?coordinates>)(.*?)(</(?:\\w+:)?coordinates>)", Pattern.DOTALL);
   private static final Pattern COORDINATE_COMMA_PADDING = Pattern.compile("\\s*,\\s*");
+  private static final String GEOMETRY_EXPR_PREFIX = "kmlgeom:";
+  private static final String STYLE_EXPR_PREFIX = "kmlstyle:";
+  private static final String GEOMETRY_ERROR_CODE = "KML_GEOMETRY_ERROR";
 
   private final XmlExtractor delegate;
 
   private final AtomicReference<ExtractionState> extractionState =
       new AtomicReference<>(ExtractionState.empty());
 
-  private final KMLReader kmlReader = new KMLReader();
+  private final KMLReader kmlReader = new KMLReader(new RingClosingGeometryFactory());
   private final GeoJsonWriter geoJsonWriter = new GeoJsonWriter();
 
   public KmlExtractor(XmlExtractor delegate) {
@@ -82,6 +90,7 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
 
     Integer idx = state.indexOf(node);
     if (idx == null) return delegate.selectString(node, rule);
+    if (readsParts(expr)) state.requireReadable(idx);
 
     List<Part> parts = state.partsAt(idx);
     int p = clampIndex(partIndex, parts == null ? 0 : parts.size());
@@ -94,8 +103,8 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
       return parts == null ? null : parts.get(p).geoJson();
     }
 
-    if (expr != null && expr.startsWith("kmlstyle:")) {
-      String key = expr.substring("kmlstyle:".length());
+    if (expr != null && expr.startsWith(STYLE_EXPR_PREFIX)) {
+      String key = expr.substring(STYLE_EXPR_PREFIX.length());
       KmlStyle style = (parts == null) ? null : parts.get(p).style();
       if (style == null) return null;
 
@@ -124,12 +133,23 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
     return index;
   }
 
+  private static boolean readsParts(String expr) {
+    return expr != null
+        && (expr.startsWith(GEOMETRY_EXPR_PREFIX) || expr.startsWith(STYLE_EXPR_PREFIX));
+  }
+
   private record Part(String geoJson, KmlStyle style) {}
 
+  /**
+   * The placemarks of the last document read, each with its geometry parts or, for one whose
+   * geometry could not be read, why: that placemark fails alone when a rule reads its parts.
+   */
   private record ExtractionState(
-      IdentityHashMap<XdmNode, Integer> indexByNode, List<Part>[] partsByIndex) {
+      IdentityHashMap<XdmNode, Integer> indexByNode,
+      List<Part>[] partsByIndex,
+      MapperEngineException[] failureByIndex) {
     private static final ExtractionState EMPTY =
-        new ExtractionState(new IdentityHashMap<>(), emptyParts());
+        new ExtractionState(new IdentityHashMap<>(), emptyParts(), new MapperEngineException[0]);
 
     static ExtractionState empty() {
       return EMPTY;
@@ -144,6 +164,12 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
         return null;
       }
       return partsByIndex[idx];
+    }
+
+    void requireReadable(int idx) throws MapperEngineException {
+      if (idx < failureByIndex.length && failureByIndex[idx] != null) {
+        throw failureByIndex[idx];
+      }
     }
 
     @SuppressWarnings("unchecked")
@@ -178,14 +204,23 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
 
     @SuppressWarnings("unchecked")
     List<Part>[] partsByIndex = new List[records.size()];
+    MapperEngineException[] failureByIndex = new MapperEngineException[records.size()];
 
     for (int i = 0; i < records.size(); i++) {
       XdmNode placemark = records.get(i);
 
       KmlStyle placemarkStyle = styleIndex.resolveForPlacemark(placemark);
-      partsByIndex[i] = resolvePlacemarkParts(placemark, placemarkStyle);
+      try {
+        partsByIndex[i] = resolvePlacemarkParts(placemark, placemarkStyle);
+      } catch (Exception e) {
+        failureByIndex[i] =
+            new MapperEngineException(
+                GEOMETRY_ERROR_CODE,
+                "Failed to read the geometry of placemark %d: %s".formatted(i + 1, reasonOf(e)),
+                e);
+      }
     }
-    extractionState.set(new ExtractionState(indexByNode, partsByIndex));
+    extractionState.set(new ExtractionState(indexByNode, partsByIndex, failureByIndex));
 
     return records;
   }
@@ -199,29 +234,28 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
   }
 
   private List<Part> resolvePlacemarkParts(XdmNode placemark, KmlStyle placemarkStyle)
-      throws MapperEngineException {
-    try {
-      List<XdmNode> top = selectGeometryNodes(placemark);
-      if (top.isEmpty()) {
-        return List.of();
-      }
+      throws SaxonApiException, ParseException {
+    List<XdmNode> top = selectGeometryNodes(placemark);
+    if (top.isEmpty()) {
+      return List.of();
+    }
 
-      List<Part> out = new ArrayList<>();
+    List<Part> out = new ArrayList<>();
 
-      for (XdmNode geo : top) {
-        for (XdmNode leaf : flattenMultiGeometry(geo)) {
-          String geoJson = geometryNodeToGeoJson(leaf);
-          if (geoJson != null) {
-            out.add(new Part(geoJson, placemarkStyle));
-          }
+    for (XdmNode geo : top) {
+      for (XdmNode leaf : flattenMultiGeometry(geo)) {
+        String geoJson = geometryNodeToGeoJson(leaf);
+        if (geoJson != null) {
+          out.add(new Part(geoJson, placemarkStyle));
         }
       }
-
-      return out;
-    } catch (Exception e) {
-      throw new MapperEngineException(
-          "KML_GEOMETRY_ERROR", "Failed to extract KML geometry parts", e);
     }
+
+    return out;
+  }
+
+  private static String reasonOf(Exception e) {
+    return StringUtils.defaultIfBlank(e.getMessage(), e.getClass().getSimpleName());
   }
 
   private String geometryNodeToGeoJson(XdmNode geomNode) throws ParseException {
@@ -269,6 +303,7 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
     if (idx == null) {
       return delegate.selectString(context, rule);
     }
+    if (readsParts(expr)) state.requireReadable(idx);
 
     List<Part> parts = partsAt(state, idx);
 
@@ -278,7 +313,7 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
     if (expr.startsWith("kmlgeom:geojson")) {
       return geoJsonAt(expr, parts);
     }
-    if (expr.startsWith("kmlstyle:")) {
+    if (expr.startsWith(STYLE_EXPR_PREFIX)) {
       return styleValueAt(expr, parts);
     }
 
@@ -324,7 +359,7 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
   }
 
   private StyleLookup parseStyleLookup(String expr) {
-    String rest = expr.substring("kmlstyle:".length());
+    String rest = expr.substring(STYLE_EXPR_PREFIX.length());
     int dot = rest.lastIndexOf('.');
     if (dot <= 0) return new StyleLookup(rest, 0);
 
@@ -402,5 +437,38 @@ public class KmlExtractor implements RecordExtractor<XdmNode>, PartAwareExtracto
     comp.declareNamespace("kml", KML_NS);
     comp.declareNamespace("gx", GX_NS);
     return comp;
+  }
+
+  /**
+   * Closes a polygon ring whose last point does not repeat its first, as Google Earth draws it,
+   * instead of refusing it, and refuses a ring of fewer than three points, which JTS would keep as
+   * a polygon with no area.
+   */
+  private static final class RingClosingGeometryFactory extends GeometryFactory {
+    @Serial private static final long serialVersionUID = 1L;
+
+    /** Three points and the first repeated, as KML asks of a LinearRing. */
+    private static final int MIN_RING_COORDINATES = 4;
+
+    @Override
+    public LinearRing createLinearRing(Coordinate[] coordinates) {
+      Coordinate[] ring = closed(coordinates);
+      if (ring != null && ring.length > 0 && ring.length < MIN_RING_COORDINATES) {
+        throw new IllegalArgumentException(
+            "A polygon ring needs at least three points, but has %d".formatted(ring.length - 1));
+      }
+      return super.createLinearRing(ring);
+    }
+
+    private static Coordinate[] closed(Coordinate[] coordinates) {
+      if (coordinates == null
+          || coordinates.length == 0
+          || coordinates[0].equals2D(coordinates[coordinates.length - 1])) {
+        return coordinates;
+      }
+      Coordinate[] ring = Arrays.copyOf(coordinates, coordinates.length + 1);
+      ring[coordinates.length] = coordinates[0].copy();
+      return ring;
+    }
   }
 }

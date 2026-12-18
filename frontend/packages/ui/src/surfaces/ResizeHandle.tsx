@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Center } from "@chakra-ui/react";
-import { useRef, type KeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
+import { usePointerDrag } from "./use-pointer-drag.hook.ts";
 
 const KEYBOARD_STEP_PX = 16;
 const KEYBOARD_PAGE_PX = 48;
@@ -32,6 +33,8 @@ export interface ResizeHandleProps {
     invertDelta?: boolean;
     /** Hit-target height and pip thickness. Defaults to "sm". */
     size?: "sm" | "md";
+    /** Hides the pip until the handle is hovered, dragged or focused. */
+    quiet?: boolean;
 }
 
 const sizeMap = {
@@ -47,8 +50,12 @@ export function ResizeHandle({
     valueMax,
     invertDelta = false,
     size = "sm",
+    quiet = false,
 }: ResizeHandleProps) {
-    const prevYRef = useRef(0);
+    const { bind } = usePointerDrag<null>({
+        axis: "y",
+        onDrag: (raw) => onResize(invertDelta ? -raw : raw),
+    });
 
     const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
         const step = invertDelta ? -KEYBOARD_STEP_PX : KEYBOARD_STEP_PX;
@@ -108,28 +115,14 @@ export function ResizeHandle({
                 outlineColor: "brand.focusRing",
                 outlineOffset: "2px",
             }}
-            onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                prevYRef.current = e.clientY;
-                document.body.style.cursor = "row-resize";
-            }}
-            onPointerMove={(e) => {
-                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                const raw = e.clientY - prevYRef.current;
-                prevYRef.current = e.clientY;
-                onResize(invertDelta ? -raw : raw);
-            }}
-            onPointerUp={(e) => {
-                e.currentTarget.releasePointerCapture(e.pointerId);
-                document.body.style.cursor = "";
-            }}
+            {...bind(null)}
             onKeyDown={handleKeyDown}
         >
             <Box
                 w="48px"
                 h={pipH}
                 borderRadius="full"
-                bg="fg.muted"
+                bg={quiet ? "transparent" : "fg.muted"}
                 transition="background-color 120ms"
             />
         </Center>

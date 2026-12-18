@@ -448,7 +448,7 @@ class OCMPWebSocketHandlerTest {
 
     verify(liveEventAccessAuthorizer, times(1)).userCanSubscribe(userId, destinationId);
     verify(registry).subscribe(destination, userSession);
-    verify(listener).onSubscribe(destination, userId);
+    verify(listener).onSubscribe(destination, rawSession.getId());
   }
 
   @Test
@@ -491,7 +491,7 @@ class OCMPWebSocketHandlerTest {
 
     verify(liveEventAccessAuthorizer, times(1)).userCanSubscribe(userId, destinationId);
     verify(registry, never()).subscribe(destination, userSession);
-    verify(listener, never()).onSubscribe(destination, userId);
+    verify(listener, never()).onSubscribe(destination, rawSession.getId());
     verify(rawSession, times(1)).sendMessage(org.mockito.ArgumentMatchers.any(BinaryMessage.class));
     verify(rawSession, never()).close(org.mockito.ArgumentMatchers.any(CloseStatus.class));
     verify(sessionExpiryKiller, never())
@@ -545,7 +545,7 @@ class OCMPWebSocketHandlerTest {
             userSession,
             new CloseStatus(CloseStatus.POLICY_VIOLATION.getCode(), "Protocol limit exceeded"));
     verify(registry, never()).subscribe(destination, userSession);
-    verify(listener, never()).onSubscribe(destination, userId);
+    verify(listener, never()).onSubscribe(destination, rawSession.getId());
   }
 
   @Test
@@ -816,7 +816,7 @@ class OCMPWebSocketHandlerTest {
     assertThat(handlerFailure.get()).isNull();
     assertThat(userSession.isSubscribed(destination)).isFalse();
     assertThat(registry.getDestinationSessions(destination)).isEmpty();
-    verify(listener, never()).onSubscribe(destination, userId);
+    verify(listener, never()).onSubscribe(destination, rawSession.getId());
   }
 
   @Test
@@ -856,7 +856,7 @@ class OCMPWebSocketHandlerTest {
               return null;
             })
         .when(listener)
-        .onSubscribe(destination, userId);
+        .onSubscribe(destination, "ws-blocked-listener");
     var subscribe =
         new BinaryMessage(
             SocketMessage.newBuilder()
@@ -1069,7 +1069,7 @@ class OCMPWebSocketHandlerTest {
         .containsEntry("rejected-destination", destination);
     verify(registry, never())
         .subscribe(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
-    verify(listener, never()).onSubscribe(destination, userId);
+    verify(listener, never()).onSubscribe(destination, rawSession.getId());
     verify(rawSession, never()).close(org.mockito.ArgumentMatchers.any(CloseStatus.class));
     assertThat(
             meterRegistry.counter("opencop.websocket.rejections", "code", "UNKNOWN_TOPIC").count())
@@ -1176,7 +1176,7 @@ class OCMPWebSocketHandlerTest {
 
     handler.handleBinaryMessage(rawSession, subscribeFrame(destination));
 
-    verify(listener).onSubscribe(destination, userId);
+    verify(listener).onSubscribe(destination, rawSession.getId());
     verify(rawSession, never()).sendMessage(org.mockito.ArgumentMatchers.any());
     verify(registry, never())
         .subscribe(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());

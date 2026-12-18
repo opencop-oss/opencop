@@ -5,6 +5,7 @@ import { create } from "zustand";
 import type { Element } from "@opencop/elements";
 import { pruneDeletedElements } from "./prune-picked.util";
 import { openSurface } from "~/features/map/interaction-runtime/arbitration/surface";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
 
 const DEPTH_INITIAL = 20;
 
@@ -111,11 +112,11 @@ export function dismissStackedObjectSelection(): void {
  * its DOM) is the runtime's to withhold and release — its hover policy follows
  * who owns the pointer — so nothing here touches hover.
  */
-export function attachStackedObjectSelectionSurface(): () => void {
+export function attachStackedObjectSelectionSurface(interaction: InteractionRuntime): () => void {
     let release: (() => void) | undefined;
     const sync = (open: boolean) => {
         if (open && !release) {
-            release = openSurface({
+            release = openSurface(interaction, {
                 id: "stacked-object-selection",
                 close: dismissStackedObjectSelection,
             });

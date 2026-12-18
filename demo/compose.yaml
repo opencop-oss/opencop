@@ -77,6 +77,8 @@ services:
       args:
         OPENCOP_BASE_IMAGE: opencop_base
         MODULE_DIR: core
+        APP_VERSION: "0.7.0-oss"
+        SYSTEM_LICENSE_EDITION: development
     user: root
     restart: unless-stopped
     depends_on:
@@ -97,6 +99,8 @@ services:
     environment:
       <<: [*app-environment, *broker-environment]
       opencop.domain: http://localhost
+      # Lets the browser upload attachments straight to Azurite.
+      opencop.blob.media.upload-cors-origins: http://localhost
       opencop.dev.mode: "true"
       idp.admin.client-id: ${IDP_CLIENT_ID:-CORE-API}
       idp.admin.client-secret: ${IDP_CLIENT_SECRET:-opencop-local-dev-idp-client-secret}
@@ -143,7 +147,9 @@ services:
       args:
         OPENCOP_BASE_IMAGE: opencop_base
         MODULE_DIR: connect
-        RUNTIME_STAGE: runtime-glibc
+        # JavaCV's FFmpeg libraries need these at stream open, after the
+        # health check passes; opencop-java's docker-build.sh passes the same.
+        RUNTIME_EXTRA_PACKAGES: libdrm2 libva2 libva-drm2
         JAVA_NATIVE_ACCESS_OPTIONS: --enable-native-access=ALL-UNNAMED
     user: root
     restart: unless-stopped
@@ -252,6 +258,7 @@ services:
       context: ../frontend
       dockerfile: docker/Dockerfile
       args:
+        APP_VERSION: "0.7.0-oss"
         BUILD_MODE: default
     restart: unless-stopped
     networks: [opencop-demo]
@@ -272,9 +279,11 @@ services:
     build:
       context: .
       dockerfile_inline: |
-        FROM bluenviron/mediamtx:1.18.2 AS mediamtx
-        FROM alpine:3.20
-        RUN apk add --no-cache ca-certificates ffmpeg
+        FROM bluenviron/mediamtx:1.21.3@sha256:59e43552f3be43695b70c19424dc2a42fcec18075f88d91561a24ac5d70a586c AS mediamtx
+        FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+        RUN apt-get update \
+         && apt-get install -y --no-install-recommends ffmpeg \
+         && rm -rf /var/lib/apt/lists/*
         COPY --from=mediamtx /mediamtx /mediamtx
     entrypoint: ["/bin/sh", "-ec"]
     command:
@@ -299,7 +308,7 @@ services:
       - traefik.http.routers.mediamtx-streams.service=mediamtx-hls
       - traefik.http.services.mediamtx-hls.loadbalancer.server.port=8888
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 8888 && nc -z 127.0.0.1 9997"]
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8888 && </dev/tcp/127.0.0.1/9997"]
       interval: 5s
       timeout: 2s
       retries: 30
@@ -349,7 +358,7 @@ services:
     networks: [opencop-demo]
 
   traefik:
-    image: traefik:v3.6
+    image: traefik:v3.7
     restart: unless-stopped
     # Do not expose the stack until the promised demo login and the default
     # map content exist. These edges also mark demo-user-init and
@@ -492,10 +501,7 @@ services:
       retries: 30
 
   azurite:
-    # TODO(security): adopt an upstream image with the CVE-2026-111497 fix.
-    # Verify the embedded Node runtime before updating this pin.
-    # Advisory: https://nodejs.org/en/blog/vulnerability/october-2026-security-releases
-    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    image: mcr.microsoft.com/azure-storage/azurite:3.38.0
     restart: unless-stopped
     ports:
       - "127.0.0.1:10000:10000"
@@ -510,7 +516,7 @@ services:
       retries: 30
 
   vault:
-    image: openbao/openbao:2.6.0
+    image: openbao/openbao:2.7.2
     restart: unless-stopped
     command: ["bao", "server", "-config=/openbao/config/demo.hcl"]
     volumes:
@@ -530,7 +536,7 @@ services:
       start_period: 2s
 
   vault-seed:
-    image: openbao/openbao:2.6.0
+    image: openbao/openbao:2.7.2
     depends_on:
       vault:
         condition: service_healthy
@@ -606,7 +612,7 @@ configs:
       ui            = false
       api_addr      = "http://127.0.0.1:8200"
       cluster_addr  = "http://127.0.0.1:8201"
-      # Raft replaces the file backend, which OpenBao 2.6 deprecates. Raft
+      # Raft replaces the file backend, which OpenBao 2.7 removed. Raft
       # needs a cluster address; the loopback one keeps this single node's
       # stored peer entry valid when the container is recreated. Like the key,
       # node_id must not change without `docker compose down -v`. The path is
@@ -1051,19 +1057,29 @@ configs:
       trap 'forward_signal INT' INT
       trap 'forward_signal HUP' HUP
 
-      # The URL goes in through the environment: awk -v would process backslash
-      # escapes in it, so a URL containing one would no longer match ffmpeg's output
-      # and would be logged unredacted.
-      REDACT_SOURCE="$$SOURCE_URL" awk -v kind="$$SOURCE_KIND" '
-      {
-        line = $$0
-        source = ENVIRON["REDACT_SOURCE"]
-        while ((pos = index(line, source)) > 0) {
-          line = substr(line, 1, pos - 1) "<redacted " kind " URL>" substr(line, pos + length(source))
-        }
-        print line
+      # Redacts the source URL from ffmpeg's stderr one line at a time. This is a
+      # shell loop rather than awk: Debian's mawk reads a pipe in blocks, so ffmpeg's
+      # warnings would reach the MediaMTX log only when ffmpeg exits. The URL is
+      # quoted inside the patterns, so it matches literally, backslashes included.
+      redact_source_url() {
+        while IFS= read -r line || [ -n "$$line" ]; do
+          redacted=""
+          while :; do
+            case "$$line" in
+              *"$$SOURCE_URL"*)
+                redacted="$$redacted$${line%%"$$SOURCE_URL"*}<redacted $$SOURCE_KIND URL>"
+                line="$${line#*"$$SOURCE_URL"}"
+                ;;
+              *)
+                break
+                ;;
+            esac
+          done
+          printf '%s\n' "$$redacted$$line"
+        done
       }
-      ' <"$$fifo" >&2 &
+
+      redact_source_url <"$$fifo" >&2 &
       redactor_pid=$$!
 
       # How long ffmpeg probes the input. RTSP's SDP answers most of it up front, so a long budget costs
@@ -1223,23 +1239,33 @@ configs:
           except OSError as error:
               raise TransientRequestError(f"transport failure contacting {url}: {error}") from error
 
-      def get_admin_token(*, request_fn=request):
+      def get_admin_token(*, request_fn=request, sleep_fn=time.sleep):
           token_body = urllib.parse.urlencode({
               "grant_type": "password",
               "client_id": "admin-cli",
               "username": "admin",
               "password": "admin",
           }).encode()
-          _, raw_token, _ = request_fn(
-              f"{KEYCLOAK}/realms/master/protocol/openid-connect/token",
-              data=token_body,
-              headers={"Content-Type": "application/x-www-form-urlencoded"},
-              method="POST",
-          )
-          return json.loads(raw_token)["access_token"]
 
-      def ensure_keycloak_client(client_id, client_secret, *, request_fn=request):
-          admin_headers = {"Authorization": f"Bearer {get_admin_token(request_fn=request_fn)}"}
+          def request_token():
+              _, raw_token, _ = request_fn(
+                  f"{KEYCLOAK}/realms/master/protocol/openid-connect/token",
+                  data=token_body,
+                  headers={"Content-Type": "application/x-www-form-urlencoded"},
+                  method="POST",
+              )
+              return json.loads(raw_token)["access_token"]
+
+          try:
+              return request_token()
+          except TransientRequestError:
+              print("[demo-user-init] transient Keycloak token failure, retrying in 2 seconds")
+              sleep_fn(2)
+              return request_token()
+
+      def ensure_keycloak_client(client_id, client_secret, *, request_fn=request, sleep_fn=time.sleep):
+          token = get_admin_token(request_fn=request_fn, sleep_fn=sleep_fn)
+          admin_headers = {"Authorization": f"Bearer {token}"}
           search_url = (
               f"{KEYCLOAK}/admin/realms/master/clients?"
               + urllib.parse.urlencode({"clientId": client_id})
@@ -1291,8 +1317,9 @@ configs:
           )
           print(f"[demo-user-init] created Keycloak client: {client_id}")
 
-      def ensure_keycloak_user(username, password, email, *, request_fn=request):
-          admin_headers = {"Authorization": f"Bearer {get_admin_token(request_fn=request_fn)}"}
+      def ensure_keycloak_user(username, password, email, *, request_fn=request, sleep_fn=time.sleep):
+          token = get_admin_token(request_fn=request_fn, sleep_fn=sleep_fn)
+          admin_headers = {"Authorization": f"Bearer {token}"}
           search_url = (
               f"{KEYCLOAK}/admin/realms/master/users?"
               + urllib.parse.urlencode({"username": username, "exact": "true"})
@@ -1512,12 +1539,14 @@ configs:
               client_id,
               client_secret,
               request_fn=request_fn,
+              sleep_fn=sleep_fn,
           )
           subject = ensure_keycloak_user(
               username,
               password,
               email,
               request_fn=request_fn,
+              sleep_fn=sleep_fn,
           )
           ensure_scim_user(
               subject,

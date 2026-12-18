@@ -11,7 +11,7 @@ export function ArchivedBadge() {
         <Flex align="center" gap={1} color="fg.muted">
             <FaArchive size={9} aria-hidden={true} />
             <Text fontSize="2xs" letterSpacing="wider">
-                {t("resourceTable.archivedBadge")}
+                {t("ui:resourceTable.archivedBadge")}
             </Text>
         </Flex>
     );

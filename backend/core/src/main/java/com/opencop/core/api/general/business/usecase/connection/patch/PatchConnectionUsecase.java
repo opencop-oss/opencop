@@ -16,10 +16,11 @@ import com.opencop.core.api.general.business.usecase.connection.integration.Conn
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.authorization.ConnectionAuthorization;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.usecase.connection.patch.PatchConnection;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -39,7 +40,7 @@ public class PatchConnectionUsecase implements PatchConnection {
   private final ConnectionMetadataPatchPolicy policy;
   private final ConnectionIntegrationSelection integrationSelection;
   private final Map<TransportKind, ConnectionProtocolPatch> protocolPatches;
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   private final TransactionTemplate transactionTemplate;
   private final AuditRecorder auditRecorder;
   private final DataSourceAuditProjection projection;
@@ -50,7 +51,7 @@ public class PatchConnectionUsecase implements PatchConnection {
       ConnectionMetadataPatchPolicy policy,
       ConnectionIntegrationSelection integrationSelection,
       List<ConnectionProtocolPatch> protocolPatches,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       TransactionTemplate transactionTemplate,
       AuditRecorder auditRecorder,
       DataSourceAuditProjection projection) {
@@ -148,7 +149,7 @@ public class PatchConnectionUsecase implements PatchConnection {
 
   private void publishReconciliationNudge(UUID sourceId) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Connection patch for source {} was persisted, but Postgres reconciliation nudge failed: {}",

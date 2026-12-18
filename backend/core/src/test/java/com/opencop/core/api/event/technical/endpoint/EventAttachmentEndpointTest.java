@@ -19,14 +19,20 @@ import com.opencop.core.api.event.ports.business.usecase.attachment.CreateEventA
 import com.opencop.core.api.event.ports.business.usecase.attachment.DeleteEventAttachment;
 import com.opencop.core.api.event.ports.business.usecase.attachment.DeleteEventAttachmentCommand;
 import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentType;
+import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentUpload;
+import com.opencop.core.api.event.ports.business.usecase.attachment.EventAttachmentUpload.ThumbnailUpload;
 import com.opencop.core.api.event.ports.business.usecase.attachment.GetEventAttachment;
 import com.opencop.core.api.event.ports.business.usecase.attachment.GetEventAttachmentCommand;
+import com.opencop.core.api.event.ports.business.usecase.attachment.StartEventAttachmentUploadCommand;
+import com.opencop.core.api.event.ports.business.usecase.attachment.StartEventAttachmentUploadCommand.PlannedFile;
+import com.opencop.core.api.event.ports.business.usecase.attachment.UploadEventAttachment;
 import com.opencop.core.api.general.ports.usecase.media.AttachmentView;
 import com.opencop.core.api.general.ports.usecase.media.PrepareAttachmentStream;
 import com.opencop.core.api.general.technical.gateway.authorization.AuthorizationService;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUrlRecord;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.model.media.StreamKind;
@@ -42,6 +48,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -56,6 +63,7 @@ class EventAttachmentEndpointTest {
   @Mock private EventAuthorizationPolicy eventAuth;
   @Mock private AuthorizationService authz;
   @Mock private PrepareAttachmentStream prepareAttachmentStream;
+  @Mock private UploadEventAttachment uploadEventAttachment;
 
   private EventAttachmentEndpoint endpoint;
   private ReturningCreateAttachment createUsecase;
@@ -91,7 +99,11 @@ class EventAttachmentEndpointTest {
             new EventAttachmentPolicy(eventAuth, eventAttachmentRepository, authz, 20));
     endpoint =
         new EventAttachmentEndpoint(
-            createRegistry, getRegistry, deleteRegistry, prepareAttachmentStream);
+            createRegistry,
+            getRegistry,
+            deleteRegistry,
+            prepareAttachmentStream,
+            uploadEventAttachment);
   }
 
   @Test
@@ -205,6 +217,48 @@ class EventAttachmentEndpointTest {
     verify(eventAttachmentRepository, never()).delete(any(), any(), any());
   }
 
+  @Test
+  void startUpload_passesThePlannedFilesAndAnswersCreated() {
+    var upload =
+        new EventAttachmentUpload(
+            UUID.randomUUID(),
+            "https://blob/a.pdf?sp=c",
+            "application/pdf",
+            new ThumbnailUpload(UUID.randomUUID(), "https://blob/t.webp?sp=c", "image/webp"));
+    when(uploadEventAttachment.start(any())).thenReturn(upload);
+
+    var response =
+        endpoint.startUpload(
+            principal(),
+            SOURCE_ID,
+            OBJECT_ID,
+            new EventAttachmentEndpoint.StartUploadRequest(
+                "a.pdf", 10L, new EventAttachmentEndpoint.PlannedFileRequest("t.webp", 2L)));
+
+    assertEquals(HttpStatus.CREATED, response.getStatusCode());
+    assertEquals(upload, response.getBody());
+    var command = ArgumentCaptor.forClass(StartEventAttachmentUploadCommand.class);
+    verify(uploadEventAttachment).start(command.capture());
+    assertEquals(new PlannedFile("a.pdf", 10L), command.getValue().original());
+    assertEquals(new PlannedFile("t.webp", 2L), command.getValue().thumbnail());
+  }
+
+  @Test
+  void startUpload_withoutSize_throws400() {
+    var ex =
+        assertThrows(
+            GlobalOpenCopException.class,
+            () ->
+                endpoint.startUpload(
+                    principal(),
+                    SOURCE_ID,
+                    OBJECT_ID,
+                    new EventAttachmentEndpoint.StartUploadRequest("a.pdf", null, null)));
+
+    assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
+    verify(uploadEventAttachment, never()).start(any());
+  }
+
   private static OpenCopPrincipal principal() {
     return com.opencop.core.sdk.component.security.TestPrincipals.oidcPrincipal(USER_ID);
   }
@@ -236,7 +290,8 @@ class EventAttachmentEndpointTest {
         "image/jpeg",
         null,
         null,
-        MediaUsage.EVENT_DETAIL);
+        MediaUsage.EVENT_DETAIL,
+        MediaStatus.READY);
   }
 
   private static MediaUrlRecord urlRecord(UUID id, String url) {

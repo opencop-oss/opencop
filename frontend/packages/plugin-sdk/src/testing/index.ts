@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export { createTestHost, validatePlugin } from "./plugin-test-host.ts";
+export { heldIn } from "./test-host.tsx";
 export type {
     PluginCheckOptions,
     PluginProblem,

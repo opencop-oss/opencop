@@ -3,120 +3,158 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import type { Element } from "@opencop/elements";
-import type {
-    DetailsEditFormContribution,
-    DetailsInfoSectionContribution,
-    DetailsPosition,
+import {
+    COORDINATE_ROW_LAYOUT,
+    INFO_SECTION_LAYOUT,
+    type DetailsEditFormContribution,
+    type DetailsInfoSectionContribution,
+    type DetailsPosition,
 } from "@opencop/contributions";
 import {
-    createDetailsRegistry,
+    contributionsIn,
     type DetailsSnapshot,
     type ResolvedDetailsHeader,
+    type ResolvedEntry,
 } from "@opencop/contributions/host";
-import { hostContainment } from "~/features/contributions/contribution-guard";
+import type { DetailsRegistry, Host } from "@opencop/contributions/host";
+import { useAppHost } from "./HostContext";
+import { ownsElement } from "./element-type-registry";
 
-/**
- * The app's details-panel registries: the one instance of `createDetailsRegistry`, on
- * the host's containment, and the hooks the panel reads it through.
+/*
+ * An element whose type no owner holds (`ownsElement`) gets the host's own presentation only:
+ * no owner's header, rows, forms or sections, which may assume the type's class.
  */
-export const detailsRegistry = createDetailsRegistry({ containment: hostContainment });
-const details = detailsRegistry;
 
 export type { ResolvedDetailsHeader };
 
-/** Contribute a header presentation, owned by `owner`. */
-export const registerDetailsHeader = details.registerHeader;
-/** Contribute a details position, owned by `owner`. */
-export const registerDetailsPosition = details.registerPosition;
-/** Contribute edit-form inputs, owned by `owner`. */
-export const registerDetailsEditForm = details.registerEditForm;
-/** Contribute an information section, owned by `owner`. */
-export const registerDetailsInfoSection = details.registerInfoSection;
-
-export const resolveDetailsHeader = (type: string, snapshot?: DetailsSnapshot) =>
-    details.resolveHeader(type, snapshot);
+export const resolveDetailsHeader = (host: Host, type: string, snapshot?: DetailsSnapshot) =>
+    host.registries.details.resolveHeader(type, snapshot);
 
 /**
- * The contributed position for `element`: `undefined` when no registration
- * applies to its type (the host's default then decides), `null` when one applies
- * and shows no row.
+ * A Coordinates row to show: the host's own row (`{ host: "position" }`, a point geometry's
+ * position), or a contributed row's value under its stored id.
  */
-export function resolveDetailsPosition(element: Element): DetailsPosition | null | undefined {
-    return details.resolvePosition(element.type)?.position(element);
+export type CoordinateRow =
+    | { readonly host: "position" }
+    | { readonly id: string; readonly row: DetailsPosition };
+
+/** The host's own Coordinates rows, from `COORDINATE_ROW_LAYOUT`. */
+const HOST_COORDINATE_ROWS: readonly CoordinateRow[] = COORDINATE_ROW_LAYOUT.layout.map(
+    ({ item }) => ({ host: item }),
+);
+
+/**
+ * The Coordinates rows for `element`, in order: every contributed row that applies, or, when
+ * none does, the host's own row. Computed on every call, because the element's geometry
+ * changes in place.
+ */
+export function coordinateRowsFor(
+    host: Host,
+    element: Element,
+    snapshot?: DetailsSnapshot,
+): readonly CoordinateRow[] {
+    if (!ownsElement(host, element)) return HOST_COORDINATE_ROWS;
+    const rows = contributionsIn(
+        host.registries.details.resolveCoordinateRows(element.type, snapshot),
+    ).flatMap((contribution) => {
+        const row = contribution.row(element);
+        return row ? [{ id: contribution.id, row }] : [];
+    });
+    return rows.length > 0 ? rows : HOST_COORDINATE_ROWS;
 }
 
 /** The type's edit forms, by `order`. */
-export const resolveDetailsEditForms = (type: string, snapshot?: DetailsSnapshot) =>
-    details.resolveEditForms(type, snapshot);
+export const resolveDetailsEditForms = (host: Host, type: string, snapshot?: DetailsSnapshot) =>
+    host.registries.details.resolveEditForms(type, snapshot);
 /** The type's information sections, by `order`. */
-export const resolveDetailsInfoSections = (type: string, snapshot?: DetailsSnapshot) =>
-    details.resolveInfoSections(type, snapshot);
+export const resolveDetailsInfoSections = (host: Host, type: string, snapshot?: DetailsSnapshot) =>
+    host.registries.details.resolveInfoSections(type, snapshot);
 
-function useDetailsSnapshot(): DetailsSnapshot {
-    return useSyncExternalStore(details.subscribe, details.getSnapshot);
+function useDetails(): {
+    readonly host: Host;
+    readonly details: DetailsRegistry;
+    readonly all: DetailsSnapshot;
+} {
+    const host = useAppHost();
+    const { details } = host.registries;
+    const all = useSyncExternalStore(details.subscribe, details.getSnapshot);
+    return { host, details, all };
 }
 
-/** The header presentation for `element`'s type. */
+const HOST_HEADER: ResolvedDetailsHeader = {};
+
+/** The header presentation for `element`'s type; the host's default for one its owner does not hold. */
 export function useDetailsHeader(element: Element): ResolvedDetailsHeader {
-    const all = useDetailsSnapshot();
+    const { host, details, all } = useDetails();
     const { type } = element;
-    return useMemo(() => details.resolveHeader(type, all), [all, type]);
+    const owned = ownsElement(host, element);
+    return useMemo(
+        () => (owned ? details.resolveHeader(type, all) : HOST_HEADER),
+        [details, all, type, owned],
+    );
 }
 
 /**
- * The position the Coordinates row shows for `element`: a contributed one, `null`
- * for no row, or `undefined` where the host's default applies. Computed on every
- * render, because the element's geometry changes in place.
+ * The Coordinates rows for `element` ({@link coordinateRowsFor}); without an element, the
+ * host's own row. Computed on every render, because the element's geometry changes in place.
  */
-export function useDetailsPosition(
-    element: Element | undefined,
-): DetailsPosition | null | undefined {
-    const all = useDetailsSnapshot();
-    const type = element?.type;
-    const contribution = useMemo(
-        () => (type === undefined ? undefined : details.resolvePosition(type, all)),
-        [all, type],
-    );
-    return element ? contribution?.position(element) : undefined;
+export function useDetailsCoordinateRows(element: Element | undefined): readonly CoordinateRow[] {
+    const { host, all } = useDetails();
+    return element ? coordinateRowsFor(host, element, all) : HOST_COORDINATE_ROWS;
 }
 
-/** The edit forms for `element`'s type, by order. */
+const NO_EDIT_FORMS: readonly DetailsEditFormContribution[] = [];
+
+/** The edit forms for `element`'s type, by order; none for one its owner does not hold. */
 export function useDetailsEditForms(element: Element): readonly DetailsEditFormContribution[] {
-    const all = useDetailsSnapshot();
+    const { host, details, all } = useDetails();
     const { type } = element;
-    return useMemo(() => details.resolveEditForms(type, all), [all, type]);
+    const owned = ownsElement(host, element);
+    return useMemo(
+        () => (owned ? details.resolveEditForms(type, all) : NO_EDIT_FORMS),
+        [details, all, type, owned],
+    );
 }
 
-/** The information sections for `element`'s type, by order; none without an element. */
+/**
+ * The Information tab for `element`'s type: the tab's own sections, by id, and the
+ * contributed ones, laid out by `INFO_SECTION_LAYOUT`. Without an element, the tab's own
+ * sections alone.
+ */
 export function useDetailsInfoSections(
     element: Element | undefined,
-): readonly DetailsInfoSectionContribution[] {
-    const all = useDetailsSnapshot();
-    const type = element?.type;
+): readonly ResolvedEntry<DetailsInfoSectionContribution>[] {
+    const { host, details, all } = useDetails();
+    // An element its owner does not hold gets the tab's own sections alone, as no element does.
+    const type = element && ownsElement(host, element) ? element.type : undefined;
     return useMemo(
-        () => (type === undefined ? [] : details.resolveInfoSections(type, all)),
-        [all, type],
+        () =>
+            type === undefined
+                ? INFO_SECTION_LAYOUT.layout.map(({ item }) => ({ host: item }))
+                : details.resolveInfoSections(type, all),
+        [details, all, type],
     );
 }
 
 /** Every registration across the surfaces, by identity, for tests that check what a disposal removed. */
-export function getDetailsSurfaceEntries(): readonly object[] {
+export function getDetailsSurfaceEntries(host: Host): readonly object[] {
+    const { details } = host.registries;
     return [
         ...details.getSnapshot().headers,
-        ...details.getSnapshot().positions,
+        ...details.getSnapshot().coordinateRows,
         ...details.getSnapshot().editForms,
         ...details.getSnapshot().infoSections,
     ];
 }
 
 /** Every registration, for tests that assert disposal empties the surfaces. */
-export function getDetailsSurfaceCounts(): Record<
-    "headers" | "positions" | "editForms" | "infoSections",
-    number
-> {
+export function getDetailsSurfaceCounts(
+    host: Host,
+): Record<"headers" | "coordinateRows" | "editForms" | "infoSections", number> {
+    const { details } = host.registries;
     return {
         headers: details.getSnapshot().headers.length,
-        positions: details.getSnapshot().positions.length,
+        coordinateRows: details.getSnapshot().coordinateRows.length,
         editForms: details.getSnapshot().editForms.length,
         infoSections: details.getSnapshot().infoSections.length,
     };

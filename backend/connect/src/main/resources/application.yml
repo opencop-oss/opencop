@@ -50,6 +50,42 @@ opencop:
       initial-delay: ${OPENCOP_CONNECT_PERIODIC_DATA_SOURCE_RESTART_INITIAL_DELAY:12h}
     runtime:
       status-ttl: ${OPENCOP_CONNECT_RUNTIME_STATUS_TTL:90s}
+    behavior:
+      # How long one attempt of an integration's on-connect action may run, such as a call to its
+      # upstream system, before it is abandoned and tried again on the next trigger. An action may
+      # declare its own time limit instead.
+      action-timeout: ${OPENCOP_CONNECT_BEHAVIOR_ACTION_TIMEOUT:30s}
+      # The longest any attempt may run: a declared time limit above it is cut to it, with a
+      # warning at startup. Must not be less than action-timeout.
+      action-timeout-max: ${OPENCOP_CONNECT_BEHAVIOR_ACTION_TIMEOUT_MAX:5m}
+    tasks:
+      # Work an integration asks for on a connection, such as fetching a file from its upstream,
+      # runs on the instance running the connection, while it is connected. A stored task wakes
+      # that instance at once through Postgres NOTIFY; the sweep catches a lost wake-up, a task
+      # whose retry delay ended, and one whose claim ran out under an instance that stopped.
+      # Durations below must be positive and counts at least 1, or Connect does not start.
+      sweep-interval: ${OPENCOP_CONNECT_TASKS_SWEEP_INTERVAL:30s}
+      # The longest one attempt may run before it is interrupted and retried. A handler may ask
+      # for less; one asking for more is cut to it, with a warning at startup.
+      time-limit: ${OPENCOP_CONNECT_TASKS_TIME_LIMIT:15m}
+      # Attempts a task gets before its handler gives it up and the task is deleted. A handler may
+      # ask for fewer, never more.
+      max-attempts: ${OPENCOP_CONNECT_TASKS_MAX_ATTEMPTS:5}
+      # A failed attempt waits backoff-base, doubled after each further failure, up to
+      # backoff-max, which must not be less than backoff-base.
+      backoff-base: ${OPENCOP_CONNECT_TASKS_BACKOFF_BASE:30s}
+      backoff-max: ${OPENCOP_CONNECT_TASKS_BACKOFF_MAX:10m}
+      # Tasks running at once: per connection, and across this instance.
+      per-connection: ${OPENCOP_CONNECT_TASKS_PER_CONNECTION:2}
+      per-instance: ${OPENCOP_CONNECT_TASKS_PER_INSTANCE:16}
+      # How long a claim outlasts a last attempt and its give-up (twice time-limit) before another
+      # instance may take the task over; at least 15s, as each may take 5s past its time limit to
+      # stop. An instance starting again under the same name, as a restarted container does, hands
+      # back its earlier run's claims at once.
+      claim-margin: ${OPENCOP_CONNECT_TASKS_CLAIM_MARGIN:1m}
+      # How long a task's write on its connection's socket may run. A write still running then,
+      # its upstream no longer reading, holds every other write back, so the connection restarts.
+      send-timeout: ${OPENCOP_CONNECT_TASKS_SEND_TIMEOUT:30s}
     desired-state:
       # Availability-first during desired-state Postgres outages: keep existing socket connections
       # running, then apply any missed stop/delete/reassignment intent once reads recover.
@@ -69,6 +105,7 @@ opencop:
       # reconciler tick (see opencop.connect.reconciliation.interval) for restart epochs
       # and desired-state changes — slower (recovery within reconciler interval rather than
       # <1s) but independent of LISTEN/NOTIFY behaving correctly in this environment.
+      # Connection tasks then wait for the task sweep (opencop.connect.tasks.sweep-interval).
       enabled: ${OPENCOP_CONNECT_NUDGE_ENABLED:true}
     rtsp-klv:
       # Connector-wide RTSP policy. These values are intentionally not stored in each
@@ -90,6 +127,9 @@ opencop:
     account-name: ${cloud.blob.account-name}
     account-key: ${cloud.blob.account-key}
     endpoint: ${cloud.blob.endpoint}
+    # Where connections keep their sources' media, such as the files their tasks attach to objects.
+    media:
+      container-name: ${MEDIA_BLOB_CONTAINER:opencop-common}
 
   messaging-broker:
     provider: ${MESSAGING_BROKER_PROVIDER}

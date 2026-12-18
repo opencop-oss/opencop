@@ -1,6 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import { SHAPE_DECODERS } from "./shape-decoders";
 import { LuRadius } from "react-icons/lu";
 import {
     MdArrowOutward,
@@ -10,10 +11,13 @@ import {
 } from "react-icons/md";
 import { RxAngle } from "react-icons/rx";
 import { TbPointFilled } from "react-icons/tb";
-import type { ContributionContext, ElementMapper } from "@opencop/contributions";
+import {
+    translationsFrom,
+    type ContributionContext,
+    type ElementMapper,
+} from "@opencop/contributions";
 import { lineSpec, pointSpec, shapeSpec } from "./style-specs";
-import { kits } from "@opencop/tools";
-import { ELEMENT_STORE_ID } from "@opencop/tools";
+import { ELEMENT_STORE_ID, kits, type StyleSpec } from "@opencop/tools";
 import type { Element } from "@opencop/elements";
 import { AngleMapper } from "./mappers/AngleMapper";
 import { ArrowMapper } from "./mappers/ArrowMapper";
@@ -47,8 +51,6 @@ import { AngleMenuBlock } from "./AngleMenuBlock";
  * the shape slice of the renderer list, the built-in edit handlers).
  */
 
-const SHAPES = "shapes";
-
 /** Every element type this subject draws, for the contributions they all share. */
 const SHAPE_TYPES = [
     "point",
@@ -75,88 +77,109 @@ function shapeMapper<E extends Element, S>(
         selector: mapper.selector,
         map: (element, state) => mapper.map(element, state),
         preview: (element) => shapePreview(draw, element),
-        textSetting: { labelKey: `mapSettings.textLabels.${mapper.type}`, order: textOrder },
+        textSetting: {
+            labelKey: `shapes:mapSettings.textLabels.${mapper.type}`,
+            placement: { order: textOrder },
+        },
     };
 }
 
-export function installShapes(ctx: ContributionContext): void {
-    ctx.registerTool({
+/** The shapes' draw tools, in the draw strip's order. */
+const SHAPE_TOOLS = [
+    {
         id: "pointTool",
+        type: "point",
         label: "point",
         shortcut: "p",
         icon: TbPointFilled,
-        group: SHAPES,
-        order: 10,
-        produces: { store: ELEMENT_STORE_ID, type: "point" },
-        style: pointSpec,
         draw: kits.point,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "lineTool",
+        type: "line",
         label: "line",
         shortcut: "l",
         icon: MdOutlinePolyline,
-        group: SHAPES,
-        order: 20,
-        produces: { store: ELEMENT_STORE_ID, type: "line" },
-        style: lineSpec,
         draw: kits.line,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "arrowTool",
+        type: "arrow",
         label: "arrow",
         shortcut: "a",
         icon: MdArrowOutward,
-        group: SHAPES,
-        order: 30,
-        produces: { store: ELEMENT_STORE_ID, type: "arrow" },
-        style: lineSpec,
         draw: kits.arrow,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "angleTool",
+        type: "angle",
         label: "angle",
         shortcut: "n",
         icon: RxAngle,
-        group: SHAPES,
-        order: 40,
-        produces: { store: ELEMENT_STORE_ID, type: "angle" },
-        style: lineSpec,
         draw: kits.angle,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "polygonTool",
+        type: "polygon",
         label: "polygon",
         shortcut: "g",
         icon: MdOutlineHexagon,
-        group: SHAPES,
-        order: 50,
-        produces: { store: ELEMENT_STORE_ID, type: "polygon" },
-        style: shapeSpec,
         draw: kits.polygon,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "circleTool",
+        type: "circle",
         label: "circle",
         shortcut: "c",
         icon: LuRadius,
-        group: SHAPES,
-        order: 60,
-        produces: { store: ELEMENT_STORE_ID, type: "circle" },
-        style: shapeSpec,
         draw: kits.circle,
-    });
-    ctx.registerTool({
+    },
+    {
         id: "rectangleTool",
+        type: "rectangle",
         label: "rectangle",
+        shortcut: undefined,
         icon: MdOutlineRectangle,
-        group: SHAPES,
-        order: 65,
-        produces: { store: ELEMENT_STORE_ID, type: "rectangle" },
-        style: shapeSpec,
         draw: kits.rectangle,
+    },
+] as const;
+
+/**
+ * The formatting bar's inputs per shape type, for whatever session draws or edits one. The
+ * ellipse has none: it has no draw tool, and the toolbar has never offered it inputs.
+ */
+const SHAPE_STYLES: Readonly<Record<string, readonly StyleSpec[]>> = {
+    point: pointSpec,
+    line: lineSpec,
+    arrow: lineSpec,
+    angle: lineSpec,
+    polygon: shapeSpec,
+    circle: shapeSpec,
+    rectangle: shapeSpec,
+};
+
+export function installShapes(ctx: ContributionContext): void {
+    for (const bundle of translationsFrom(
+        import.meta.glob("./locales/*/*.json", { eager: true, import: "default" }),
+    ))
+        ctx.registerTranslations(bundle);
+    // Each tool, and its toolbar button under the same short id, in the draw strip.
+    SHAPE_TOOLS.forEach(({ id, type, label, shortcut, icon, draw }, order) => {
+        ctx.registerTool({ id, produces: { store: ELEMENT_STORE_ID, type }, draw });
+        ctx.registerToolbarItem({
+            id,
+            toolId: id,
+            label,
+            labelKey: `shapes:toolbar.${id}`,
+            icon,
+            shortcut,
+            placement: { order },
+        });
     });
 
+    // Each type's decoders, and the formatting bar's inputs for the types the toolbar draws.
+    for (const decoders of SHAPE_DECODERS)
+        ctx.registerElementType({ ...decoders, style: SHAPE_STYLES[decoders.type] });
     ctx.registerElementMapper(shapeMapper(new PointMapper(), drawPointPreview, 80));
     ctx.registerElementMapper(shapeMapper(new LineMapper(), drawOpenPathPreview, 90));
     ctx.registerElementMapper(shapeMapper(new ArrowMapper(), drawArrowPreview, 50));
@@ -168,57 +191,55 @@ export function installShapes(ctx: ContributionContext): void {
     ctx.registerElementMapper(shapeMapper(new EllipseMapper(), drawClosedPathPreview, 30));
 
     // The details panel: glyphs where the host's default (a circle for a point
-    // geometry, else a rectangle) is not the shape's own; positions for shapes
-    // that are not a single point; geometry inputs for the shapes that have them.
+    // geometry, else a rectangle) is not the shape's own; coordinate rows for
+    // shapes that are not a single point; geometry inputs for the shapes that have them.
     ctx.registerDetailsHeader({ type: "point", typeIcon: PointGlyph });
     ctx.registerDetailsHeader({ type: "line", typeIcon: LineGlyph });
     ctx.registerDetailsHeader({ type: "polygon", typeIcon: PolygonGlyph });
     ctx.registerDetailsHeader({ type: "ellipse", typeIcon: EllipseGlyph });
     ctx.registerDetailsHeader({ type: "arrow", typeIcon: ArrowGlyph });
-    ctx.registerDetailsPosition({ type: "arrow", position: arrowPosition });
+    ctx.registerDetailsCoordinateRow({ id: "middle", type: "arrow", row: arrowPosition });
     for (const type of ["circle", "ellipse"]) {
-        ctx.registerDetailsPosition({ type, position: centerPosition });
+        ctx.registerDetailsCoordinateRow({ id: "center", type, row: centerPosition });
     }
     // The map's right-click menu: drop a point where it was opened, and an
     // angle's reading with a choice of angle unit.
     ctx.registerContextMenuItem({
-        id: "opencop.shapes.drop-point",
-        order: 10,
+        id: "drop-point",
+        placement: { order: 10 },
         target: { kind: "ground" },
         mutates: true,
-        labelKey: "contextMenu.dropPoint",
+        labelKey: "shapes:contextMenu.dropPoint",
         activate: { toolId: "pointTool", placeAt: true },
     });
     ctx.registerContextMenuItem({
-        id: "opencop.shapes.angle",
-        order: 20,
+        id: "angle",
+        placement: { order: 20 },
         target: { kind: "object", type: "angle" },
         Content: AngleMenuBlock,
     });
 
     for (const type of SHAPE_TYPES) {
         ctx.registerDetailsInfoSection({
-            id: "opencop.shapes.summary",
+            id: "summary",
             type,
-            order: 30,
+            // Under the element's coordinates, before its timestamps.
+            placement: { at: { anchor: "coordinates", side: "after" } },
             Component: ShapeSummary,
         });
     }
     ctx.registerDetailsEditForm({
-        id: "opencop.shapes.circle",
-        order: 10,
+        id: "circle",
         type: "circle",
         Component: CircleEditForm,
     });
     ctx.registerDetailsEditForm({
-        id: "opencop.shapes.arrow",
-        order: 10,
+        id: "arrow",
         type: "arrow",
         Component: ArrowEditForm,
     });
     ctx.registerDetailsEditForm({
-        id: "opencop.shapes.angle",
-        order: 10,
+        id: "angle",
         type: "angle",
         Component: AngleEditForm,
     });

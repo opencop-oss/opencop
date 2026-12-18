@@ -225,6 +225,36 @@ class ReplaceConnectionSetupUsecaseTest {
                         "clientCertificate"));
   }
 
+  /** Naming the integration the connection already binds to moves nothing, so it is not listed. */
+  @Test
+  void leavesOutTheIntegrationWhenTheSetupKeepsTheOneTheConnectionBindsTo() {
+    when(dataSources.findById(SOURCE_ID)).thenReturn(Optional.of(storedTcp(null)));
+    when(setupResolution.resolve(any(ConnectionCreation.Tcp.class), eq(SOURCE_ID)))
+        .thenReturn(resolved());
+    var locked = mock(ConnectionMetadata.class);
+    when(locked.name()).thenReturn("Feed");
+    when(locked.integration()).thenReturn(NATIVE);
+    doAnswer(
+            invocation -> {
+              invocation.<Consumer<ConnectionMetadata>>getArgument(3).accept(locked);
+              return null;
+            })
+        .when(setupPersistence)
+        .replaceAndRestart(eq(SOURCE_ID), any(), eq(USER_ID), any());
+
+    usecase.replace(SOURCE_ID, tcpWithInput(), ACTOR);
+
+    var recorded = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(auditRecorder).record(recorded.capture());
+    assertThat(recorded.getValue().change().details())
+        .hasEntrySatisfying(
+            "fieldsSupplied",
+            supplied ->
+                assertThat(((AuditChange.NameList) supplied).names())
+                    .contains("access", "host")
+                    .doesNotContain("integration"));
+  }
+
   /** A rejected replacement leaves the stored setup alone, so it must leave no row either. */
   @Test
   void recordsNothingForASetupItsResolutionRejects() {

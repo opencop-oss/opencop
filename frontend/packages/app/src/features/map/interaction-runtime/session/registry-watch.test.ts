@@ -2,15 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ToolDescriptor } from "@opencop/tools";
-import { __resetToolRegistry, registerTool } from "~/features/contributions/tool-registry";
+import { kits, type ToolDescriptor } from "@opencop/tools";
+
 import { getInteractionState, type Session } from "./interaction.store";
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import { createInteractionEnvironment } from "~/features/map/interaction-environment";
 import { attachRegistryWatch } from "./registry-watch";
+import { noop } from "lodash";
 
-const fixture: ToolDescriptor = { id: "fixtureTool", label: "fixture", icon: () => null };
-const other: ToolDescriptor = { id: "otherTool", label: "other", icon: () => null };
+import { nativeOwner } from "~/features/contributions/contribution-guard";
+import { subscribeInteraction } from "./interaction.store";
+import { registerTool } from "~/test/registries";
+import { testHost } from "~/test/host";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
+
+const fixture: ToolDescriptor = {
+    id: "fixtureTool",
+    produces: { store: "fixtures" },
+    draw: kits.point,
+};
+const other: ToolDescriptor = {
+    id: "otherTool",
+    produces: { store: "fixtures" },
+    draw: kits.point,
+};
 
 /** A draw session waiting for its first click. */
 function armed(descriptorId: string): Session {
@@ -28,14 +50,12 @@ function armed(descriptorId: string): Session {
 let detach: () => void;
 
 beforeEach(() => {
-    __resetToolRegistry();
     resetInteractionForTest();
-    detach = attachRegistryWatch(createInteractionEnvironment());
+    detach = attachRegistryWatch(rt, createInteractionEnvironment(testHost()));
 });
 
 afterEach(() => {
     detach();
-    __resetToolRegistry();
     resetInteractionForTest();
 });
 
@@ -46,7 +66,7 @@ describe("registry watch", () => {
 
         dispose();
 
-        expect(getInteractionState().session.kind).toBe("idle");
+        expect(getInteractionState(rt).session.kind).toBe("idle");
     });
 
     it("leaves the session alone when a different descriptor is deregistered", () => {
@@ -56,12 +76,39 @@ describe("registry watch", () => {
 
         disposeOther();
 
-        expect(getInteractionState().session).toEqual(armed(fixture.id));
+        expect(getInteractionState(rt).session).toEqual(armed(fixture.id));
+    });
+
+    it("exits a session whose product's pipeline is about to be deregistered, while the tool still resolves", () => {
+        const owner = nativeOwner("opencop.fixture");
+        const removePipeline = testHost().registries.pipelines.register(owner, {
+            id: "drafts",
+            create: () => ({ initialize: noop, dispose: noop }),
+        });
+        const removeTool = testHost().registries.tools.register(owner, {
+            id: "drafter",
+            draw: kits.point,
+            produces: { store: "drafts" },
+        });
+        let toolResolvedAtExit: boolean | undefined;
+        const unsubscribe = subscribeInteraction(rt, ({ session }) => {
+            if (session.kind === "idle")
+                toolResolvedAtExit =
+                    testHost().registries.tools.get("opencop.fixture:drafter") !== undefined;
+        });
+        setSessionForTest(armed("opencop.fixture:drafter"));
+
+        removePipeline();
+
+        expect(getInteractionState(rt).session.kind).toBe("idle");
+        expect(toolResolvedAtExit).toBe(true);
+        unsubscribe();
+        removeTool();
     });
 
     it("does nothing while idle", () => {
         const dispose = registerTool(fixture);
         dispose();
-        expect(getInteractionState().session.kind).toBe("idle");
+        expect(getInteractionState(rt).session.kind).toBe("idle");
     });
 });

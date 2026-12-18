@@ -37,11 +37,12 @@ export function TripControlsContent({
     const progress = duration > 0 ? (elapsed / duration) * 100 : 0;
 
     return (
-        <VStack gap={3} align="stretch">
+        <VStack gap={2} align="stretch">
             {/* Path and Animation Controls */}
-            <Flex gap={3} align="center" flexWrap="wrap">
+            <Flex gap={2} align="center" flexWrap="wrap">
                 {/* Show Path Checkbox */}
                 <Checkbox.Root
+                    size="sm"
                     checked={trip.active}
                     onCheckedChange={(e) => {
                         if (e.checked) {
@@ -54,12 +55,13 @@ export function TripControlsContent({
                     <Checkbox.HiddenInput />
                     <Checkbox.Control />
                     <Checkbox.Label>
-                        <Text fontSize="sm">{t("timeline.showPath")}</Text>
+                        <Text fontSize="xs">{t("timeline.showPath")}</Text>
                     </Checkbox.Label>
                 </Checkbox.Root>
 
                 {/* Animation Toggle - Always visible, but only functional when trip is active */}
                 <Checkbox.Root
+                    size="sm"
                     checked={trip.showAnimation}
                     disabled={!trip.active}
                     opacity={!trip.active ? 0.5 : 1}
@@ -73,7 +75,7 @@ export function TripControlsContent({
                     <Checkbox.HiddenInput />
                     <Checkbox.Control />
                     <Checkbox.Label>
-                        <Text fontSize="sm">{t("timeline.showAnimation")}</Text>
+                        <Text fontSize="xs">{t("timeline.showAnimation")}</Text>
                     </Checkbox.Label>
                 </Checkbox.Root>
 
@@ -115,7 +117,7 @@ export function TripControlsContent({
             {trip.showAnimation && (
                 <>
                     {/* Time Scrubber */}
-                    <VStack gap={2} align="stretch">
+                    <VStack gap={1.5} align="stretch">
                         <Slider.Root
                             value={[progress]}
                             min={0}
@@ -128,8 +130,8 @@ export function TripControlsContent({
                             }}
                         >
                             <Slider.Control position="relative">
-                                <Slider.Track bg="whiteAlpha.300" h="6px">
-                                    <Slider.Range bg="blue.400" />
+                                <Slider.Track h="6px">
+                                    <Slider.Range />
                                 </Slider.Track>
 
                                 {/* Waypoint tick marks */}
@@ -151,13 +153,7 @@ export function TripControlsContent({
                                     );
                                 })}
 
-                                <Slider.Thumbs
-                                    w="12px"
-                                    h="12px"
-                                    bg="blue.400"
-                                    borderRadius="full"
-                                    cursor="pointer"
-                                />
+                                <Slider.Thumbs w="12px" h="12px" cursor="pointer" />
                             </Slider.Control>
                         </Slider.Root>
 
@@ -172,7 +168,7 @@ export function TripControlsContent({
                             <Flex gap={1} align="center" justify="center">
                                 {/* Previous Waypoint */}
                                 <IconButton
-                                    size="xs"
+                                    size="panelIcon"
                                     aria-label={t("playback.previousWaypoint")}
                                     onClick={() => trip.goToPreviousWaypoint()}
                                 >
@@ -181,7 +177,7 @@ export function TripControlsContent({
 
                                 {/* Decrease Speed */}
                                 <IconButton
-                                    size="xs"
+                                    size="panelIcon"
                                     aria-label={t("playback.slowDown")}
                                     onClick={() => trip.decreaseSpeed()}
                                     disabled={trip.speed === 2}
@@ -191,7 +187,7 @@ export function TripControlsContent({
 
                                 {/* Play/Pause */}
                                 <IconButton
-                                    size="xs"
+                                    size="panelIcon"
                                     aria-label={
                                         trip.playing ? t("playback.pause") : t("playback.play")
                                     }
@@ -202,7 +198,7 @@ export function TripControlsContent({
 
                                 {/* Increase Speed */}
                                 <IconButton
-                                    size="xs"
+                                    size="panelIcon"
                                     aria-label={t("playback.speedUp")}
                                     onClick={() => trip.increaseSpeed()}
                                     disabled={trip.speed === 10}
@@ -212,7 +208,7 @@ export function TripControlsContent({
 
                                 {/* Next Waypoint */}
                                 <IconButton
-                                    size="xs"
+                                    size="panelIcon"
                                     aria-label={t("playback.nextWaypoint")}
                                     onClick={() => trip.goToNextWaypoint()}
                                 >
@@ -246,21 +242,22 @@ export function GapDetectionSettings() {
     const trip = useTrip();
 
     return (
-        <VStack gap={3} align="stretch" minW="250px">
+        <VStack gap={2} align="stretch" minW="250px">
             {/* Hide Gaps Checkbox */}
             <Checkbox.Root
+                size="sm"
                 checked={trip.hideGaps}
                 onCheckedChange={(e) => trip.setHideGaps(!!e.checked)}
             >
                 <Checkbox.HiddenInput />
                 <Checkbox.Control />
                 <Checkbox.Label>
-                    <Text fontSize="sm">{t("timeline.hideGaps")}</Text>
+                    <Text fontSize="xs">{t("timeline.hideGaps")}</Text>
                 </Checkbox.Label>
             </Checkbox.Root>
 
             {/* Threshold Inputs */}
-            <VStack gap={2} align="stretch">
+            <VStack gap={1.5} align="stretch">
                 <TimeThresholdInput
                     thresholds={trip.gapThresholds}
                     onChange={trip.setGapThresholds}

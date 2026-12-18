@@ -38,6 +38,7 @@ import com.opencop.core.sdk.model.job.GhostEvictionJobSubmission;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance;
 import com.opencop.core.sdk.model.provenance.FeatureProvenance.FeatureSourceKind;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.ProvenanceHeaders;
 import com.opencop.core.sdk.technical.gateway.db.NotFoundException;
@@ -46,9 +47,11 @@ import com.opencop.core.sdk.technical.gateway.db.iam.LayerRole;
 import com.opencop.core.sdk.technical.gateway.db.iam.ServerRole;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
+import com.opencop.core.sdk.technical.model.opencop.elements.Element;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -62,6 +65,8 @@ import org.mockito.stubbing.Answer;
 import org.springframework.http.HttpStatus;
 
 class LayerBroadcastEventHandlerTest {
+
+  private static final String POINT_ELEMENT = "point";
 
   private static final UUID USER_ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440121");
   private static final UUID TARGET_LAYER = UUID.fromString("550e8400-e29b-41d4-a716-446655440122");
@@ -106,7 +111,7 @@ class LayerBroadcastEventHandlerTest {
             () -> handler.create(USER_ID, TARGET_LAYER, new Feature()));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -117,7 +122,7 @@ class LayerBroadcastEventHandlerTest {
             () -> handler.create(USER_ID, TARGET_LAYER, feature(null, OBJECT_ID.toString())));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -132,7 +137,7 @@ class LayerBroadcastEventHandlerTest {
                     feature(TARGET_LAYER, OBJECT_ID.toString(), new Point(1, 2), null)));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -185,7 +190,7 @@ class LayerBroadcastEventHandlerTest {
                         new Timestampz(0L, 0L, 0L))));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -206,7 +211,7 @@ class LayerBroadcastEventHandlerTest {
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
     assertEquals("CORE-1003", ex.getCode());
     assertEquals("The object is stale and it cannot be created or modified", ex.getMessage());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -253,7 +258,7 @@ class LayerBroadcastEventHandlerTest {
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
     assertEquals(
         "Specified target layer does not match the event source specified", ex.getMessage());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -277,7 +282,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verify(userManager, never()).get(USER_ID);
   }
 
@@ -311,7 +316,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verify(userManager, never()).get(USER_ID);
   }
 
@@ -343,26 +348,24 @@ class LayerBroadcastEventHandlerTest {
 
     Feature createdFeature = handler.create(USER_ID, TARGET_LAYER, event);
 
-    var featureCaptor = ArgumentCaptor.forClass(Feature.class);
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(featureCaptor.capture(), headersCaptor.capture());
+    var message = publishedMessage();
 
     var returnedProperties = OpenCopPropertiesParser.readFromFeature(createdFeature);
-    var properties = OpenCopPropertiesParser.readFromFeature(featureCaptor.getValue());
+    var properties = OpenCopPropertiesParser.readFromFeature(message.event());
     assertNotNull(properties.getId());
     assertEquals(returnedProperties.getObjectId(), properties.getObjectId());
     assertEquals(TARGET_LAYER, properties.getSource());
     assertEquals(1, properties.getContacts().size());
     assertEquals(USER_ID, properties.getContacts().getFirst().getUserId());
-    assertEquals(geometry, featureCaptor.getValue().getGeometry());
+    assertEquals(geometry, message.event().getGeometry());
     assertEquals(geometry, createdFeature.getGeometry());
 
     assertEquals(
         returnedProperties.getObjectId(),
-        headersCaptor.getValue().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
+        message.headers().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
     assertEquals(
-        TARGET_LAYER.toString(),
-        headersCaptor.getValue().get(OpencopKafkaHeaders.SOURCE_ID.getName()));
+        TARGET_LAYER.toString(), message.headers().get(OpencopKafkaHeaders.SOURCE_ID.getName()));
+    assertEquals(TARGET_LAYER + ":" + returnedProperties.getObjectId(), message.key());
   }
 
   @Test
@@ -422,7 +425,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -447,7 +450,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -483,7 +486,7 @@ class LayerBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
     assertEquals("Specified event geometry is missing", ex.getMessage());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verify(userManager, never()).get(USER_ID);
   }
 
@@ -537,19 +540,16 @@ class LayerBroadcastEventHandlerTest {
                 Instant.now().plusSeconds(60).toEpochMilli()));
     var patchedFeature = handler.patch(USER_ID, TARGET_LAYER, OBJECT_ID, event);
 
-    var featureCaptor = ArgumentCaptor.forClass(Feature.class);
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(featureCaptor.capture(), headersCaptor.capture());
+    var message = publishedMessage();
 
-    var hydrated = OpenCopPropertiesParser.readFromFeature(featureCaptor.getValue());
+    var hydrated = OpenCopPropertiesParser.readFromFeature(message.event());
     var returned = OpenCopPropertiesParser.readFromFeature(patchedFeature);
     assertEquals(OBJECT_ID.toString(), hydrated.getObjectId());
-    assertEquals(new Point(7, 8), featureCaptor.getValue().getGeometry());
+    assertEquals(new Point(7, 8), message.event().getGeometry());
     assertEquals(returned.getObjectId(), hydrated.getObjectId());
     assertEquals(new Point(7, 8), patchedFeature.getGeometry());
     assertEquals(
-        OBJECT_ID.toString(),
-        headersCaptor.getValue().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
+        OBJECT_ID.toString(), message.headers().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
   }
 
   @Test
@@ -602,7 +602,7 @@ class LayerBroadcastEventHandlerTest {
                     feature(TARGET_LAYER, OBJECT_ID.toString(), new Point(3, 4), null)));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -622,7 +622,7 @@ class LayerBroadcastEventHandlerTest {
                         new Timestampz(0L, 0L, Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -643,7 +643,7 @@ class LayerBroadcastEventHandlerTest {
                             0L, Instant.parse("2026-04-12T09:04:00Z").toEpochMilli(), 0L))));
 
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -668,7 +668,7 @@ class LayerBroadcastEventHandlerTest {
     assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
     assertEquals("CORE-1003", ex.getCode());
     assertEquals("The object is stale and it cannot be created or modified", ex.getMessage());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -705,7 +705,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.NOT_FOUND, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -730,7 +730,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -757,7 +757,7 @@ class LayerBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
     verify(postGisService, never()).getLatestFeature(any(), any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -783,7 +783,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -808,7 +808,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -836,7 +836,7 @@ class LayerBroadcastEventHandlerTest {
                             Instant.now().plusSeconds(60).toEpochMilli()))));
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -851,7 +851,7 @@ class LayerBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.UNAUTHORIZED, ex.getHttpStatus());
     verify(postGisService, never()).getLatestFeature(any(), any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verify(jobPublisher, never()).publishNow(any());
   }
 
@@ -879,21 +879,24 @@ class LayerBroadcastEventHandlerTest {
                     Instant.now(),
                     true)));
 
+    var deletedAt = Instant.now().toEpochMilli();
+
     handler.delete(USER_ID, TARGET_LAYER, OBJECT_ID);
 
-    var featureCaptor = ArgumentCaptor.forClass(Feature.class);
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(featureCaptor.capture(), headersCaptor.capture());
+    var message = publishedMessage();
 
-    var published = OpenCopPropertiesParser.readFromFeature(featureCaptor.getValue());
+    var published = OpenCopPropertiesParser.readFromFeature(message.event());
     assertEquals(OBJECT_ID.toString(), published.getObjectId());
     assertNotNull(published.getId());
-    assertEquals(new Point(9, 10), featureCaptor.getValue().getGeometry());
+    assertEquals(new Point(9, 10), message.event().getGeometry());
     assertNotNull(published.getTimestampz());
     assertFalse(published.getTimestampz().getStale() <= 0);
+    // The deletion is an event at its own time, newer than the feature it was built from, so it
+    // outranks an update stored after that feature was read.
+    assertFalse(published.getTimestampz().getStart() < deletedAt);
+    assertFalse(published.getTimestampz().getTime() < deletedAt);
     assertEquals(
-        OBJECT_ID.toString(),
-        headersCaptor.getValue().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
+        OBJECT_ID.toString(), message.headers().get(OpencopKafkaHeaders.OBJECT_ID.getName()));
   }
 
   @Test
@@ -918,7 +921,7 @@ class LayerBroadcastEventHandlerTest {
     verify(jobPublisher).publishNow(captor.capture());
     assertEquals(TARGET_LAYER, captor.getValue().sourceId());
     assertEquals(OBJECT_ID.toString(), captor.getValue().objectId());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -943,7 +946,7 @@ class LayerBroadcastEventHandlerTest {
             RuntimeException.class, () -> handler.delete(USER_ID, TARGET_LAYER, OBJECT_ID));
 
     assertSame(brokerFailure, thrown);
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -955,7 +958,7 @@ class LayerBroadcastEventHandlerTest {
 
     verify(postGisService, never()).getLatestFeature(any(), any());
     verify(jobPublisher, never()).publishNow(any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
   }
 
   @Test
@@ -968,7 +971,7 @@ class LayerBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
     verify(postGisService, never()).getLatestFeature(any(), any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -982,7 +985,7 @@ class LayerBroadcastEventHandlerTest {
 
     assertEquals(HttpStatus.CONFLICT, ex.getHttpStatus());
     verify(postGisService, never()).getLatestFeature(any(), any());
-    verify(producer, never()).send(any(), any());
+    verify(producer, never()).sendAll(any());
     verifyNoInteractions(userSpecificManager);
   }
 
@@ -1087,11 +1090,8 @@ class LayerBroadcastEventHandlerTest {
     assertEquals(first.ingressId(), redelivered.ingressId());
   }
 
-  @SuppressWarnings("unchecked")
   private Map<String, String> capturedHeaders() {
-    var headersCaptor = ArgumentCaptor.forClass((Class<Map<String, String>>) (Class<?>) Map.class);
-    verify(producer).send(any(), headersCaptor.capture());
-    return headersCaptor.getValue();
+    return publishedMessage().headers();
   }
 
   /** Round-trips the published headers back through the consumer-side reader. */
@@ -1103,6 +1103,36 @@ class LayerBroadcastEventHandlerTest {
     var kafkaHeaders = new RecordHeaders();
     headers.forEach((name, value) -> kafkaHeaders.add(name, value.getBytes(UTF_8)));
     return kafkaHeaders;
+  }
+
+  /** A corrupt row must never publish one object's state under another's identity. */
+  @Test
+  void delete_whenTheLatestRevisionNamesAnotherLayer_isRefusedWithoutPublishing() throws Exception {
+    stubEditorLayer();
+    when(postGisService.getLatestFeature(TARGET_LAYER, OBJECT_ID.toString()))
+        .thenReturn(feature(UUID.randomUUID(), OBJECT_ID.toString(), new Point(0, 0)));
+
+    assertCorruptRowRefused();
+  }
+
+  @Test
+  void delete_whenTheLatestRevisionNamesAnotherObject_isRefusedWithoutPublishing()
+      throws Exception {
+    stubEditorLayer();
+    when(postGisService.getLatestFeature(TARGET_LAYER, OBJECT_ID.toString()))
+        .thenReturn(feature(TARGET_LAYER, UUID.randomUUID().toString(), new Point(0, 0)));
+
+    assertCorruptRowRefused();
+  }
+
+  private void assertCorruptRowRefused() {
+    var ex =
+        assertThrows(
+            GlobalOpenCopException.class, () -> handler.delete(USER_ID, TARGET_LAYER, OBJECT_ID));
+
+    assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, ex.getHttpStatus());
+    verify(producer, never()).sendAll(any());
+    verify(jobPublisher, never()).publishNow(any());
   }
 
   private void stubEditorLayer() {
@@ -1132,6 +1162,7 @@ class LayerBroadcastEventHandlerTest {
     properties.setSource(sourceId);
     properties.setObjectId(objectId);
     properties.setTimestampz(timestampz);
+    properties.setElement(new Element(POINT_ELEMENT));
     return OpenCopPropertiesParser.writeToFeature(properties, geometry);
   }
 
@@ -1186,5 +1217,15 @@ class LayerBroadcastEventHandlerTest {
                     Instant.now().minusSeconds(180).toEpochMilli(),
                     Instant.now().minusSeconds(180).toEpochMilli(),
                     Instant.now().plusSeconds(60).toEpochMilli())));
+  }
+
+  @SuppressWarnings("unchecked")
+  private BrokerMessage<Feature> publishedMessage() {
+    var batchCaptor =
+        ArgumentCaptor.forClass(
+            (Class<Collection<BrokerMessage<Feature>>>) (Class<?>) Collection.class);
+    verify(producer).sendAll(batchCaptor.capture());
+    assertEquals(1, batchCaptor.getValue().size());
+    return batchCaptor.getValue().iterator().next();
   }
 }

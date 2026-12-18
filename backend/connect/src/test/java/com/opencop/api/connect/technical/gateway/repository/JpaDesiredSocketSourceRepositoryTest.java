@@ -4,6 +4,7 @@
 package com.opencop.api.connect.technical.gateway.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,13 +13,16 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.opencop.api.connect.business.connector.ExtensionRecord;
 import com.opencop.api.connect.component.support.AbstractSocketComponentIT;
 import com.opencop.api.connect.component.support.ConnectComponentDatabaseSupport;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.business.model.integration.connection.settings.SettingsOverrides;
+import com.opencop.core.sdk.business.registry.integration.connection.behavior.ConnectionBehaviorRegistry;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.connection.spec.transport.RtspConfig;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -80,6 +84,58 @@ class JpaDesiredSocketSourceRepositoryTest extends AbstractSocketComponentIT {
         .filteredOn(desired -> desired.id().equals(withSettings))
         .singleElement()
         .satisfies(desired -> assertThat(desired.overrides()).isEqualTo(expected));
+  }
+
+  @Test
+  void sourcesToRunCarryOnlyTheRecordsTheirActionsReadInAStableOrder() throws Exception {
+    var integration = new IntegrationConnectionSchemaReference(UUID.randomUUID(), 1);
+    var kept = seedIntegratedSource(integration, 25103);
+    var bare = seedIntegratedSource(integration, 25104);
+    var integrationId = integration.integrationId();
+    ConnectComponentDatabaseSupport.seedExtensionRecord(
+        kept,
+        integrationId,
+        ConnectComponentDatabaseSupport.ACTION_RECORDS_EXTENSION,
+        "entries",
+        "bravo",
+        "{\"label\": \"bravo\"}",
+        3);
+    ConnectComponentDatabaseSupport.seedExtensionRecord(
+        kept,
+        integrationId,
+        ConnectComponentDatabaseSupport.ACTION_RECORDS_EXTENSION,
+        "entries",
+        "alpha",
+        "{\"label\": \"alpha\"}",
+        1);
+    ConnectComponentDatabaseSupport.seedExtensionRecord(
+        kept, integrationId, "no-action-reads", "entries", "charlie", "{}", 1);
+    var repository = ConnectComponentDatabaseSupport.desiredSocketSourceRepository(objectMapper);
+
+    var records = repository.findSocketSourceById(kept).orElseThrow().records();
+
+    assertThat(records)
+        .extracting(
+            ExtensionRecord::extensionId,
+            entry -> entry.stored().key(),
+            entry -> entry.stored().revision(),
+            entry -> entry.stored().document())
+        .containsExactly(
+            tuple(
+                ConnectComponentDatabaseSupport.ACTION_RECORDS_EXTENSION,
+                "alpha",
+                1L,
+                Map.of("label", "alpha")),
+            tuple(
+                ConnectComponentDatabaseSupport.ACTION_RECORDS_EXTENSION,
+                "bravo",
+                3L,
+                Map.of("label", "bravo")));
+    assertThat(repository.findSocketSourceById(bare).orElseThrow().records()).isEmpty();
+    assertThat(repository.findEnabledSocketSourcesAssignedTo(CONNECT_INSTANCE))
+        .filteredOn(desired -> desired.id().equals(kept))
+        .singleElement()
+        .satisfies(desired -> assertThat(desired.records()).isEqualTo(records));
   }
 
   private UUID seedIntegratedSource(IntegrationConnectionSchemaReference integration, int port)
@@ -167,7 +223,12 @@ class JpaDesiredSocketSourceRepositoryTest extends AbstractSocketComponentIT {
     var sourceId = UUID.randomUUID();
     when(jpa.findByIdAndProviderInAndArchivedAtIsNull(eq(sourceId), anyCollection()))
         .thenReturn(Optional.of(rtspEntity(sourceId)));
-    var repository = new JpaDesiredSocketSourceRepository(jpa, new ObjectMapper());
+    var repository =
+        new JpaDesiredSocketSourceRepository(
+            jpa,
+            mock(DesiredExtensionRecordJpaRepository.class),
+            new ConnectionBehaviorRegistry(List.of(), List.of()),
+            new ObjectMapper());
 
     var source = repository.findSocketSourceById(sourceId).orElseThrow().source();
 
@@ -176,6 +237,32 @@ class JpaDesiredSocketSourceRepositoryTest extends AbstractSocketComponentIT {
     var rtsp = (RtspConfig) source.spec().transport();
     assertThat(rtsp.getHost()).isEqualTo("camera.example.test");
     assertThat(rtsp.getPort()).isEqualTo(554);
+  }
+
+  /** One connection whose stored setup cannot be read must not stop the others from running. */
+  @Test
+  void aConnectionWhoseStoredSetupCannotBeReadIsLeftOutAndTheOthersRun() {
+    var jpa = mock(DesiredSocketSourceJpaRepository.class);
+    var readable = rtspEntity(UUID.randomUUID());
+    var unreadable = rtspEntity(UUID.randomUUID());
+    ReflectionTestUtils.setField(unreadable, "connectionSpec", "null");
+    when(jpa
+            .findByEnabledTrueAndAssignedInstanceAndProviderInAndArchivedAtIsNullOrderByCreatedAtDesc(
+                eq("connect-a"), anyCollection()))
+        .thenReturn(List.of(unreadable, readable));
+    when(jpa.findByIdAndProviderInAndArchivedAtIsNull(eq(unreadable.getId()), anyCollection()))
+        .thenReturn(Optional.of(unreadable));
+    var repository =
+        new JpaDesiredSocketSourceRepository(
+            jpa,
+            mock(DesiredExtensionRecordJpaRepository.class),
+            new ConnectionBehaviorRegistry(List.of(), List.of()),
+            new ObjectMapper());
+
+    assertThat(repository.findEnabledSocketSourcesAssignedTo("connect-a"))
+        .extracting(desired -> desired.source().id())
+        .containsExactly(readable.getId());
+    assertThat(repository.findSocketSourceById(unreadable.getId())).isEmpty();
   }
 
   private static DesiredSocketSourceEntity rtspEntity(UUID sourceId) {

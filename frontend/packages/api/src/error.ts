@@ -1,6 +1,14 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+/** One violation inside an error that reports several at once. */
+export type ApiErrorDetail = {
+    code: string;
+    message?: string;
+    /** The dotted path inside the request the violation concerns, e.g. `section.field`. */
+    target?: string;
+};
+
 export type ApiErrorBody = {
     code?: string;
     message?: string;
@@ -8,6 +16,8 @@ export type ApiErrorBody = {
     detailCode?: string;
     /** The request field the failure concerns, when it concerns one. */
     field?: string;
+    /** Every violation, when the failure reports several. */
+    details?: ApiErrorDetail[];
 };
 
 const CSRF_REJECTED_CODE = "CSRF_REJECTED";

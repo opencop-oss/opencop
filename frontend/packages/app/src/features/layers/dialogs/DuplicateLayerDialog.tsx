@@ -4,7 +4,7 @@
 import { Checkbox, Dialog, Field, Input, VStack } from "@chakra-ui/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ApiError } from "@opencop/api";
-import { BaseDialog, DialogActions, DialogHeader } from "@opencop/ui";
+import { BaseDialog, DialogActions, OcDialogHeader } from "@opencop/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Controller, useForm, useWatch, type SubmitHandler } from "react-hook-form";
@@ -80,7 +80,7 @@ export function DuplicateLayerDialog({
     return (
         <BaseDialog open={isOpen} onClose={onClose} size="sm">
             <form noValidate onSubmit={handleSubmit(onSubmit)}>
-                <DialogHeader
+                <OcDialogHeader
                     title={t("layers.duplicateLayer")}
                     secondaryText={t("layers.duplicateLayerDescription")}
                 />
@@ -132,7 +132,7 @@ export function DuplicateLayerDialog({
                 <DialogActions
                     actionType="submit"
                     actionLabel={t("layers.duplicate")}
-                    cancelLabel={t("common.cancel")}
+                    cancelLabel={t("common:cancel")}
                     disabled={!canSubmit}
                     loading={cloneMutation.isPending}
                     onClose={onClose}

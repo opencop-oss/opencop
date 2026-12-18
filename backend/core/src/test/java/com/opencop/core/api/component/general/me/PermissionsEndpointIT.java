@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -203,6 +204,12 @@ class PermissionsEndpointIT extends AbstractWebIT {
                 new ConnectInstanceInfo("connect-both", Instant.now(), 0, "reg-both", 1),
                 new ConnectInstanceInfo("connect-global", Instant.now(), 0, "reg-global", 1),
                 new ConnectInstanceInfo("connect-private", Instant.now(), 0, "reg-private", 1)));
+  }
+
+  @AfterEach
+  void tearDown() {
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   // Auth

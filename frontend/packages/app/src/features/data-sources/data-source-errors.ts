@@ -60,6 +60,39 @@ function getConnectionErrorMessage(
     }
 }
 
+/** A failed access change, told apart from a failure of the metadata saved after it. */
+export class ConnectionConfigurationError extends Error {
+    constructor(cause: unknown) {
+        super("Connection configuration failed", { cause });
+    }
+}
+
+/**
+ * Where a failed edit is shown. Core reports a rejected access change's 400 and 409 in messages its
+ * contract keeps safe to display, and names the mapper it concerns in `field`; everything else reads
+ * as a metadata failure.
+ */
+export function getConnectionEditError(
+    error: unknown,
+    t: TFunction,
+): { field?: "mapperId" | "egressMapperId"; message: string } | undefined {
+    const cause = error instanceof ConnectionConfigurationError ? error.cause : error;
+    if (
+        error instanceof ConnectionConfigurationError &&
+        cause instanceof ApiError &&
+        (cause.status === 400 || cause.status === 409) &&
+        cause.body.code != null &&
+        cause.body.message
+    ) {
+        const { field, message } = cause.body;
+        return field === "mapperId" || field === "egressMapperId"
+            ? { field, message }
+            : { message };
+    }
+    const message = getDataSourceMetadataErrorMessage(cause, t);
+    return message ? { message } : undefined;
+}
+
 export function getCreateDataSourceErrorMessage(error: unknown, t: TFunction): string {
     return getConnectionErrorMessage(error, t, "create") ?? "";
 }

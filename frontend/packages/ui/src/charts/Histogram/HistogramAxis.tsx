@@ -112,7 +112,7 @@ export const HistogramAxis = memo(function HistogramAxis({
                     fontSize={10}
                     fontWeight={500}
                 >
-                    {t("historical.tooltipEvents", "Active events")}
+                    {t("ui:historical.tooltipEvents", "Active events")}
                 </text>
             )}
 
@@ -186,7 +186,7 @@ export const HistogramAxis = memo(function HistogramAxis({
                             fontSize={10}
                             fontWeight={500}
                         >
-                            {t("historical.tooltipActivity", "Updates")}
+                            {t("ui:historical.tooltipActivity", "Updates")}
                         </text>
                     )}
                     {rightYTicks.map((tick) => (

@@ -101,11 +101,15 @@ To resume it:
 
     docker compose up --wait --wait-timeout 900
 
+If you started the demo with the [web plugins](#web-plugins) overlay, give
+every later `up` the same `-f compose.yaml -f web-plugins.yaml` options and
+`OPENCOP_WEB_PLUGIN_DIR`. Without them, `up` recreates the web container with
+no plugin directory, and the plugins stop loading with no message.
+
 Plain `docker compose down` followed by the same `up` command also keeps the
 data, because only `-v` removes the volumes. OpenBao keeps the secrets
-OpenCOP writes at runtime, such as connection credentials, mTLS material,
-and map-tile tokens, on its `openbao-data` volume and unlocks itself on every
-start.
+OpenCOP writes at runtime, such as connection credentials and map-tile
+tokens, on its `openbao-data` volume and unlocks itself on every start.
 
 To end the demo and remove all of its local data, including OpenBao's secrets
 and the default map and banners:
@@ -176,6 +180,49 @@ contributors (<https://www.openstreetmap.org/copyright>). OpenCOP's map turns
 off MapLibre's attribution control, so the tile source's own credits do not
 show; the footer banner is the required on-map credit.
 
+## Web plugins
+
+The web image holds no plugins. The web app loads built web plugins from a
+directory on the host, with no image rebuild. The optional `web-plugins.yaml`
+overlay mounts that directory read-only in the web container:
+
+    OPENCOP_WEB_PLUGIN_DIR=/absolute/path/to/web-plugins \
+      docker compose -f compose.yaml -f web-plugins.yaml up --build --wait --wait-timeout 900
+
+The directory must already exist; Compose does not create it. Use the same
+options for every later `up` (resume, or `up` after `down`).
+
+Put one folder per plugin in the directory, each with its `package.json`. A
+packed plugin (`<plugin>.tgz`) unpacks to a folder named `package`; rename it,
+for example to the plugin's name. To build the plugins from source instead,
+run this command in the folder that holds OpenCOP's web `package.json`. It
+needs only Docker and writes one folder per plugin:
+
+    docker buildx build -f docker/Dockerfile --target plugins \
+      --build-arg BUILD_MODE=default \
+      --output type=local,dest=/absolute/path/to/web-plugins .
+
+The web server runs as `nobody`, so make the directory readable by all users:
+
+    chmod -R a+rX /absolute/path/to/web-plugins
+
+Anyone who can reach the site can download every file in this directory,
+before they sign in, including the files of a plugin the web server refuses.
+Use a directory that holds only plugins meant to be public. Keep Java jars,
+backups and working copies elsewhere, and check where any symbolic links in it
+point. Files and folders whose names start with `.` are never sent.
+
+A plugin loads only when it was built for the same major.minor release as the
+web app. The web server checks each plugin when the container starts; it
+refuses one that does not fit and logs why (`docker compose logs opencop-web`),
+and an administrator also sees the refusal on the Plugins page. After you add,
+replace or remove a plugin, restart the web container:
+
+    docker compose restart opencop-web
+
+A web plugin runs in the browser of every signed-in user. Load only plugins
+you have reviewed.
+
 ## Replacing bundled dependencies
 
 The Compose file is deliberately readable rather than abstract. Replacing a
@@ -244,7 +291,8 @@ The supported external blob path is Azure Blob Storage.
 
 1. Set `CLOUD_BLOB_ACCOUNT_NAME`, `CLOUD_BLOB_ACCOUNT_KEY`, `CLOUD_BLOB_CONTAINER`, `CLOUD_BLOB_ENDPOINT`, and `CLOUD_BLOB_PUBLIC_ENDPOINT`.
 2. Remove the `azurite` service, its volume, and the `azurite` dependencies from the Java services.
-3. Configure the storage account's browser-facing CORS policy for the OpenCOP origin.
+3. Configure the storage account's Blob CORS policy for the OpenCOP origin, `http://localhost`: allow `PUT`, `GET` and `HEAD` with the `x-ms-blob-type` and `content-type` headers.
+4. Set `opencop.blob.media.upload-cors-origins: ""` in the `opencop-core` service's `environment`, so Core leaves the account's CORS settings alone. Without it, Core reads those settings at startup and can add a rule for `http://localhost`.
 
 ### Redis
 

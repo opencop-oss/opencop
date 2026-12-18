@@ -1,0 +1,13 @@
+{
+    "editor": {
+        "circle": "圓形",
+        "circleHint": "測量面積和周長",
+        "line": "線段",
+        "lineHint": "測量總長度和線段角度",
+        "polygon": "多邊形",
+        "polygonHint": "測量周長和面積"
+    },
+    "toolbar": {
+        "measure": "測量"
+    }
+}

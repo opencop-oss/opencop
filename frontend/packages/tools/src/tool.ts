@@ -3,7 +3,6 @@
 
 import type { ComponentType } from "react";
 import type { DraftObject, Element } from "@opencop/elements";
-import type { Primitive } from "@opencop/scene";
 import type { AngleOrientation, AngleUnit, MeasurementSystem } from "@opencop/utils";
 import type { DrawGrammar } from "./draw-grammar";
 import type { DrawHints } from "./draw-hints";
@@ -12,9 +11,10 @@ import type { ProductTarget } from "./product-target";
 
 /**
  * The tool contract: what a subject (native feature or plugin) declares to add a
- * toolbar tool. Native features register a `ToolDescriptor` into the app-owned
- * tool registry directly; a plugin declares the same shape from `install(ctx)`.
- * There is one type, not a narrow plugin variant widened by a host adapter.
+ * tool, which a session runs whatever starts it (a toolbar item, a menu item, a
+ * panel). A native subject and a plugin register the same `ToolDescriptor`
+ * through their contribution context. There is one type, not a narrow plugin
+ * variant widened by a host adapter.
  *
  * **Declarative and host-neutral.** Everything a tool declares is data or pure
  * functions over cursor + element + geometry — no `MapManager`, no store, no
@@ -25,34 +25,6 @@ import type { ProductTarget } from "./product-target";
  * runtime decides who owns input and does the binding. That separation is
  * what lets the whole contract live in a leaf a plugin imports directly.
  */
-
-/**
- * Where a tool places itself: a region of the host toolbar, or outside it
- * entirely. The three toolbar regions name *regions* rather than whatever
- * currently occupies them, so they stay meaningful if the host rearranges its
- * own contents (and read correctly under RTL, unlike left/right) — each is
- * prefixed `topBar` so the fourth, non-toolbar value reads unambiguously by
- * contrast.
- *
- * - `topBarStart`  — with the drawing-tool cluster
- * - `topBarCenter` — with the coordinate input
- * - `topBarEnd`    — after the coordinate input, before the mapbar toggles
- * - `external`     — no toolbar button; the tool stays in the registry so
- *   `activate(id)` still works from wherever its own entry point lives
- *   (a panel's own button today, any future non-toolbar surface later).
- *   Native-only for now: the plugin loader refuses a plugin tool that
- *   declares it, since no plugin surface exists yet to activate it from.
- *
- * The mapbar itself is deliberately NOT a location: its toggles belong to a
- * different contribution than a toolbar tool (a mapbar panel kind, removed
- * for lack of a consumer, returns with the first plugin panel that needs it —
- * together with the reactive state it reads). Adding a location value later
- * is additive and non-breaking.
- */
-export type ToolLocation = "topBarStart" | "topBarCenter" | "topBarEnd" | "external";
-
-/** Sort key applied to a tool that doesn't declare an `order`. */
-export const DEFAULT_TOOL_ORDER = 100;
 
 /** Opaque, tool-owned parameters a params-derived tool builds its grammar from. */
 export type ToolParams = Readonly<Record<string, unknown>>;
@@ -86,58 +58,6 @@ export class ToolError extends Error {
     }
 }
 
-// ─── Style inputs (the active tool's formatting bar) ──────────────────────
-
-export interface InputSpec<T> {
-    defaultValue: T;
-    onChange: (element: Element, v: T) => void;
-}
-
-export interface SliderSpec extends InputSpec<number> {
-    type: "slider";
-    min: number;
-    max: number;
-    step: number;
-}
-
-export interface SwatchSpec extends InputSpec<string> {
-    type: "swatch";
-}
-
-export interface NumberSpec extends InputSpec<number> {
-    type: "number";
-    min?: number;
-    max?: number;
-    step?: number;
-    suffix?: string;
-}
-
-export interface SelectSpec extends InputSpec<string> {
-    type: "select";
-    items: readonly string[];
-}
-
-export interface WeightSpec extends InputSpec<number> {
-    type: "weight";
-    min: number;
-    max: number;
-    step: number;
-}
-
-export interface PatternSpec extends InputSpec<string> {
-    type: "pattern";
-    items: readonly string[];
-}
-
-/** One formatting-bar item shown while a tool is active. */
-export interface StyleSpec {
-    label: string;
-    /** i18n key used for display. Falls back to `label` if not set. */
-    labelKey?: string;
-    input: SliderSpec | NumberSpec | SwatchSpec | SelectSpec | WeightSpec | PatternSpec;
-    icon?: ComponentType;
-}
-
 // ─── Interaction semantics ────────────────────────────────────────────────
 
 /**
@@ -164,15 +84,6 @@ export interface CompletionHost {
      */
     selectElements(elements: readonly Element[], boundary: readonly [number, number][]): void;
 }
-
-/**
- * The `topBarStart`-location group drawn by the interaction-mode chrome: tools whose
- * product is not a persisted element. The host decides how the group is
- * drawn; a tool joins it by declaring `group: INTERACTION_TOOL_GROUP`. A plugin
- * tool cannot join it — the host groups plugin tools under its own key at
- * registration.
- */
-export const INTERACTION_TOOL_GROUP = "interaction";
 
 // ─── The unified tool descriptor ──────────────────────────────────────────
 
@@ -204,114 +115,57 @@ export interface DrawKit {
 }
 
 /**
- * One toolbar tool. The single shape both native features and plugins register
- * — the app-owned tool registry stores exactly this, and a plugin `install`
- * contributes exactly this (the host only decorates a plugin's entry: namespaces
- * its id, groups it, and binds its `content`/`editor` to the plugin context).
+ * One tool: what a session of it does. The single shape both native features and plugins
+ * register — the host's tool registry stores exactly this, with its id owner-scoped.
  *
- * A descriptor is one of two flavours, by which capability it carries:
- * - **draw tool** — has `draw`; activating it enters a session that runs
- *   its kit's grammar (a freehand trace is a grammar like any other).
- * - **popover tool** — has `content`; clicking it opens the popover.
+ * A tool says nothing about how it is started or how the elements it makes are edited and
+ * saved; each of those is its own contribution, naming the tool or its product's type:
+ * - **launchers** start it by id — a toolbar item (`registerToolbarItem`, with its label,
+ *   icon and shortcut), a context-menu action item, a panel that names it;
+ * - **the element type** of its product (`registerElementType`) holds the formatting bar's
+ *   inputs and the after-save hook, for whatever session draws or edits an element of it;
+ * - **a pipeline** draws a product that is never saved: the tool produces into it.
  *
- * **Every interaction field is optional and defaulted**, so a plain shape tool
- * declares none of them and still gets today's behavior: a crosshair cursor
- * while drawing, Escape aborting the draft then leaving the tool, the draft
- * completing into an edit session, and generic vertex-drag editing. Who owns
- * the pointer, what right-click means, when the map's pan and double-click
- * zoom are held off, whether the host holds the product in the element store
- * while it is drawn and edited, and where a tool may activate are not a tool's
- * to declare — the host derives them
- * from the session's kind, the grammar and the store in `produces`.
+ * Activating a tool enters a session that runs its kit's grammar. **Every interaction field
+ * is optional and defaulted**, so a plain shape tool declares none of them and still gets
+ * today's behavior: a crosshair cursor while drawing, Escape aborting the draft then leaving
+ * the tool, the draft completing into an edit session, and generic vertex-drag editing. Who
+ * owns the pointer, what right-click means, when the map's pan and double-click zoom are held
+ * off, whether the host holds the product in the element store while it is drawn and edited,
+ * and where a tool may activate are not a tool's to declare — the host derives them from the
+ * session's kind, the grammar and the store in `produces`.
  */
 export interface ToolDescriptor {
-    /** Stable id (e.g. `"lineTool"`, or a plugin's namespaced id). */
+    /**
+     * Short, unique among its owner's tools; the host stores it as `<ownerId>:<id>`, the id a
+     * launcher names. A stored id never changes once shipped.
+     */
     readonly id: string;
-    /** Display fallback; the i18n key defaults to `toolbar.<id>` unless `labelKey` is set. */
-    readonly label: string;
-    /** Explicit i18n key, when it doesn't follow the `toolbar.<id>` convention. */
-    readonly labelKey?: string;
-    readonly icon: ComponentType;
-    /** Where the tool places itself. Defaults to `"topBarStart"`. */
-    readonly location?: ToolLocation;
-    /** Sort key within a location; lower first. Ties keep registration order. */
-    readonly order?: number;
     /**
-     * Placement key within a location. The host decides which piece of its
-     * toolbar chrome draws each group; a tool that declares none joins the
-     * location's default cluster. Grouping is placement only — no renderer
-     * draws dividers between groups.
-     */
-    readonly group?: string;
-    /**
-     * Where this tool's product lives, as two string identifiers: `store`, the
-     * id of the store the product belongs to, and `type`, the **type key** the
-     * product carries within that store (`"polygon"`, `"<subject>:<name>"`) — a
-     * string, not a TypeScript type. The renderer that draws the product is
-     * registered under the same `(store, type)` pair.
+     * Where this tool's product goes. Every tool declares it.
      *
-     * - **The element store** (`ELEMENT_STORE_ID`, with an element type key): the
-     *   product is a persisted element. From first placement to Save or Cancel
-     *   the host holds it in the element store, locked against live updates,
-     *   then commits it or rolls it back; and it resolves this tool for any
-     *   element of that type edited later. The grammar must draft an `Element`; any other draft
-     *   is reported as a tool defect and the draw refused.
-     * - **A registered store:** the product stays on the session; the store
-     *   never holds it. While drawing, the store's `draftOf` turns the draft
-     *   into one of its objects; the tool's own flow saves the product.
-     * - **The host's session store** (`SESSION_STORE_ID`): a product with no store
-     *   to save into yet, drawn as the draft itself and dropped when the session
-     *   ends. Its type keys are namespaced (`"<subject>:<name>"`; a plugin's
-     *   subject is its plugin id).
-     *
-     * Omitted for a tool that draws nothing (a popover tool).
+     * - **The element store** (`{ store: ELEMENT_STORE_ID, type }`, `type` an element type
+     *   named by the reference rule: short for the owner's own, a legacy name as it is): the
+     *   product is a persisted element. From first placement to Save or Cancel the host holds
+     *   it in the element store, locked against live updates, then commits it or rolls it
+     *   back; and it may pick this tool for an element of that type edited later. The grammar
+     *   must draft an `Element`; any other draft is reported as a tool defect and the draw
+     *   refused.
+     * - **A registered pipeline's id** (`{ store }`, written short, like every id): the
+     *   product stays on the session, and the pipeline registered under that id draws it
+     *   while the session holds it (`draftPipeline`, or a pipeline that reads
+     *   `PipelineEnvironment.draft`). The tool's own flow saves the product, if anything does.
      */
-    readonly produces?: ProductTarget;
+    readonly produces: ProductTarget;
     /**
-     * Declarative style inputs shown in the formatting bar while active. Each
-     * input writes the product's element style, so only a tool whose product is
-     * an element may declare them; the host refuses any other tool that does.
+     * How this tool draws and how its product is edited — a {@link DrawKit}. A built-in kit
+     * (`kits.polygon`, …) is used as-is or spread with one part replaced.
      */
-    readonly style?: readonly StyleSpec[];
-    /**
-     * How this tool draws and how its product is edited — a {@link DrawKit}. A
-     * built-in kit (`kits.polygon`, …) is used as-is or spread with one part
-     * replaced. Its presence is what makes this a draw tool.
-     */
-    readonly draw?: DrawKit;
-    /**
-     * How the product looks while the session holds it, for a tool whose product
-     * is held by the session store (`SESSION_STORE_ID`). A product bound for any
-     * other store is drawn by that store.
-     *
-     * @provisional — Until tools are abstracted a bit more.
-     */
-    readonly mapProduct?: (
-        draft: DraftObject,
-        units: { measurement: MeasurementSystem },
-    ) => Primitive[];
-    /** Editor mounted in the toolbar while this tool is active. */
+    readonly draw: DrawKit;
+    /** Editor mounted in the toolbar while this tool's session runs. */
     readonly editor?: ComponentType;
-    /** Popover body (popover tools). */
-    readonly content?: ComponentType;
-    /**
-     * Domain bookkeeping after an element this tool edits is saved — a subject
-     * recording what was just committed in its own history, for example. It
-     * fires for the elements this tool edits — its product's type, less any
-     * another owner's renderer draws — whichever session saved the element.
-     */
-    readonly onCommit?: (element: Element) => void;
-    /** Suppress the generic formatting bar (tool supplies its own editor). */
-    readonly hideStyleBar?: boolean;
 
     // ─── Interaction ──────────────────────────────────────────────────────
-
-    /**
-     * Single-letter keyboard shortcut ("p", "l", …). The host owns gating:
-     * refused in historical mode, over an edit and over an in-flight draw; a
-     * tool that is merely waiting for its first click is preempted.
-     */
-    readonly shortcut?: string;
 
     /**
      * CSS cursor the canvas shows while this tool's session is drawing
@@ -347,15 +201,8 @@ export interface ToolDescriptor {
     readonly onEscapeInEdit?: "cancel" | "restart";
 }
 
-/**
- * Resolve a descriptor's draw grammar, passing params for params-derived tools.
- * Returns `undefined` for a content-only (popover) tool — those never draw.
- */
-export function resolveGrammar(
-    descriptor: ToolDescriptor,
-    params: ToolParams,
-): DrawGrammar | undefined {
-    const grammar = descriptor.draw?.grammar;
-    if (!grammar) return undefined;
+/** Resolve a descriptor's draw grammar, passing params for params-derived tools. */
+export function resolveGrammar(descriptor: ToolDescriptor, params: ToolParams): DrawGrammar {
+    const { grammar } = descriptor.draw;
     return typeof grammar === "function" ? grammar(params) : grammar;
 }

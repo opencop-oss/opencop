@@ -28,5 +28,5 @@ const circleRecipe = defineRecipe({
     },
 });
 
-export const Square = chakra("div", squareRecipe);
-export const Circle = chakra("div", circleRecipe);
+export const OcSquare = chakra("div", squareRecipe);
+export const OcCircle = chakra("div", circleRecipe);

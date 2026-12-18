@@ -7,5 +7,6 @@ import java.util.UUID;
 
 public interface EventGeoCacheEvictionGateway {
 
+  /** Removes everything the cache holds for the source's objects. */
   void evictGeoSource(UUID geoSourceId);
 }

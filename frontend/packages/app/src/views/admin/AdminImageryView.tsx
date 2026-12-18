@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Badge, Flex, Text } from "@chakra-ui/react";
+import { Flex, Status, Text } from "@chakra-ui/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ import {
     toFilterableColumns,
     type ResourceTableToolbar,
     type ToolbarAction,
-    Tooltip,
+    OcTooltip,
 } from "@opencop/ui";
 import { ViewDrawerProvider, useViewDrawerContext } from "~/features/drawers/ViewDrawerContext";
 import { useResourceTableState } from "~/features/admin/use-resource-table-state.hook";
@@ -25,7 +25,7 @@ import { useToast } from "~/features/notifications/use-toast.hook";
 import { canBePrimary } from "~/features/imagery/imagery.constants";
 import { getTileConfig, getTileKind } from "~/features/imagery/tile-config.util";
 import { isWeatherTile } from "~/features/weather/weather.util";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { AddTileDialog } from "~/features/imagery/dialogs/AddTileDialog";
 import { ImageryTileDrawer } from "~/features/imagery/ImageryTileDrawer";
 import type { ImageryTileDrawerState } from "~/features/imagery/ImageryTileDrawer";
@@ -168,16 +168,12 @@ function AdminImageryViewContent() {
             }),
             columnHelper.accessor("enabled", {
                 header: t("adminImagery.status"),
-                cell: (info) =>
-                    info.getValue() ? (
-                        <Badge colorPalette="green" variant="subtle">
-                            {t("adminImagery.enabled")}
-                        </Badge>
-                    ) : (
-                        <Badge colorPalette="gray" variant="subtle">
-                            {t("adminImagery.disabled")}
-                        </Badge>
-                    ),
+                cell: (info) => (
+                    <Status.Root size="sm" colorPalette={info.getValue() ? "green" : "red"}>
+                        <Status.Indicator />
+                        {info.getValue() ? t("adminImagery.enabled") : t("adminImagery.disabled")}
+                    </Status.Root>
+                ),
                 enableSorting: false,
                 size: 120,
                 meta: {
@@ -247,7 +243,7 @@ function AdminImageryViewContent() {
                     const maxLength = 50;
                     if (description.length > maxLength) {
                         return (
-                            <Tooltip
+                            <OcTooltip
                                 content={description}
                                 contentProps={{
                                     maxW: "300px",
@@ -258,7 +254,7 @@ function AdminImageryViewContent() {
                                 <Text cursor="default" color="fg.muted">
                                     {description.slice(0, maxLength)}...
                                 </Text>
-                            </Tooltip>
+                            </OcTooltip>
                         );
                     }
                     return <Text color="fg.muted">{description}</Text>;
@@ -356,7 +352,7 @@ function AdminImageryViewContent() {
         const deletingPrimary = selectedRows.some((row) => row.primary);
 
         actions.push({
-            label: t("common.delete"),
+            label: t("common:delete"),
             icon: <FaTrash />,
             disabled: selectedRows.length === 0 || deletingPrimary,
             disabledReason: deletingPrimary ? t("adminImagery.cannotDeletePrimary") : undefined,
@@ -364,7 +360,7 @@ function AdminImageryViewContent() {
             confirm: {
                 title: t("adminImagery.confirmDeleteTitle"),
                 message: t("adminImagery.confirmDeleteMessage"),
-                confirmLabel: t("common.delete"),
+                confirmLabel: t("common:delete"),
             },
             onClick: async () => {
                 const results = await Promise.allSettled(selectedRows.map((r) => deleteTile(r.id)));
@@ -388,7 +384,7 @@ function AdminImageryViewContent() {
             isRefreshing: isFetching,
             actions: [
                 {
-                    label: t("common.create"),
+                    label: t("common:create"),
                     icon: <FaPlus />,
                     showLabel: true,
                     onClick: () => setIsAddOpen(true),

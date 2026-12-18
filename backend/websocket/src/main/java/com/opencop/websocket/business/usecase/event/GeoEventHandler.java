@@ -5,6 +5,7 @@ package com.opencop.websocket.business.usecase.event;
 
 import com.opencop.core.sdk.technical.model.mapper.MultiPayloadMapper;
 import com.opencop.core.sdk.technical.model.serializer.ProtobufSerializer;
+import com.opencop.websocket.business.model.event.EventFrameType;
 import com.opencop.websocket.ports.business.usecase.event.EventHandler;
 import com.opencop.websocket.ports.gateway.cache.geo.GeoEventReader;
 import com.opencop.websocket.ports.gateway.websocket.SocketProducer;
@@ -39,7 +40,10 @@ public class GeoEventHandler implements EventHandler<List<String>> {
 
     if (!events.isEmpty()) {
       webSocketProducer.broadcast(
-          destination.formatted(source.replace(":", "/")), serializer.serialize(events), false);
+          destination.formatted(source.replace(":", "/")),
+          serializer.serialize(events),
+          EventFrameType.OBJECTS.headers(),
+          false);
     }
   }
 }

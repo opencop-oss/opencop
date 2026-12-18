@@ -5,6 +5,7 @@ package com.opencop.core.sdk.technical.mapper;
 
 import static com.opencop.core.sdk.model.mapper.config.MapperFormat.KML_KMZ;
 
+import com.opencop.core.sdk.business.policy.mapping.MappedObjectIdPolicy;
 import com.opencop.core.sdk.helper.zip.GzipUtil;
 import com.opencop.core.sdk.helper.zip.KmzUtil;
 import com.opencop.core.sdk.model.mapper.MappedRecord;
@@ -22,10 +23,13 @@ import com.opencop.core.sdk.technical.mapper.engine.extractor.kml.KmlExtractor;
 import com.opencop.core.sdk.technical.mapper.engine.extractor.xml.XmlExtractor;
 import com.opencop.core.sdk.technical.mapper.engine.session.MappingSession;
 import com.opencop.core.sdk.technical.mapper.engine.transformer.TransformEngine;
+import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
+import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -74,6 +78,7 @@ public class MapperFacade {
         allErrors.addAll(response.errors());
         allWarnings.addAll(response.warnings());
       }
+      nameUnnamedObjects(request.recordId(), allRecords);
 
       return new MappingResponse(
           profile.id(), profile.formatConfig().format(), allRecords, allErrors, allWarnings);
@@ -104,6 +109,24 @@ public class MapperFacade {
                   null,
                   null)),
           List.of());
+    }
+  }
+
+  /**
+   * Names each feature no rule named after the record and its place among everything the record
+   * mapped to, in order, so the same record mapped again maps the same objects.
+   */
+  private static void nameUnnamedObjects(UUID recordId, List<MappedRecord> records) {
+    var position = 0;
+    for (var mappedRecord : records) {
+      for (var feature : mappedRecord.output()) {
+        if (feature.getProperty(OpenCopPropertiesParser.OPENCOP_NODE)
+                instanceof OpenCopProperties properties
+            && properties.getObjectId() == null) {
+          properties.setObjectId(MappedObjectIdPolicy.objectIdOf(recordId, position));
+        }
+        position++;
+      }
     }
   }
 

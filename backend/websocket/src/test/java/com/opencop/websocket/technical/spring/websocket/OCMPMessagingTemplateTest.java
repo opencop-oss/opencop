@@ -3,20 +3,25 @@
 
 package com.opencop.websocket.technical.spring.websocket;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import opencop.core.proto.websocket.SocketProtos.SocketMessage;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
@@ -114,6 +119,45 @@ class OCMPMessagingTemplateTest {
 
     assertFalse(delivered);
     verify(sessionExpiryKiller).closeAndCleanup(userSession, CloseStatus.SERVER_ERROR);
+  }
+
+  @Test
+  void sendToSession_sendsToThatSessionWithItsHeaders() throws Exception {
+    WsSessionRegistry registry = mock(WsSessionRegistry.class);
+    SessionExpiryKiller sessionExpiryKiller = mock(SessionExpiryKiller.class);
+    OCMPMessagingTemplate template = new OCMPMessagingTemplate(registry, sessionExpiryKiller);
+    UserSession session = mock(UserSession.class);
+    WebSocketSession webSocket = mock(WebSocketSession.class);
+    when(session.getWebsocketSession()).thenReturn(webSocket);
+    when(webSocket.isOpen()).thenReturn(true);
+    when(session.isSubscribed("/topic/test")).thenReturn(true);
+    when(registry.findSession("ws-tab")).thenReturn(Optional.of(session));
+
+    boolean sent =
+        template.sendToSession(
+            "ws-tab", "/topic/test", new byte[] {0x01}, Map.of("event-type", "objects"), false);
+
+    assertTrue(sent);
+    var frame = ArgumentCaptor.forClass(BinaryMessage.class);
+    verify(webSocket).sendMessage(frame.capture());
+    var message = SocketMessage.parseFrom(frame.getValue().getPayload());
+    assertEquals("/topic/test", message.getDestination());
+    assertEquals(Map.of("event-type", "objects"), message.getHeadersMap());
+  }
+
+  @Test
+  void sendToSession_sessionNoLongerRegisteredSendsNothing() {
+    WsSessionRegistry registry = mock(WsSessionRegistry.class);
+    SessionExpiryKiller sessionExpiryKiller = mock(SessionExpiryKiller.class);
+    OCMPMessagingTemplate template = new OCMPMessagingTemplate(registry, sessionExpiryKiller);
+    when(registry.findSession("ws-closed")).thenReturn(Optional.empty());
+
+    boolean sent =
+        template.sendToSession("ws-closed", "/topic/test", new byte[] {0x01}, Map.of(), false);
+
+    assertFalse(sent);
+    verify(registry, never()).getUserSessions(any());
+    verifyNoInteractions(sessionExpiryKiller);
   }
 
   @Test

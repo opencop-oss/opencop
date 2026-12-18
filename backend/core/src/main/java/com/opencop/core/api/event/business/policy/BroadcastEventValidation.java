@@ -61,6 +61,16 @@ public final class BroadcastEventValidation {
     }
   }
 
+  /**
+   * An event replaces the object it names, so it carries the element the object is drawn with: one
+   * without it could be stored but never shown on the live map.
+   */
+  public static void assertElementPresent(OpenCopProperties properties) {
+    if (properties.getElement() == null) {
+      throw new OpencopEventException(MISSING_INFORMATION, HttpStatus.BAD_REQUEST);
+    }
+  }
+
   public static void assertTimestampzValid(
       OpenCopProperties properties, boolean allowMissingStart) {
     if (properties.getTimestampz() == null) {

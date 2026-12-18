@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { IntegrationConnectionSetup } from "@opencop/api";
+import type { IntegrationConnectionSettings, IntegrationConnectionSetup } from "@opencop/api";
 import { i18n } from "~/i18n/config";
 import {
     API_BASE,
@@ -207,6 +207,16 @@ beforeEach(() => {
         ),
         http.get(`${API_BASE}/integrations/${WRITER_ID}/versions/1/connection/setup`, () =>
             HttpResponse.json(WRITER_SETUP),
+        ),
+        // No integration declares settings unless a test says so.
+        http.get(
+            `${API_BASE}/integrations/:id/versions/:version/connection/settings`,
+            ({ params }) =>
+                HttpResponse.json({
+                    integrationId: params.id,
+                    schemaVersion: Number(params.version),
+                    sections: [],
+                }),
         ),
         http.get(`${API_BASE}/profile/mapping`, ({ request }) =>
             HttpResponse.json(
@@ -1399,5 +1409,624 @@ describe("New Data Source — UDP and Kafka through integrations", () => {
         await user.click(screen.getByRole("combobox", { name: "Integration" }));
         await user.click(await screen.findByRole("option", { name: "Native" }));
         expect(await screen.findByPlaceholderText("Enter server name")).toHaveValue("");
+    });
+});
+
+/** One setting of every kind Core declares, in a heartbeat section and a presence section. */
+const NATIVE_SETTINGS: IntegrationConnectionSettings = {
+    integrationId: NATIVE_ID,
+    schemaVersion: 1,
+    sections: [
+        {
+            name: "heartbeat",
+            label: "Heartbeat",
+            fields: [
+                {
+                    name: "pingEnabled",
+                    kind: "BOOLEAN",
+                    label: "Send pings when idle",
+                    default: true,
+                },
+                {
+                    name: "pingThreshold",
+                    kind: "DURATION",
+                    label: "Ping after idle for",
+                    min: "PT30S",
+                    max: "PT10M",
+                    default: "PT30S",
+                },
+                {
+                    name: "reconnectEnabled",
+                    kind: "BOOLEAN",
+                    label: "Reconnect when idle",
+                    default: true,
+                    controls: ["reconnectThreshold"],
+                },
+                {
+                    name: "reconnectThreshold",
+                    kind: "DURATION",
+                    label: "Reconnect after idle for",
+                    min: "PT60S",
+                    max: "PT1H",
+                    default: "PT120S",
+                },
+            ],
+        },
+        {
+            name: "presence",
+            label: "Presence",
+            fields: [
+                {
+                    name: "enabled",
+                    kind: "BOOLEAN",
+                    label: "Announce presence",
+                    default: true,
+                    controls: ["latitude", "callsign"],
+                },
+                {
+                    name: "latitude",
+                    kind: "NUMBER",
+                    label: "Latitude",
+                    min: -90,
+                    max: 90,
+                    integer: false,
+                    default: 0,
+                },
+                {
+                    name: "callsign",
+                    kind: "TEXT",
+                    label: "Callsign",
+                    maxLength: 128,
+                    default: "OpenCOP",
+                },
+                {
+                    name: "group",
+                    kind: "CHOICE",
+                    label: "Team color",
+                    options: ["Cyan", "Red", "Blue"],
+                    default: "Cyan",
+                },
+            ],
+        },
+    ],
+};
+
+function declareNativeSettings() {
+    server.use(
+        http.get(`${API_BASE}/integrations/${NATIVE_ID}/versions/1/connection/settings`, () =>
+            HttpResponse.json(NATIVE_SETTINGS),
+        ),
+    );
+}
+
+/** From Data Flow through a filled Native plain connection to the Settings step. */
+async function toSettings(user: User) {
+    await chooseIntegration(user, "Native");
+    await toConnection(user);
+    await fillNativePlain(user);
+    await waitFor(() =>
+        expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        ),
+    );
+}
+
+/** Opens a section's settings for editing. */
+async function customize(user: User, section: string) {
+    await user.click(screen.getByRole("switch", { name: `Customize ${section}` }));
+}
+
+/** From Settings through custom framing to Review. */
+async function settingsToReview(user: User) {
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await finishCustomFraming(user, "JSON mapper");
+    await toReview(user);
+}
+
+describe("New Data Source — integration settings", () => {
+    /** Holds Native's settings response until the returned function is called. */
+    function holdNativeSettings() {
+        let release = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        server.use(
+            http.get(
+                `${API_BASE}/integrations/${NATIVE_ID}/versions/1/connection/settings`,
+                async () => {
+                    await held;
+                    return HttpResponse.json({
+                        integrationId: NATIVE_ID,
+                        schemaVersion: 1,
+                        sections: [],
+                    });
+                },
+            ),
+        );
+        return () => release();
+    }
+
+    it("advances a Next clicked while the settings load once they arrive", async () => {
+        const releaseSettings = holdNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await user.type(screen.getByPlaceholderText("Enter server name"), "TCP source");
+        // The setup has loaded; only the settings are still pending.
+        expect(screen.getByRole("radio", { name: "Read" })).toBeEnabled();
+        await user.click(screen.getByRole("button", { name: "Next" }));
+        expect(screen.getByRole("tab", { name: "Integration" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+
+        releaseSettings();
+        await waitFor(() =>
+            expect(screen.getByRole("tab", { name: "Connection" })).toHaveAttribute(
+                "aria-selected",
+                "true",
+            ),
+        );
+    });
+
+    it("advances a step-rail jump made while the settings load once they arrive", async () => {
+        const releaseSettings = holdNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await user.type(screen.getByPlaceholderText("Enter server name"), "TCP source");
+        await user.click(screen.getByRole("tab", { name: "Connection" }));
+        expect(screen.getByRole("tab", { name: "Integration" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+
+        releaseSettings();
+        await waitFor(() =>
+            expect(screen.getByRole("tab", { name: "Connection" })).toHaveAttribute(
+                "aria-selected",
+                "true",
+            ),
+        );
+    });
+
+    it("stays on Integration when another integration is chosen while the settings load", async () => {
+        holdNativeSettings();
+        server.use(
+            http.get(
+                `${API_BASE}/integrations/${TAK_ID}/versions/1/connection/setup`,
+                () => new Promise<never>(() => undefined),
+            ),
+        );
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await user.type(screen.getByPlaceholderText("Enter server name"), "TCP source");
+        await user.click(screen.getByRole("button", { name: "Next" }));
+        await user.click(screen.getByRole("combobox", { name: "Integration" }));
+        await user.click(await screen.findByRole("option", { name: "TAK" }));
+
+        // A fixed wait, not waitFor: waitFor would pass before a wrong jump to Connection lands.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+        expect(screen.getByRole("tab", { name: "Integration" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("stays on the earlier step when Previous is clicked while the settings load", async () => {
+        const releaseSettings = holdNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await user.type(screen.getByPlaceholderText("Enter server name"), "TCP source");
+        await user.click(screen.getByRole("button", { name: "Next" }));
+        await user.click(screen.getByRole("button", { name: "Previous" }));
+        expect(screen.getByRole("tab", { name: "Data Flow" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+
+        releaseSettings();
+        // A fixed wait, not waitFor: waitFor would pass before a wrong jump to Connection lands.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+        expect(screen.getByRole("tab", { name: "Data Flow" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("stays on the earlier step when Previous follows a step-rail jump made while the settings load", async () => {
+        const releaseSettings = holdNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await user.type(screen.getByPlaceholderText("Enter server name"), "TCP source");
+        await user.click(screen.getByRole("tab", { name: "Connection" }));
+        await user.click(screen.getByRole("button", { name: "Previous" }));
+        expect(screen.getByRole("tab", { name: "Data Flow" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+
+        releaseSettings();
+        // A fixed wait, not waitFor: waitFor would pass before a wrong jump to Connection lands.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+        expect(screen.getByRole("tab", { name: "Data Flow" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("shows no Settings step for an integration that declares none and sends no settings", async () => {
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+        await toConnection(user);
+        await fillNativePlain(user);
+        await finishCustomFraming(user, "JSON mapper");
+        await toReview(user);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).not.toHaveProperty("settings");
+    });
+
+    it("keeps every section on its defaults until customized, showing them read-only", async () => {
+        declareNativeSettings();
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        expect(screen.queryByRole("switch", { name: "Send pings when idle" })).toBeNull();
+        const [showHeartbeat] = screen.getAllByRole("button", { name: "Show defaults" });
+        await user.click(showHeartbeat);
+        const defaults = screen.getByRole("list", { name: "Heartbeat defaults" });
+        expect(within(defaults).getByText("30 seconds")).toBeVisible();
+        expect(within(defaults).getAllByText("Yes")).toHaveLength(2);
+
+        await settingsToReview(user);
+        const review = screen.getByRole("group", { name: "Settings" });
+        expect(within(review).getByText("Heartbeat")).toBeVisible();
+        expect(within(review).getAllByText("Using the deployment defaults.")).toHaveLength(2);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).not.toHaveProperty("settings");
+    });
+
+    it("starts a customized section at its defaults and sends no settings when none change", async () => {
+        declareNativeSettings();
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Heartbeat");
+        await customize(user, "Presence");
+        expect(screen.getByRole("switch", { name: "Send pings when idle" })).toBeChecked();
+        expect(screen.getByRole("textbox", { name: "Ping after idle for" })).toHaveValue("30");
+        expect(screen.getByLabelText("Latitude")).toHaveValue("0");
+        expect(screen.getByLabelText("Callsign")).toHaveValue("OpenCOP");
+        await user.hover(
+            screen.getByRole("button", { name: "Allowed range for Ping after idle for" }),
+        );
+        expect(await screen.findByText("From 30 seconds to 10 minutes")).toBeVisible();
+
+        await settingsToReview(user);
+        // A customized section lists every setting; untouched ones read as the default.
+        const review = screen.getByRole("group", { name: "Settings" });
+        expect(within(review).queryByText("Using the deployment defaults.")).toBeNull();
+        expect(within(review).getByText("Ping after idle for:")).toBeVisible();
+        expect(within(review).getByText("(default) 30 seconds")).toBeVisible();
+        expect(within(review).getByText("(default) OpenCOP")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).not.toHaveProperty("settings");
+    });
+
+    it("sends only the settings the user changed and lists them on Review", async () => {
+        declareNativeSettings();
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Heartbeat");
+        await customize(user, "Presence");
+        await user.click(screen.getByRole("switch", { name: "Send pings when idle" }));
+        await user.click(screen.getByRole("combobox", { name: "Unit for Ping after idle for" }));
+        await user.click(await screen.findByRole("option", { name: "Minutes" }));
+        await user.clear(screen.getByRole("textbox", { name: "Ping after idle for" }));
+        await user.type(screen.getByRole("textbox", { name: "Ping after idle for" }), "2");
+        await user.click(screen.getByRole("combobox", { name: "Team color" }));
+        await user.click(await screen.findByRole("option", { name: "Red" }));
+        // Typed back to its default: not a change.
+        await user.clear(screen.getByLabelText("Callsign"));
+        await user.type(screen.getByLabelText("Callsign"), "OpenCOP");
+
+        await settingsToReview(user);
+        const review = screen.getByRole("group", { name: "Settings" });
+        expect(within(review).getByText("Heartbeat")).toBeVisible();
+        expect(within(review).getByText("Presence")).toBeVisible();
+        expect(within(review).getByText("Send pings when idle:")).toBeVisible();
+        expect(within(review).getByText("No")).toBeVisible();
+        expect(within(review).getByText("2 minutes")).toBeVisible();
+        expect(within(review).getByText("Red")).toBeVisible();
+        // Typed back to its default, so it reads as the default and is not sent.
+        expect(within(review).getByText("(default) OpenCOP")).toBeVisible();
+        // Each section folds under its heading and starts open.
+        const presence = within(review).getByRole("button", { name: "Presence" });
+        expect(presence).toHaveAttribute("aria-expanded", "true");
+        await user.click(presence);
+        // The collapsible reports its new state after measuring, on a later frame.
+        await waitFor(() => expect(presence).toHaveAttribute("aria-expanded", "false"));
+        await waitFor(() => expect(within(review).queryByText("Red")).not.toBeVisible());
+        await user.click(presence);
+        await waitFor(() => expect(within(review).getByText("Red")).toBeVisible());
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).toMatchObject({
+            settings: {
+                heartbeat: { pingEnabled: false, pingThreshold: "PT120S" },
+                presence: { group: "Red" },
+            },
+        });
+        expect((captured.body as { settings: Record<string, object> }).settings.presence).toEqual({
+            group: "Red",
+        });
+    });
+
+    it("puts a section back on its defaults when Customize is turned off", async () => {
+        declareNativeSettings();
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Heartbeat");
+        await user.click(screen.getByRole("switch", { name: "Send pings when idle" }));
+        await customize(user, "Heartbeat");
+        await customize(user, "Heartbeat");
+        expect(screen.getByRole("switch", { name: "Send pings when idle" })).toBeChecked();
+
+        await settingsToReview(user);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).not.toHaveProperty("settings");
+    });
+
+    it("disables a setting while its switch is off, keeping its value but not sending it", async () => {
+        declareNativeSettings();
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Heartbeat");
+        const threshold = screen.getByRole("textbox", { name: "Reconnect after idle for" });
+        await user.clear(threshold);
+        await user.type(threshold, "5");
+        await user.click(
+            screen.getByRole("checkbox", { name: "Reconnect when idle: Reconnect after idle for" }),
+        );
+
+        expect(threshold).toBeDisabled();
+        expect(threshold).toHaveValue("5");
+        expect(
+            screen.getByRole("combobox", { name: "Unit for Reconnect after idle for" }),
+        ).toBeDisabled();
+        // The checkbox stays usable while the setting it controls is disabled.
+        await user.click(
+            screen.getByRole("checkbox", { name: "Reconnect when idle: Reconnect after idle for" }),
+        );
+        expect(threshold).toBeEnabled();
+        expect(threshold).toHaveValue("5");
+        await user.click(
+            screen.getByRole("checkbox", { name: "Reconnect when idle: Reconnect after idle for" }),
+        );
+
+        await settingsToReview(user);
+        const review = screen.getByRole("group", { name: "Settings" });
+        // Switched off, so not sent: the default applies, not the 5 typed before.
+        expect(within(review).getByText("Reconnect after idle for:")).toBeVisible();
+        expect(within(review).getByText("(default) 2 minutes")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect((captured.body as { settings: unknown }).settings).toEqual({
+            heartbeat: { reconnectEnabled: false },
+        });
+    });
+
+    it("draws a switch controlling several settings as a labelled checkbox that disables them", async () => {
+        declareNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Presence");
+        const announce = screen.getByRole("checkbox", { name: "Announce presence" });
+        expect(announce).toBeChecked();
+        await user.click(announce);
+
+        expect(screen.getByLabelText("Latitude")).toBeDisabled();
+        expect(screen.getByLabelText("Callsign")).toBeDisabled();
+        expect(screen.getByRole("combobox", { name: "Team color" })).toBeEnabled();
+    });
+
+    it("holds Next on a setting outside its declared range", async () => {
+        declareNativeSettings();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Heartbeat");
+        await customize(user, "Presence");
+        await user.clear(screen.getByLabelText("Latitude"));
+        await user.type(screen.getByLabelText("Latitude"), "91");
+        await user.clear(screen.getByRole("textbox", { name: "Ping after idle for" }));
+        await user.type(screen.getByRole("textbox", { name: "Ping after idle for" }), "5");
+        await user.click(screen.getByRole("button", { name: "Next" }));
+
+        expect(await screen.findByText("Latitude must be at most 90")).toBeVisible();
+        expect(screen.getByText("Ping after idle for must be at least 30 seconds")).toBeVisible();
+        expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+    });
+
+    it("puts every setting Core rejects on its input and returns to Settings", async () => {
+        declareNativeSettings();
+        server.use(
+            http.post(V2_CONNECTIONS, () =>
+                HttpResponse.json(
+                    {
+                        code: "INVALID_CONNECTION_SETTINGS",
+                        message: "The connection's integration settings are invalid",
+                        field: "settings",
+                        details: [
+                            {
+                                code: "BELOW_MINIMUM",
+                                message: "Latitude is below its minimum",
+                                target: "presence.latitude",
+                            },
+                            {
+                                code: "TOO_LONG",
+                                message: "Callsign is too long",
+                                target: "presence.callsign",
+                            },
+                        ],
+                    },
+                    { status: 400 },
+                ),
+            ),
+        );
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Presence");
+        await user.clear(screen.getByLabelText("Latitude"));
+        await user.type(screen.getByLabelText("Latitude"), "12.5");
+        await settingsToReview(user);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        // Core's codes read as the form's own messages, in the user's language with the bounds.
+        expect(await screen.findByText("Latitude must be at least -90")).toBeVisible();
+        expect(screen.getByText("Callsign must be 128 characters or fewer")).toBeVisible();
+        expect(
+            screen.getByRole("tab", { name: "Settings (has a problem to fix)" }),
+        ).toHaveAttribute("aria-selected", "true");
+        await waitFor(() => expect(screen.getByLabelText("Latitude")).toHaveFocus());
+    });
+
+    it("keeps a rejection that names no setting beside the first one that does", async () => {
+        declareNativeSettings();
+        server.use(
+            http.post(V2_CONNECTIONS, () =>
+                HttpResponse.json(
+                    {
+                        code: "INVALID_CONNECTION_SETTINGS",
+                        message: "The connection's integration settings are invalid",
+                        field: "settings",
+                        details: [
+                            {
+                                code: "BELOW_MINIMUM",
+                                message: "Latitude is below its minimum.",
+                                target: "presence.latitude",
+                            },
+                            {
+                                code: "UNKNOWN_SECTION",
+                                message: "Section retired is not declared.",
+                                target: "retired",
+                            },
+                        ],
+                    },
+                    { status: 400 },
+                ),
+            ),
+        );
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await toSettings(user);
+        await customize(user, "Presence");
+        await user.clear(screen.getByLabelText("Latitude"));
+        await user.type(screen.getByLabelText("Latitude"), "12.5");
+        await settingsToReview(user);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        // On Settings, where the Review alert is not shown, both messages stay readable.
+        expect(
+            await screen.findByText(
+                "Latitude must be at least -90. Section retired is not declared.",
+            ),
+        ).toBeVisible();
+        expect(
+            screen.getByRole("tab", { name: "Settings (has a problem to fix)" }),
+        ).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("creates the source on the deployment defaults when its settings fail to load", async () => {
+        server.use(
+            http.get(`${API_BASE}/integrations/${NATIVE_ID}/versions/1/connection/settings`, () =>
+                HttpResponse.json({ message: "boom" }, { status: 500 }),
+            ),
+        );
+        const captured = captureJson();
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        expect(
+            await screen.findByText(
+                "Couldn't load this integration's settings. It will use the deployment defaults.",
+            ),
+        ).toBeVisible();
+        expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+        await toConnection(user);
+        await fillNativePlain(user);
+        await finishCustomFraming(user, "JSON mapper");
+        await toReview(user);
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+        await waitFor(() => expect(captured.body).toBeDefined());
+        expect(captured.body).not.toHaveProperty("settings");
+    });
+
+    it("brings the Settings step back when a failed settings load is retried", async () => {
+        let failSettings = true;
+        server.use(
+            http.get(`${API_BASE}/integrations/${NATIVE_ID}/versions/1/connection/settings`, () =>
+                failSettings
+                    ? HttpResponse.json({ message: "boom" }, { status: 500 })
+                    : HttpResponse.json(NATIVE_SETTINGS),
+            ),
+        );
+        const user = userEvent.setup();
+        await renderDialog();
+
+        await chooseIntegration(user, "Native");
+        await screen.findByRole("button", { name: "Retry" });
+        failSettings = false;
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+
+        expect(await screen.findByRole("tab", { name: "Settings" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     });
 });

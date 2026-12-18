@@ -8,6 +8,8 @@ import {
     useElementActions,
     useContributeSources,
     useLocalSource,
+    useMessageProcessor,
+    useObjectGroupActions,
     useSourceActions,
     WebSocketSource,
 } from "@opencop/ingest";
@@ -17,6 +19,7 @@ import { layerQueries } from "../layers/layers.queries";
 import { dataSourceQueries } from "../data-sources/data-sources.queries";
 import { useFilterPanelStore } from "../filters/filter-panel.store";
 import { useHistoricalMode } from "../historical/data-plane/historical.store";
+import { usePluginLoadFinished } from "../plugin-manager/use-plugin-load-settled.hook";
 
 /** Registers sources to controller. */
 function createLiveSourceIdsStore(initialIds: string[] = []) {
@@ -48,7 +51,9 @@ export function RegisterMySources() {
     const { client } = useWebSocket();
     const { disable } = useSourceActions();
     const { add } = useElementActions();
+    const objectGroupActions = useObjectGroupActions();
     const localSource = useLocalSource();
+    const processor = useMessageProcessor();
 
     // Historical mode owns the map's data plane via its own WS subscription
     // (`/user/queue/history`). The isolation boundary is the desired source set
@@ -58,6 +63,10 @@ export function RegisterMySources() {
     // it arrives outside the controller. Returning to live re-admits them and the
     // backend re-sends the current picture.
     const historical = useHistoricalMode() === "historical";
+    // A message of a type no owner registered is dropped, so the live sources start only once
+    // the plugin load has finished (loaded, none enabled, or failed). Plugins are discovered
+    // once, at start-up; a plugin loaded or unloaded later takes effect on the next page load.
+    const pluginsLoaded = usePluginLoadFinished();
 
     const {
         data: layerInfos,
@@ -107,15 +116,17 @@ export function RegisterMySources() {
     // from IndexedDB. There is no imperative teardown anywhere.
     const sources = useMemo(
         () =>
-            historical
+            historical || !pluginsLoaded
                 ? []
                 : [
                       ...ids.map((id) =>
-                          new WebSocketSource(id, client, destinationPrefix + id).bind(add),
+                          new WebSocketSource(id, client, destinationPrefix + id, processor)
+                              .bind(add)
+                              .bindObjectGroups(objectGroupActions),
                       ),
                       localSource,
                   ],
-        [historical, ids, client, add, localSource],
+        [historical, pluginsLoaded, ids, client, add, objectGroupActions, localSource, processor],
     );
 
     // Contribute the live slice of the desired source set. The historical

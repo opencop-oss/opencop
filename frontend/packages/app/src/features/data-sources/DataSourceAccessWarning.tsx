@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box } from "@chakra-ui/react";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { LuTriangleAlert } from "react-icons/lu";
 
@@ -14,7 +14,7 @@ interface DataSourceAccessWarningProps {
  * and, when the caller can act on it, the action needed. */
 export function DataSourceAccessWarning({ message }: DataSourceAccessWarningProps): ReactElement {
     return (
-        <Tooltip content={message} uppercase={false}>
+        <OcTooltip content={message} uppercase={false}>
             <Box
                 as="span"
                 role="img"
@@ -26,6 +26,6 @@ export function DataSourceAccessWarning({ message }: DataSourceAccessWarningProp
             >
                 <LuTriangleAlert />
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 }

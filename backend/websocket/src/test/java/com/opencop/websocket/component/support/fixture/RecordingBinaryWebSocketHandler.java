@@ -6,6 +6,7 @@ package com.opencop.websocket.component.support.fixture;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import opencop.core.proto.websocket.SocketProtos.SocketMessage;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
@@ -16,13 +17,29 @@ import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 public class RecordingBinaryWebSocketHandler extends AbstractWebSocketHandler {
 
   private final BlockingQueue<SocketMessage> messages = new LinkedBlockingQueue<>();
+  private final Predicate<SocketMessage> recorded;
   private volatile CloseStatus closeStatus;
   private volatile Throwable transportError;
+
+  /** Records every frame. */
+  public RecordingBinaryWebSocketHandler() {
+    this(_ -> true);
+  }
+
+  /**
+   * @param recorded the frames to record; any other frame is dropped as it arrives
+   */
+  public RecordingBinaryWebSocketHandler(Predicate<SocketMessage> recorded) {
+    this.recorded = recorded;
+  }
 
   @Override
   protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message)
       throws Exception {
-    messages.add(SocketMessage.parseFrom(message.getPayload()));
+    var frame = SocketMessage.parseFrom(message.getPayload());
+    if (recorded.test(frame)) {
+      messages.add(frame);
+    }
   }
 
   @Override

@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import {
     currentPointerOwner,
     pointerOwnerOf,
@@ -9,6 +9,14 @@ import {
     subscribePointerOwnership,
     type PointerOwner,
 } from "./pointer-owners";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 /**
  * The pointer channel's registry: the closed set of owners seated in one call
@@ -40,7 +48,7 @@ const set = (overrides: Partial<Record<"session" | "surface" | "ambient", Pointe
 
 const disposers: Array<() => void> = [];
 const register = (owners: ReturnType<typeof set>) => {
-    const dispose = registerPointerOwners(owners);
+    const dispose = registerPointerOwners(rt, owners);
     disposers.push(dispose);
     return dispose;
 };
@@ -51,14 +59,14 @@ afterEach(() => {
 
 describe("registerPointerOwners", () => {
     it("nobody owns the pointer until the set is seated; then the ladder runs over the owners' activity", () => {
-        expect(currentPointerOwner()).toBeNull();
+        expect(currentPointerOwner(rt)).toBeNull();
         register(set());
-        expect(currentPointerOwner()).toBe("ambient");
+        expect(currentPointerOwner(rt)).toBe("ambient");
     });
 
     it("an owner's change signal reaches the ownership listeners", () => {
         const heard = vi.fn();
-        const unsubscribe = subscribePointerOwnership(heard);
+        const unsubscribe = subscribePointerOwnership(rt, heard);
         const session = owner(true);
         register(set({ session }));
         heard.mockClear();
@@ -71,22 +79,22 @@ describe("registerPointerOwners", () => {
 
     it("seating and withdrawing the set are changes too, and withdrawing empties every slot", () => {
         const heard = vi.fn();
-        const unsubscribe = subscribePointerOwnership(heard);
+        const unsubscribe = subscribePointerOwnership(rt, heard);
 
         const dispose = register(set());
         expect(heard).toHaveBeenCalled();
         heard.mockClear();
         dispose();
         expect(heard).toHaveBeenCalled();
-        expect(pointerOwnerOf("session")).toBeUndefined();
-        expect(pointerOwnerOf("surface")).toBeUndefined();
-        expect(pointerOwnerOf("ambient")).toBeUndefined();
+        expect(pointerOwnerOf(rt, "session")).toBeUndefined();
+        expect(pointerOwnerOf(rt, "surface")).toBeUndefined();
+        expect(pointerOwnerOf(rt, "ambient")).toBeUndefined();
         unsubscribe();
     });
 
     it("a second set replaces the first, whose stale disposer and change signals are then inert", () => {
         const heard = vi.fn();
-        const unsubscribe = subscribePointerOwnership(heard);
+        const unsubscribe = subscribePointerOwnership(rt, heard);
         const firstAmbient = owner(true, "first");
         const secondAmbient = owner(true, "second");
         const disposeFirst = register(set({ ambient: firstAmbient }));
@@ -97,7 +105,7 @@ describe("registerPointerOwners", () => {
         firstAmbient.change();
 
         expect(heard).not.toHaveBeenCalled();
-        expect(pointerOwnerOf("ambient")).toBe(secondAmbient);
+        expect(pointerOwnerOf(rt, "ambient")).toBe(secondAmbient);
         unsubscribe();
     });
 });

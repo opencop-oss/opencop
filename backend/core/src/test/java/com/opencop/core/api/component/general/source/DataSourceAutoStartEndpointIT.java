@@ -17,18 +17,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.opencop.core.api.component.support.AbstractWebIT;
 import com.opencop.core.api.component.support.fixture.ConnectionFixtures;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.technical.endpoint.source.DataSourceAutoStartEndpoint;
 import com.opencop.core.sdk.component.ComponentWebIT;
 import com.opencop.core.sdk.component.security.TestAuthentications;
 import com.opencop.core.sdk.model.connect.ConnectInstanceInfo;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.gateway.api.ConnectInstanceResolver;
 import com.opencop.core.sdk.ports.gateway.api.ConnectService;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -57,7 +59,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
   @Autowired private DataSourceRepository dataSourceRepository;
 
   @MockitoBean private ConnectService connectService;
-  @MockitoBean private SocketReconciliationNudgePublisher nudgePublisher;
+  @MockitoBean private NudgePublisher nudgePublisher;
   @MockitoBean private ConnectInstanceResolver connectInstanceResolver;
 
   private ConnectionFixtures connectionFixtures;
@@ -70,6 +72,12 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
     seedUser(ADMIN_ID);
 
     whenBatchRoutableInstances(List.of(connectInfo("connect-1", 0)));
+  }
+
+  @AfterEach
+  void tearDown() {
+    // Other component suites share this database without resetting connection fixtures.
+    connectionFixtures.reset();
   }
 
   private static ConnectInstanceInfo connectInfo(String instanceId, int connectionCount) {
@@ -161,7 +169,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
     var row = connectionFixtures.loadEnabledAndAssignedInstance(SOURCE_ID);
     assertEquals(Boolean.TRUE, row.get("enabled"));
     assertEquals("connect-1", row.get("assigned_instance"));
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     verifyNoInteractions(connectService);
   }
 
@@ -184,7 +192,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
     assertEquals(1, response.started());
     assertEquals(0, response.failed());
     assertEquals(1, response.total());
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -200,7 +208,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
               return null;
             })
         .when(nudgePublisher)
-        .requestReconciliation();
+        .publish(any());
 
     var result =
         mockMvc
@@ -219,7 +227,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
     var row = connectionFixtures.loadEnabledAndAssignedInstance(SOURCE_ID);
     assertEquals(Boolean.TRUE, row.get("enabled"));
     assertEquals(REPLACEMENT_INSTANCE_ID, row.get("assigned_instance"));
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     verifyNoInteractions(connectService);
   }
 
@@ -277,7 +285,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
         Set.of((String) first.get("assigned_instance"), (String) second.get("assigned_instance"));
     assertEquals(Set.of(REPLACEMENT_A, REPLACEMENT_B), assignments);
     verify(connectInstanceResolver, times(1)).getRoutableInstancesForCurrentRegistry(any());
-    verify(nudgePublisher, times(1)).requestReconciliation();
+    verify(nudgePublisher, times(1)).publish(SocketReconciliationNudge.current());
     verifyNoInteractions(connectService);
   }
 
@@ -295,7 +303,7 @@ class DataSourceAutoStartEndpointIT extends AbstractWebIT {
         .andExpect(status().isOk());
 
     verify(connectInstanceResolver, times(1)).getRoutableInstancesForCurrentRegistry(any());
-    verify(nudgePublisher, times(1)).requestReconciliation();
+    verify(nudgePublisher, times(1)).publish(SocketReconciliationNudge.current());
     verifyNoInteractions(connectService);
   }
 }

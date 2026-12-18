@@ -3,8 +3,7 @@
 
 import { create } from "zustand";
 import { persist, subscribeWithSelector } from "zustand/middleware";
-import type { AngleUnit } from "@opencop/utils";
-import type { AngleOrientation } from "@opencop/layers";
+import type { AngleOrientation, AngleUnit } from "@opencop/utils";
 
 export type { AngleUnit } from "@opencop/utils";
 
@@ -17,7 +16,6 @@ export type MapSettings = {
      * shows its text; the toggles themselves come from the renderers.
      */
     textEnabled: Record<string, boolean>;
-    accordion: string[];
     angleUnit: AngleUnit;
     angleOrientation: AngleOrientation;
     outlineColor: string;
@@ -30,7 +28,6 @@ interface MapSettingsStore extends MapSettings {
     setTextZoomThreshold(textZoomThreshold: number): void;
     setTextEnabled(value: boolean, type: string): void;
     setAllTextEnabled(value: boolean, types: readonly string[]): void;
-    setAccordion(updater: (accordion: string[]) => string[]): void;
     setAngleUnit(unit: AngleUnit): void;
     setAngleOrientation(orientation: AngleOrientation): void;
 }
@@ -47,7 +44,6 @@ export const defaultMapSettings: MapSettings = {
     textSize: DEFAULT_TEXT_SIZE,
     textZoomThreshold: DEFAULT_TEXT_ZOOM_THRESHOLD,
     textEnabled: {},
-    accordion: [],
     angleUnit: DEFAULT_ANGLE_UNIT,
     angleOrientation: "ccw",
     outlineColor: "#ffffffff",
@@ -95,11 +91,6 @@ export const useMapSettingsStore = create<MapSettingsStore>()(
                             ...Object.fromEntries(types.map((type) => [type, value])),
                         },
                     })),
-                setAccordion: (updater) =>
-                    set((state) => ({
-                        ...state,
-                        accordion: updater(state.accordion),
-                    })),
                 setAngleUnit: (angleUnit) =>
                     set((state) =>
                         state.angleUnit === angleUnit ? state : { ...state, angleUnit },
@@ -135,7 +126,6 @@ export const useMapSettingsStore = create<MapSettingsStore>()(
                     textSize,
                     textZoomThreshold,
                     textEnabled,
-                    accordion,
                     angleUnit,
                     angleOrientation,
                     outlineColor,
@@ -144,7 +134,6 @@ export const useMapSettingsStore = create<MapSettingsStore>()(
                     textSize,
                     textZoomThreshold,
                     textEnabled,
-                    accordion,
                     angleUnit,
                     angleOrientation,
                     outlineColor,

@@ -63,6 +63,7 @@ export class OCMPClient {
         return () => {};
     }
     unsubscribe(_destination: string, _handler: SubscriptionHandler): void {}
+    resubscribe(_destination: string): void {}
     send(): void {}
     disconnect(): void {}
     isOpen(): boolean {

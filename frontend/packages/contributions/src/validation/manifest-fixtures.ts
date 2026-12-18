@@ -9,7 +9,6 @@ export const VALID_MANIFEST: PluginManifest = {
     id: "acme.fixture",
     name: "Fixture",
     version: "1.0.0",
-    apiVersion: 1,
 };
 
 /** A manifest that breaks one rule, and that rule. */
@@ -18,6 +17,11 @@ export interface ManifestFixture {
     readonly manifest: PluginManifest;
     /** The native owner ids in force; `manifest.id-reserved` needs one. */
     readonly reservedOwnerIds?: readonly string[];
+    /**
+     * The legacy type names the host assigns, by name; `manifest.legacy-type-held` needs one.
+     * The fixture's name is the app's own native assignment, so the app's host refuses it too.
+     */
+    readonly legacyTypeOwners?: Readonly<Record<string, string>>;
 }
 
 const broken = (overrides: Record<string, unknown>) =>
@@ -34,6 +38,10 @@ export const MANIFEST_FIXTURES: readonly ManifestFixture[] = [
     },
     { rule: "manifest.name-missing", manifest: broken({ name: "" }) },
     { rule: "manifest.version-missing", manifest: broken({ version: undefined }) },
-    { rule: "manifest.api-version-missing", manifest: broken({ apiVersion: undefined }) },
-    { rule: "manifest.api-version-mismatch", manifest: broken({ apiVersion: 999 }) },
+    { rule: "manifest.legacy-types-invalid", manifest: broken({ legacyTypes: ["not-legacy"] }) },
+    {
+        rule: "manifest.legacy-type-held",
+        manifest: broken({ legacyTypes: ["point"] }),
+        legacyTypeOwners: { point: "opencop.shapes" },
+    },
 ];

@@ -6,5 +6,7 @@ package com.opencop.core.sdk.model.media;
 public enum MediaContentType {
   IMAGE,
   VIDEO,
+  AUDIO,
+  DOCUMENT,
   OTHER
 }

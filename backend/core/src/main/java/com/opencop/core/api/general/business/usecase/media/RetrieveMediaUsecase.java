@@ -9,6 +9,8 @@ import com.opencop.core.api.general.ports.usecase.media.MediaView;
 import com.opencop.core.api.general.ports.usecase.media.RetrieveMedia;
 import com.opencop.core.api.general.ports.usecase.media.ThumbnailRef;
 import com.opencop.core.sdk.model.media.MediaAttributes;
+import com.opencop.core.sdk.model.media.MediaDelivery;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import java.util.List;
@@ -59,14 +61,18 @@ public class RetrieveMediaUsecase implements RetrieveMedia {
       }
     }
 
-    var url = mediaStore.resolve(mediaRecord.blobKey());
+    // Unchecked uploads get no URL, so nothing unverified is ever served.
+    var ready = mediaRecord.status() == MediaStatus.READY;
+    var url =
+        ready ? mediaStore.resolve(mediaRecord.blobKey(), MediaDelivery.of(mediaRecord)) : null;
 
     // Resolve thumbnails for originals (thumbnailOf == null). Thumbnails themselves get an empty
     // list.
     List<ThumbnailRef> thumbnails;
-    if (mediaRecord.thumbnailOf() == null) {
+    if (ready && mediaRecord.thumbnailOf() == null) {
       thumbnails =
           mediaRepository.findThumbnailsOf(mediaId).stream()
+              .filter(t -> t.status() == MediaStatus.READY)
               .map(
                   t -> {
                     Integer w = null;
@@ -77,7 +83,11 @@ public class RetrieveMediaUsecase implements RetrieveMedia {
                       h = heightPx;
                     }
                     return new ThumbnailRef(
-                        t.id(), mediaStore.resolve(t.blobKey()), w, h, t.mimeType());
+                        t.id(),
+                        mediaStore.resolve(t.blobKey(), MediaDelivery.of(t)),
+                        w,
+                        h,
+                        t.mimeType());
                   })
               .toList();
     } else {

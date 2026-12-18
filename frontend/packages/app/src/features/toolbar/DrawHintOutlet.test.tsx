@@ -1,19 +1,22 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
+import Logger from "js-logger";
+import { noop } from "lodash";
 import { act, render, screen } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Polygon } from "@opencop/elements";
 import { polygonGrammar } from "@opencop/tools";
-import { TbPolygon } from "react-icons/tb";
-import { __resetToolRegistry, registerTool } from "~/features/contributions/tool-registry";
+
 import { type Session } from "~/features/map/interaction-runtime/session/interaction.store";
-import { watchboxDescriptor } from "~/features/watchbox/watchbox.descriptor";
+import { watchboxDescriptor } from "~/plugins/watchbox/watchbox.descriptor";
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import { DrawHintOutlet } from "./DrawHintOutlet";
 import { ToolEditorOutlet } from "./ToolEditorOutlet";
+import { registerTool } from "~/test/registries";
 
 const EDITOR_TEXT = "editor-body";
+const SIBLING_TEXT = "sibling";
 
 // The editor outlet scopes each editor's session, which reaches the map manager
 // to redraw an element; the map itself is not under test here.
@@ -58,7 +61,6 @@ function edit(descriptorId: string): Session {
 }
 
 function reset() {
-    __resetToolRegistry();
     resetInteractionForTest();
 }
 
@@ -69,8 +71,7 @@ describe("DrawHintOutlet", () => {
     it("shows the behaviour's default hint for an armed tool", () => {
         registerTool({
             id: "polygonTool",
-            label: "polygon",
-            icon: TbPolygon,
+            produces: { store: "fixtures" },
             draw: { grammar: polygonGrammar },
         });
         act(() => setSessionForTest(draw("polygonTool")));
@@ -83,8 +84,7 @@ describe("DrawHintOutlet", () => {
     it("shows a tool's hints alongside its editor — the two are separate slots", () => {
         registerTool({
             id: "polygonTool",
-            label: "polygon",
-            icon: TbPolygon,
+            produces: { store: "fixtures" },
             draw: { grammar: polygonGrammar },
             editor: () => <div>{EDITOR_TEXT}</div>,
         });
@@ -131,8 +131,7 @@ describe("DrawHintOutlet", () => {
     it("is a polite live region, not an alert", () => {
         registerTool({
             id: "polygonTool",
-            label: "polygon",
-            icon: TbPolygon,
+            produces: { store: "fixtures" },
             draw: { grammar: polygonGrammar },
         });
         act(() => setSessionForTest(draw("polygonTool")));
@@ -146,11 +145,10 @@ describe("DrawHintOutlet", () => {
         expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("contains a tool whose hints throw — the outlet shows nothing and the map survives", () => {
+    it("contains a tool whose hints throw — the outlet shows the grammar's defaults", () => {
         registerTool({
             id: "brokenTool",
-            label: "broken",
-            icon: TbPolygon,
+            produces: { store: "fixtures" },
             draw: {
                 grammar: polygonGrammar,
                 hints: () => {
@@ -161,16 +159,38 @@ describe("DrawHintOutlet", () => {
         act(() => setSessionForTest(draw("brokenTool")));
 
         expect(() => render(<DrawHintOutlet />)).not.toThrow();
-        expect(
-            screen.queryByText("Click the map to place the first point."),
-        ).not.toBeInTheDocument();
+        expect(screen.getByText("Click the map to place the first point.")).toBeInTheDocument();
+    });
+
+    it("contains a tool whose hints are not a list — its hints only, reported against the tool", () => {
+        const logged = vi.spyOn(Logger.get("plugins"), "error").mockImplementation(noop);
+        registerTool({
+            id: "malformedTool",
+            produces: { store: "fixtures" },
+            draw: { grammar: polygonGrammar, hints: () => undefined as never },
+        });
+        act(() => setSessionForTest(draw("malformedTool")));
+
+        expect(() =>
+            render(
+                <>
+                    <DrawHintOutlet />
+                    <p>{SIBLING_TEXT}</p>
+                </>,
+            ),
+        ).not.toThrow();
+
+        expect(screen.getByText(SIBLING_TEXT)).toBeInTheDocument();
+        expect(logged).toHaveBeenCalledWith(
+            expect.stringContaining(':malformedTool:hints"'),
+            expect.anything(),
+        );
     });
 
     it("shows nothing while idle", () => {
         registerTool({
             id: "polygonTool",
-            label: "polygon",
-            icon: TbPolygon,
+            produces: { store: "fixtures" },
             draw: { grammar: polygonGrammar },
         });
 

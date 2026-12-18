@@ -12,7 +12,9 @@ public enum ElementTypes {
   SYMBOL("symbol"),
   POINT("point"),
   /** A point drawn as an image; see {@link MediaIconElement}. */
-  MEDIA_ICON("media-icon");
+  MEDIA_ICON("media-icon"),
+  /** A MIL-STD-2525 multipoint graphic; see {@link GraphicElement}. */
+  GRAPHIC("graphic");
 
   private final String type;
 

@@ -6,7 +6,8 @@ package com.opencop.core.api.general.technical.gateway.reconciliation;
 import com.opencop.core.api.general.business.service.DataSourceAssignmentReconciler;
 import com.opencop.core.api.general.technical.config.CoreProperties;
 import com.opencop.core.api.general.technical.config.DataSourceStartupCoordinator;
-import com.opencop.core.api.general.technical.config.StartupLeader;
+import com.opencop.core.sdk.technical.leadership.LeaderOnlyTickGuard;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -17,7 +18,16 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Fixed-delay scheduler for Core data-source assignment reconciliation. */
+/**
+ * Fixed-delay scheduler for Core data-source assignment reconciliation.
+ *
+ * <p>The executor always runs; a tick does work only while this Core leads and, after that, only
+ * once startup auto-start has resolved.
+ *
+ * <p>Leadership decides only which Core runs this loop. Which Connect instance owns each socket
+ * source is a separate ownership problem: when Kubernetes runs several Connect replicas, assignment
+ * needs an ownership mechanism of its own rather than Core leadership.
+ */
 public class DataSourceAssignmentReconciliationScheduler {
 
   private static final Logger log =
@@ -26,7 +36,7 @@ public class DataSourceAssignmentReconciliationScheduler {
   private final DataSourceAssignmentReconciler reconciler;
   private final CoreProperties.AssignmentReconciliation properties;
   private final DataSourceStartupCoordinator startupCoordinator;
-  private final StartupLeader startupLeader;
+  private final LeaderOnlyTickGuard leaderTicks;
   private final AtomicReference<DataSourceStartupCoordinator.AutoStartStatus>
       lastLoggedBlockedAutoStartStatus = new AtomicReference<>();
   private final ScheduledExecutorService executor =
@@ -41,11 +51,11 @@ public class DataSourceAssignmentReconciliationScheduler {
       DataSourceAssignmentReconciler reconciler,
       CoreProperties.AssignmentReconciliation properties,
       DataSourceStartupCoordinator startupCoordinator,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadership) {
     this.reconciler = reconciler;
     this.properties = properties;
     this.startupCoordinator = startupCoordinator;
-    this.startupLeader = startupLeader;
+    this.leaderTicks = new LeaderOnlyTickGuard(leadership, "data-source assignment reconciliation");
   }
 
   @PostConstruct
@@ -55,17 +65,14 @@ public class DataSourceAssignmentReconciliationScheduler {
       return;
     }
 
-    if (!startupLeader.isLeader()) {
-      log.info("Core data-source assignment reconciliation is disabled on this non-leader Core");
-      return;
-    }
-
     var interval = positive(properties.getInterval(), Duration.ofSeconds(15));
     var initialDelay = positiveOrZero(properties.getInitialDelay(), Duration.ofSeconds(15));
     log.info(
         "Starting Core data-source assignment reconciliation every {} after initial delay {}",
         interval,
         initialDelay);
+    // Always scheduled: each tick checks leadership, so a Core that gains leadership later resumes
+    // this work without a restart.
     executor.scheduleWithFixedDelay(
         this::safeReconcile, initialDelay.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
   }
@@ -77,6 +84,9 @@ public class DataSourceAssignmentReconciliationScheduler {
 
   private void safeReconcile() {
     try {
+      if (!leaderTicks.admitTick()) {
+        return;
+      }
       if (!startupCoordinator.isAutoStartResolved()) {
         logBlockedStartupStatus();
         return;

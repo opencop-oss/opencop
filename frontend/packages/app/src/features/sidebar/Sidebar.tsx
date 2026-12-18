@@ -5,7 +5,7 @@ import { Box, Button, Center, Icon, Popover, Portal, VStack } from "@chakra-ui/r
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { SideBarWrapper } from "./SideBarWrapper";
 import { ModuleIndicator } from "./ModuleIndicator";
 import { ModuleButton } from "./ModuleButton";
@@ -54,14 +54,14 @@ export function SideBar() {
                 <VStack pos="relative" gap="0">
                     <ModuleIndicator />
                     {modules.map((m) => (
-                        <Tooltip
+                        <OcTooltip
                             key={m.name}
                             content={t(`sidebar.${m.name}`, {
                                 defaultValue: startCase(m.name),
                             })}
                         >
                             <ModuleButton module={m} />
-                        </Tooltip>
+                        </OcTooltip>
                     ))}
                 </VStack>
             </Box>
@@ -70,7 +70,7 @@ export function SideBar() {
             <VStack w="full">
                 {/* Language Selector */}
                 <Popover.Root open={langOpen} onOpenChange={(e) => setLangOpen(e.open)}>
-                    <Tooltip content={t("navigation.language")} disabled={langOpen}>
+                    <OcTooltip content={t("navigation.language")} disabled={langOpen}>
                         <Popover.Trigger asChild>
                             <Button
                                 padding={2}
@@ -100,7 +100,7 @@ export function SideBar() {
                                 </Icon>
                             </Button>
                         </Popover.Trigger>
-                    </Tooltip>
+                    </OcTooltip>
                     <Portal>
                         <Popover.Positioner>
                             <Popover.Content
@@ -137,15 +137,15 @@ export function SideBar() {
                     </Portal>
                 </Popover.Root>
 
-                <Tooltip
+                <OcTooltip
                     content={t("navigation.userPreferences", { defaultValue: "User Preferences" })}
                 >
                     <ProfileModuleButton m={userModule} />
-                </Tooltip>
+                </OcTooltip>
 
-                <Tooltip content={t("navigation.logout")}>
+                <OcTooltip content={t("navigation.logout")}>
                     <ProfileModuleButton m={logoutModule} />
-                </Tooltip>
+                </OcTooltip>
             </VStack>
         </SideBarWrapper>
     );

@@ -46,8 +46,10 @@ const DEFAULT_SAMPLER: SamplerProps = {
 export class AtlasTexture {
     private readonly device: Device;
     private readonly atlas: AtlasLike;
-    private readonly texture: Texture;
+    private texture: Texture;
+    private textureSize = 0;
     private readonly mipLevels: number;
+    private readonly sampler: SamplerProps | Sampler;
 
     /** Staging canvas: the only way to hand WebGL a sub-rect of the atlas. */
     private readonly _blit: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -62,22 +64,11 @@ export class AtlasTexture {
             size,
         } = props;
 
-        if (atlas.size > device.limits.maxTextureDimension2D) {
-            throw new Error(
-                `Atlas of ${atlas.size}px exceeds the device limit of ${device.limits.maxTextureDimension2D}px`,
-            );
-        }
-
         this.device = device;
         this.atlas = atlas;
         this.mipLevels = mipLevels;
-        this.texture = device.createTexture({
-            format: "rgba8unorm",
-            width: atlas.size,
-            height: atlas.size,
-            mipLevels,
-            sampler,
-        });
+        this.sampler = sampler;
+        this.texture = this.createTexture();
 
         const canvas = (createCanvas ?? defaultCanvas)(size ?? 128);
         this._blit = canvas.getContext("2d") as CanvasRenderingContext2D;
@@ -97,16 +88,42 @@ export class AtlasTexture {
      * @returns `true` when an upload took place, `false` otherwise.
      */
     public flush(): boolean {
+        const resized = this.textureSize !== this.atlas.size;
+        if (resized) {
+            // Flush runs before layers update, so nothing draws with the old texture again.
+            const next = this.createTexture();
+            this.texture.destroy();
+            this.texture = next;
+        }
+
         const change = this.atlas.consumePixels();
-        if (change.kind === "none") return false;
-        if (change.kind === "all") this.texture.copyExternalImage({ image: this.atlas.canvas });
-        else for (const rect of change.rects) this.blit(rect);
+        if (change.kind === "none" && !resized) return false;
+        if (change.kind === "rects" && !resized) for (const rect of change.rects) this.blit(rect);
+        else this.texture.copyExternalImage({ image: this.atlas.canvas });
         if (this.mipLevels > 1) this.generateMipmaps();
         return true;
     }
 
     public destroy(): void {
         this.texture.destroy();
+    }
+
+    private createTexture(): Texture {
+        const { size } = this.atlas;
+        if (size > this.device.limits.maxTextureDimension2D) {
+            throw new Error(
+                `Atlas of ${size}px exceeds the device limit of ${this.device.limits.maxTextureDimension2D}px`,
+            );
+        }
+        const texture = this.device.createTexture({
+            format: "rgba8unorm",
+            width: size,
+            height: size,
+            mipLevels: this.mipLevels,
+            sampler: this.sampler,
+        });
+        this.textureSize = size;
+        return texture;
     }
 
     private blit({ x, y, width, height }: DirtyRect) {

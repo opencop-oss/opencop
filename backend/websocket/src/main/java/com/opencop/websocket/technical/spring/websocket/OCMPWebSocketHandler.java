@@ -253,7 +253,7 @@ public class OCMPWebSocketHandler extends AbstractWebSocketHandler {
     if (!session.acquireSubscriptionCallbackPermit()) {
       return;
     }
-    listener.onSubscribe(destination, session.getUserId());
+    listener.onSubscribe(destination, session.getWebsocketSession().getId());
     log.info(
         "Session {} for user {} accepted subscription to {}",
         session.getWebsocketSession().getId(),

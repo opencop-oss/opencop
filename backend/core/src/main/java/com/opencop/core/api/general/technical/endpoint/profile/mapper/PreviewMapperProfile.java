@@ -29,6 +29,7 @@ public class PreviewMapperProfile {
   public ResponseEntity<MappingResponse> preview(@RequestBody PreviewMappingRequest request) {
     var mappingRequest =
         new MappingRequest(
+            UUID.randomUUID(),
             new MappingProperties(null, UUID.randomUUID(), true),
             request.profile(),
             request.payloadBytes());

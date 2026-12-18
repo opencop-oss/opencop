@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { StreamKind, UrlAttachmentRecord } from "@opencop/api";
+import type { FileAttachment, StreamKind, UrlAttachmentRecord } from "@opencop/api";
 import {
+    ATTACHMENT_ACCEPT,
+    checkAttachmentFile,
     inferStreamKind,
     isBlockedMixedContent,
     isSourceOwnedAttachment,
+    rendersInline,
     streamKindName,
     streamUrlTitle,
     urlAttachmentTitle,
@@ -21,7 +24,7 @@ describe("inferStreamKind", () => {
         ["https://cdn.example.com/live.m3u8", "HLS"],
         ["https://cdn.example.com/live.m3u8?token=abc", "HLS"],
         ["srt://relay.local:9000", "SRT"],
-        ["SRT://relay.local:9000?streamid=compass&latency=200", "SRT"],
+        ["SRT://relay.local:9000?streamid=feed1&latency=200", "SRT"],
         ["https://cdn.example.com/feed.ts", "MPEGTS"],
         ["https://cdn.example.com/FEED.TS?token=abc", "MPEGTS"],
         ["http://10.0.4.7/mjpg/video.cgi", "MJPEG"],
@@ -45,14 +48,14 @@ describe("inferStreamKind", () => {
 
 describe("streamUrlTitle", () => {
     it.each([
-        ["srt://relay.example.com:9000?streamid=compass&latency=200", "srt://relay.example.com"],
+        ["srt://relay.example.com:9000?streamid=feed1&latency=200", "srt://relay.example.com"],
         ["srt://relay.example.com:9000", "srt://relay.example.com"],
         ["rtsp://camera.local:554/stream/main", "rtsp://camera.local"],
         ["rtsp://camera.local/stream/main", "rtsp://camera.local"],
         ["https://cdn.example.com/live.m3u8?token=abc", "https://cdn.example.com"],
         [
-            "https://compass.tfn.pro/stream/3115e3165e899a7525dbc3900d5003dfebd06ceafb67af64e7b37bd1",
-            "https://compass.tfn.pro",
+            "https://video.example.com/stream/0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            "https://video.example.com",
         ],
         ["http://10.0.4.7:8080/mjpg/video.cgi", "http://10.0.4.7"],
         ["https://cdn.example.com?t=0", "https://cdn.example.com"],
@@ -145,5 +148,78 @@ describe("isSourceOwnedAttachment", () => {
         expect(
             isSourceOwnedAttachment({ kind: "URL", record: { ...base, creatorId: "user-1" } }),
         ).toBe(false);
+    });
+});
+
+describe("checkAttachmentFile", () => {
+    const MB = 1024 * 1024;
+
+    it.each([
+        ["photo.JPG", 25 * MB],
+        ["clip.mov", 250 * MB],
+        ["voice.m4a", 100 * MB],
+        ["brief.pdf", 50 * MB],
+        ["report.docx", 1],
+        ["data.csv", 1],
+        ["readme.md", 1],
+        ["anim.gif", 1],
+        ["scan.bmp", 1],
+        ["scan.tiff", 1],
+        ["photo.jfif", 1],
+    ])("accepts %s at %i bytes", (name, size) => {
+        expect(checkAttachmentFile({ name, size })).toEqual({ ok: true });
+    });
+
+    it.each(["installer.exe", "macro.docm", "notes.txt", "README", ".png"])(
+        "rejects %s",
+        (name) => {
+            expect(checkAttachmentFile({ name, size: 1 })).toEqual({
+                ok: false,
+                reason: "unsupportedType",
+            });
+        },
+    );
+
+    it.each([
+        ["photo.png", 25],
+        ["brief.pdf", 50],
+        ["voice.mp3", 100],
+        ["clip.mp4", 250],
+    ])("rejects %s over its %i MB family cap", (name, maxMb) => {
+        expect(checkAttachmentFile({ name, size: maxMb * MB + 1 })).toEqual({
+            ok: false,
+            reason: "tooLarge",
+            maxMb,
+        });
+    });
+
+    it("lists every accepted extension for the file picker", () => {
+        expect(ATTACHMENT_ACCEPT.split(",")).toEqual(
+            expect.arrayContaining([".jpg", ".mp4", ".mp3", ".pdf", ".docx", ".csv", ".md"]),
+        );
+    });
+});
+
+describe("rendersInline", () => {
+    const file = (contentType: FileAttachment["record"]["contentType"], mimeType: string) =>
+        ({ kind: "FILE", record: { contentType, mimeType } }) as FileAttachment;
+
+    it.each([
+        ["IMAGE", "image/png", true],
+        ["IMAGE", "image/svg+xml", false],
+        ["IMAGE", "image/tiff", false],
+        ["IMAGE", "image/gif", true],
+        ["VIDEO", "video/mp4", true],
+        ["AUDIO", "audio/mpeg", true],
+        ["DOCUMENT", "application/pdf", true],
+        ["DOCUMENT", "text/csv", false],
+        [
+            "DOCUMENT",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            false,
+        ],
+        ["OTHER", "application/octet-stream", false],
+    ] as const)("%s %s → %s", (contentType, mimeType, expected) => {
+        expect(rendersInline(file(contentType, mimeType))).toBe(expected);
     });
 });

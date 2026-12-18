@@ -8,6 +8,4 @@ import java.util.UUID;
 public interface LayerMediaRepository {
 
   boolean exists(UUID layerId, UUID mediaId);
-
-  void save(UUID layerId, UUID mediaId);
 }

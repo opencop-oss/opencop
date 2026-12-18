@@ -1,11 +1,10 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Element } from "@opencop/elements";
+import { ELEMENT_STORE_ID, Element } from "@opencop/elements";
 import Logger from "js-logger";
 import { MinHeap } from "./MinHeap";
 import EventEmitter from "eventemitter3";
-import type { Store } from "./Store";
 
 const logger = Logger.get("element_store");
 const MAX_INT32 = 0x7fffffff;
@@ -37,8 +36,8 @@ type Key = string;
 type Type = string;
 
 /** Domain store of {@link Element} objects. Notifies subscribers of CRUD operations. */
-export class ElementStore extends EventEmitter<StoreListeners> implements Store<Element> {
-    readonly type = "element" as const;
+export class ElementStore extends EventEmitter<StoreListeners> {
+    readonly type = ELEMENT_STORE_ID;
     /** Monotonic revision for consumers that need a cached external-store snapshot. */
     private revision = 0;
     private readonly byKey = new Map<Key, Element>();

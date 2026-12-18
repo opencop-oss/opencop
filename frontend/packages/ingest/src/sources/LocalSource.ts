@@ -1,8 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { elementFromFeature } from "@opencop/elements";
-import type { Element, PartialOCFeature } from "@opencop/elements";
+import { elementFromFeature, featureType } from "@opencop/elements";
+import type { Element, ElementTypeLookup, PartialOCFeature } from "@opencop/elements";
 import { Source } from "./Source";
 import Dexie from "dexie";
 import Logger from "js-logger";
@@ -43,7 +43,7 @@ export const db = new OpenCOPDatabase();
  *
  * Elements are stored as {@link PartialOCFeature} GeoJSON blobs (via
  * {@link Element.toFeature}) and reconstructed on load via
- * {@link elementFromFeature}.
+ * {@link elementFromFeature}, with the decoders each type's owner registered.
  *
  * {@link persist} and {@link remove} are called internally by {@link add} /
  * {@link delete}, which own the IndexedDB write. Callers mutate local data
@@ -52,6 +52,14 @@ export const db = new OpenCOPDatabase();
  * `IngestProvider`.)
  */
 export class LocalSource extends Source {
+    /** `types` decodes each persisted row with the decoders its type's owner registered. */
+    private readonly types: ElementTypeLookup;
+
+    constructor(id: string, types: ElementTypeLookup) {
+        super(id);
+        this.types = types;
+    }
+
     /**
      * Bumped on every `onEnable`. The IndexedDB read is async, and the `LocalSource`
      * singleton is disabled/re-enabled on every live↔historical toggle, so a read
@@ -77,7 +85,10 @@ export class LocalSource extends Source {
                 const elements: Element[] = [];
                 for (const row of rows) {
                     try {
-                        const el = elementFromFeature(row);
+                        // A row of a type no owner registered stays in IndexedDB, off the map,
+                        // and is read again on a page load that has its type.
+                        if (!this.types.decodersFor(featureType(row))) continue;
+                        const el = elementFromFeature(row, this.types);
                         if (el) {
                             elements.push(el);
                         } else {

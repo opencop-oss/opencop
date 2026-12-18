@@ -22,7 +22,7 @@ import java.util.UUID;
  *
  * <p>Declarations pair mappers with framings the integration provides in code. A connection with
  * custom framing satisfies only a declaration that permits custom framing, which an integration
- * that frames its own stream does not.
+ * that frames its own stream, such as TAK, does not.
  */
 public final class TcpMapperFramingPolicy {
   private TcpMapperFramingPolicy() {}
@@ -38,7 +38,7 @@ public final class TcpMapperFramingPolicy {
       reason = ConnectionExceptionCodes.MAPPER_NOT_FOUND;
     } else if (Boolean.TRUE.equals(mapper.archived())) {
       reason = ConnectionExceptionCodes.MAPPER_ARCHIVED;
-    } else if (!permits(declaration, mapperId, framing)) {
+    } else if (!permits(declaration, mapperId, Optional.ofNullable(framing))) {
       reason = ConnectionExceptionCodes.PAIR_NOT_ALLOWED;
     } else {
       reason = null;
@@ -80,7 +80,7 @@ public final class TcpMapperFramingPolicy {
    * does. Existing connections keep running, so the caller only records the reason.
    */
   public static ConnectionExceptionCodes existingMismatch(
-      Optional<MapperFramingDeclaration> declaration, UUID mapperId, TcpFraming framing) {
+      Optional<MapperFramingDeclaration> declaration, UUID mapperId, Optional<TcpFraming> framing) {
     if (declaration.isEmpty()) {
       return ConnectionExceptionCodes.INTEGRATION_DECLARATION_NOT_FOUND;
     }
@@ -138,8 +138,9 @@ public final class TcpMapperFramingPolicy {
    * The same rule for a framing a connection spec stores; a connection storing none has no pair.
    */
   private static boolean permits(
-      MapperFramingDeclaration declaration, UUID mapperId, TcpFraming framing) {
-    return resolved(framing)
+      MapperFramingDeclaration declaration, UUID mapperId, Optional<TcpFraming> framing) {
+    return framing
+        .flatMap(TcpMapperFramingPolicy::resolved)
         .map(resolved -> permits(declaration, mapperId, resolved))
         .orElse(false);
   }

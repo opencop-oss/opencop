@@ -20,7 +20,7 @@ import {
 } from "@chakra-ui/react";
 import { ApiError, getErrorMessage, isEmptyLayerMergeValidationError } from "@opencop/api";
 import type { MergeValidateResponse } from "@opencop/api";
-import { BaseDialog, DialogHeader, WizardDialogActions } from "@opencop/ui";
+import { BaseDialog, OcDialogHeader, WizardDialogActions } from "@opencop/ui";
 import {
     DndContext,
     closestCenter,
@@ -418,7 +418,7 @@ function StepMerge({
                 </Text>
                 <HStack>
                     <Button variant="subtle" colorPalette="secondary" size="sm" onClick={onDone}>
-                        {t("common.close")}
+                        {t("common:close")}
                     </Button>
                     <Button colorPalette="brand" size="sm" onClick={onTryAgain}>
                         {t("mergeLayers.tryAgain")}
@@ -679,7 +679,7 @@ export function MergeLayersDialog({
                 flex="1"
                 minH="0"
             >
-                <DialogHeader
+                <OcDialogHeader
                     title={t("mergeLayers.title")}
                     secondaryText={t("mergeLayers.selectedSummary", {
                         total: orderedLayers.length,

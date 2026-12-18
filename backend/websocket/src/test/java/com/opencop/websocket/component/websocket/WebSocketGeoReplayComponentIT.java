@@ -3,10 +3,16 @@
 
 package com.opencop.websocket.component.websocket;
 
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.EVENT_VERSION;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.FIRST_VERSION;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.USER_MESSAGES;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.assertReplayCommand;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.eventDestination;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeyLayout.SourceKeys;
 import com.opencop.websocket.component.support.AbstractWebSocketComponentIT;
+import com.opencop.websocket.component.support.assertion.EventTopicFrames;
 import com.opencop.websocket.component.support.fixture.RecordingBinaryWebSocketHandler;
 import com.opencop.websocket.technical.gateway.cache.Janitor;
 import java.io.ByteArrayInputStream;
@@ -24,8 +30,6 @@ import org.springframework.web.socket.WebSocketSession;
 
 class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
-  private static final String USER_MESSAGES = "/user/queue/messages";
-
   @MockitoBean private Janitor janitor;
 
   @Test
@@ -34,8 +38,9 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
     var replay = startReplay(sourceId);
 
-    assertState(awaitMessage(replay.handler(), "empty replay start"), sourceId, "STARTING");
-    assertState(awaitMessage(replay.handler(), "empty replay finish"), sourceId, "FINISHED");
+    assertReplayCommand(awaitMessage(replay.handler(), "empty replay start"), sourceId, "STARTING");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "empty replay finish"), sourceId, "FINISHED");
     assertThat(replay.handler().messageCount()).isZero();
     assertThat(replay.session().isOpen()).isTrue();
   }
@@ -54,12 +59,14 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
     var replay = startReplay(sourceId);
 
-    assertState(awaitMessage(replay.handler(), "partial replay start"), sourceId, "STARTING");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "partial replay start"), sourceId, "STARTING");
     var data = awaitMessage(replay.handler(), "partial replay data");
-    assertThat(data.getDestination()).isEqualTo(destination(sourceId));
+    assertThat(data.getDestination()).isEqualTo(eventDestination(sourceId));
     assertThat(data.getCompressed()).isFalse();
     assertThat(decodeMultiPayload(data)).containsExactly(bytes("first-event"), bytes("last-event"));
-    assertState(awaitMessage(replay.handler(), "partial replay finish"), sourceId, "FINISHED");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "partial replay finish"), sourceId, "FINISHED");
     assertThat(replay.handler().messageCount()).isZero();
   }
 
@@ -77,17 +84,20 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
     var replay = startReplay(sourceId);
 
-    assertState(awaitMessage(replay.handler(), "missing-page replay start"), sourceId, "STARTING");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "missing-page replay start"), sourceId, "STARTING");
     var data = awaitMessage(replay.handler(), "member after missing page");
-    assertThat(data.getDestination()).isEqualTo(destination(sourceId));
+    assertThat(data.getDestination()).isEqualTo(eventDestination(sourceId));
     assertThat(data.getCompressed()).isFalse();
     assertThat(decodeMultiPayload(data)).containsExactly(bytes("live-after-missing-page"));
-    assertState(awaitMessage(replay.handler(), "missing-page replay finish"), sourceId, "FINISHED");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "missing-page replay finish"), sourceId, "FINISHED");
     assertThat(replay.handler().messageCount()).isZero();
   }
 
   @Test
-  void replay_multiplePages_compressesOnlyPagesAbovePayloadThreshold() throws Exception {
+  void replay_multiplePages_typesEveryPageAsObjectsAndCompressesOnlyPagesAboveThreshold()
+      throws Exception {
     UUID sourceId = UUID.randomUUID();
     SourceKeys sourceKeys = eventGeoCacheKeyLayout.sourceKeys(sourceId);
     int eventCount = 5_001;
@@ -101,18 +111,23 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
     var replay = startReplay(sourceId);
 
-    assertState(awaitMessage(replay.handler(), "large replay start"), sourceId, "STARTING");
+    assertReplayCommand(awaitMessage(replay.handler(), "large replay start"), sourceId, "STARTING");
     var firstPage = awaitMessage(replay.handler(), "large replay first page");
-    assertThat(firstPage.getDestination()).isEqualTo(destination(sourceId));
+    assertThat(firstPage.getDestination()).isEqualTo(eventDestination(sourceId));
     assertThat(firstPage.getCompressed()).isTrue();
+    assertThat(firstPage.getHeadersMap())
+        .containsEntry("event-type", "objects")
+        .containsEntry(EVENT_VERSION, FIRST_VERSION);
     assertThat(decodeMultiPayload(firstPage)).containsExactlyElementsOf(expected.subList(0, 5_000));
 
     var secondPage = awaitMessage(replay.handler(), "large replay second page");
-    assertThat(secondPage.getDestination()).isEqualTo(destination(sourceId));
+    assertThat(secondPage.getDestination()).isEqualTo(eventDestination(sourceId));
     assertThat(secondPage.getCompressed()).isFalse();
+    assertThat(secondPage.getHeadersMap()).containsEntry("event-type", "objects");
     assertThat(decodeMultiPayload(secondPage)).containsExactly(expected.getLast());
 
-    assertState(awaitMessage(replay.handler(), "large replay finish"), sourceId, "FINISHED");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "large replay finish"), sourceId, "FINISHED");
     assertThat(replay.handler().messageCount()).isZero();
   }
 
@@ -126,13 +141,15 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
 
     var replay = startReplay(sourceId);
 
-    assertState(awaitMessage(replay.handler(), "all-missing replay start"), sourceId, "STARTING");
-    assertState(awaitMessage(replay.handler(), "all-missing replay finish"), sourceId, "FINISHED");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "all-missing replay start"), sourceId, "STARTING");
+    assertReplayCommand(
+        awaitMessage(replay.handler(), "all-missing replay finish"), sourceId, "FINISHED");
     assertThat(replay.handler().messageCount()).isZero();
   }
 
   private Replay startReplay(UUID sourceId) throws Exception {
-    var handler = new RecordingBinaryWebSocketHandler();
+    var handler = new RecordingBinaryWebSocketHandler(EventTopicFrames::isObjectOrUntypedFrame);
     WebSocketSession session = fixture.connect(websocketUrl(), handler);
     seedActiveSourceAccess(sourceId, awaitCurrentUserId());
     fixture.send(session, fixture.subscribe(USER_MESSAGES));
@@ -153,15 +170,6 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
     stringRedisTemplate.opsForZSet().add(sourceKeys.updatedAtKey(), member, score);
   }
 
-  private static void assertState(SocketMessage message, UUID sourceId, String state)
-      throws Exception {
-    assertThat(message.getType()).isEqualTo(SocketMessage.Type.SEND);
-    assertThat(message.getDestination()).isEqualTo(USER_MESSAGES);
-    assertThat(new String(message.getPayload().toByteArray(), StandardCharsets.UTF_8))
-        .contains("\"source\":\"" + sourceId + "\"")
-        .contains("\"state\":\"" + state + "\"");
-  }
-
   private static List<byte[]> decodeMultiPayload(SocketMessage message) throws IOException {
     byte[] payload = message.getPayload().toByteArray();
     if (message.getCompressed()) {
@@ -172,10 +180,6 @@ class WebSocketGeoReplayComponentIT extends AbstractWebSocketComponentIT {
     return MultiPayload.parseFrom(payload).getPayloadList().stream()
         .map(bytes -> bytes.toByteArray())
         .toList();
-  }
-
-  private static String destination(UUID sourceId) {
-    return "/topic/queue/event/" + sourceId;
   }
 
   private static byte[] bytes(String value) {

@@ -3,6 +3,7 @@
 
 package com.opencop.core.sdk.component.redis;
 
+import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.model.Frame;
 import java.io.ByteArrayOutputStream;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -45,6 +47,17 @@ public final class LocalRedisClusterSupport {
           System.getProperty("java.io.tmpdir"), "opencop-java-redis-cluster-component-test.lock");
   private static final Duration READINESS_TIMEOUT = Duration.ofSeconds(30);
   private static final Duration COMMAND_TIMEOUT = Duration.ofSeconds(30);
+
+  /**
+   * How long one exec waits for its output stream to end before asking Docker whether its command
+   * has exited, and again after an exit before treating the stream as one that will never end.
+   * Fixture commands normally finish in tens of milliseconds.
+   */
+  private static final Duration STREAM_END_CHECK = Duration.ofSeconds(2);
+
+  /** Runs allowed for a read command whose output stream stays open after the command exits. */
+  private static final int MAX_STREAM_STALL_RUNS = 3;
+
   private static final Duration PORT_RELEASE_TIMEOUT = Duration.ofSeconds(10);
   private static final long SOURCE_ID_SEARCH_BOUND = 512L;
   private static final ObjectMapper JSON = new ObjectMapper();
@@ -128,6 +141,7 @@ public final class LocalRedisClusterSupport {
     for (int port : PORTS) {
       checkedExec(
           container,
+          Output.IGNORED,
           "redis-cli",
           "-p",
           Integer.toString(port),
@@ -137,6 +151,7 @@ public final class LocalRedisClusterSupport {
           host);
       checkedExec(
           container,
+          Output.IGNORED,
           "redis-cli",
           "-p",
           Integer.toString(port),
@@ -151,6 +166,7 @@ public final class LocalRedisClusterSupport {
   private static void createCluster(FixedPortRedisContainer container) {
     checkedExec(
         container,
+        Output.IGNORED,
         "redis-cli",
         "--cluster",
         "create",
@@ -212,7 +228,9 @@ public final class LocalRedisClusterSupport {
 
   private static Readiness readiness(FixedPortRedisContainer container, long deadline, int port) {
     var nodePort = Integer.toString(port);
-    var info = checkedExec(container, deadline, "redis-cli", "-p", nodePort, "cluster", "info");
+    var info =
+        checkedExec(
+            container, deadline, Output.READ, "redis-cli", "-p", nodePort, "cluster", "info");
     var state = infoValue(info, "cluster_state");
     var assignedSlots = Integer.parseInt(infoValue(info, "cluster_slots_assigned"));
     var knownNodes = Integer.parseInt(infoValue(info, "cluster_known_nodes"));
@@ -222,9 +240,8 @@ public final class LocalRedisClusterSupport {
 
   private static List<String> primaryEndpoints(
       FixedPortRedisContainer container, long deadline, String nodePort) {
-    var result =
-        checkedExec(
-            container, deadline, "redis-cli", "--json", "-p", nodePort, "cluster", "shards");
+    var command = new String[] {"redis-cli", "--json", "-p", nodePort, "cluster", "shards"};
+    var result = checkedExec(container, deadline, Output.READ, command);
     try {
       var shards = JSON.readTree(result);
       if (shards == null || !shards.isArray()) {
@@ -256,9 +273,11 @@ public final class LocalRedisClusterSupport {
   }
 
   private static int slotOwnerPort(FixedPortRedisContainer container, String key) {
-    var slotResult = checkedExec(container, "redis-cli", "-p", "17100", "cluster", "keyslot", key);
+    var slotResult =
+        checkedExec(container, Output.READ, "redis-cli", "-p", "17100", "cluster", "keyslot", key);
     var slot = Integer.parseInt(slotResult.trim());
-    var nodesResult = checkedExec(container, "redis-cli", "-p", "17100", "cluster", "nodes");
+    var nodesResult =
+        checkedExec(container, Output.READ, "redis-cli", "-p", "17100", "cluster", "nodes");
     for (var line : nodesResult.lines().toList()) {
       var fields = line.trim().split("\\s+");
       if (fields.length < 9 || !fields[2].contains("master")) {
@@ -301,11 +320,57 @@ public final class LocalRedisClusterSupport {
         .orElseThrow(() -> new IllegalStateException("Missing " + key + " in cluster info"));
   }
 
-  private static String checkedExec(FixedPortRedisContainer container, String... command) {
-    return checkedExec(container, System.nanoTime() + COMMAND_TIMEOUT.toNanos(), command);
+  private static String checkedExec(
+      FixedPortRedisContainer container, Output output, String... command) {
+    return checkedExec(container, System.nanoTime() + COMMAND_TIMEOUT.toNanos(), output, command);
   }
 
-  static String checkedExec(GenericContainer<?> container, long deadline, String... command) {
+  private static String checkedExec(
+      GenericContainer<?> container, long deadline, Output output, String... command) {
+    return checkedExec(container, deadline, STREAM_END_CHECK, output, command);
+  }
+
+  /**
+   * Runs one fixture command and returns its stdout, which is empty for an {@link Output#IGNORED}
+   * command whose stream stayed open.
+   *
+   * <p>Docker occasionally leaves an exec's output stream open after its command has exited, and
+   * the stream may then never end. A command whose stream is still open after {@code
+   * streamEndCheck} is inspected. A command that is still running is waited for until the deadline
+   * as before. An exited command's stream gets one more {@code streamEndCheck} to end; if it stays
+   * open, an exited read command runs again and an exited ignored-output command is judged by the
+   * exit code Docker recorded.
+   */
+  static String checkedExec(
+      GenericContainer<?> container,
+      long deadline,
+      Duration streamEndCheck,
+      Output output,
+      String... command) {
+    for (int run = 1; ; run++) {
+      switch (execOnce(container, deadline, streamEndCheck, command)) {
+        case StreamEnded(var stdout) -> {
+          return stdout;
+        }
+        case ExitedWithOpenStream exited -> {
+          if (output == Output.IGNORED) {
+            exited.requireSucceeded(command);
+            return "";
+          }
+          if (run == MAX_STREAM_STALL_RUNS) {
+            throw new IllegalStateException(
+                "Redis cluster fixture command exited but its output stream stayed open in "
+                    + run
+                    + " runs: "
+                    + String.join(" ", command));
+          }
+        }
+      }
+    }
+  }
+
+  private static ExecOutcome execOnce(
+      GenericContainer<?> container, long deadline, Duration streamEndCheck, String... command) {
     remainingNanos(deadline, command);
     var client = container.getDockerClient();
     var execId =
@@ -316,35 +381,11 @@ public final class LocalRedisClusterSupport {
             .withCmd(command)
             .exec()
             .getId();
-    var stdout = new ByteArrayOutputStream();
-    var stderr = new ByteArrayOutputStream();
-    try (var callback =
-        new ResultCallback.Adapter<Frame>() {
-          @Override
-          public void onNext(Frame frame) {
-            switch (frame.getStreamType()) {
-              case STDOUT, RAW -> stdout.writeBytes(frame.getPayload());
-              case STDERR -> stderr.writeBytes(frame.getPayload());
-              case STDIN -> {}
-            }
-          }
-        }) {
+    // Closing the stream abandons it if it is still open; the outcome says whether that is safe.
+    try (var stream = new ExecStream()) {
       remainingNanos(deadline, command);
-      client.execStartCmd(execId).exec(callback);
-      // Bound command completion using docker-java's own callback, without adding a worker.
-      // Docker create/start/inspect calls and daemon teardown can still stall independently.
-      if (!callback.awaitCompletion(remainingNanos(deadline, command), TimeUnit.NANOSECONDS)) {
-        throw new ExecTimeoutException(command);
-      }
-      var exitCode = client.inspectExecCmd(execId).exec().getExitCodeLong();
-      if (exitCode == null || exitCode != 0) {
-        throw new IllegalStateException(
-            "Redis cluster fixture command failed: "
-                + String.join(" ", command)
-                + "; stderr="
-                + stderr.toString(StandardCharsets.UTF_8).trim());
-      }
-      return stdout.toString(StandardCharsets.UTF_8);
+      client.execStartCmd(execId).exec(stream);
+      return awaitOutcome(client, execId, stream, deadline, streamEndCheck, command);
     } catch (IOException | InterruptedException exception) {
       if (exception instanceof InterruptedException) {
         Thread.currentThread().interrupt();
@@ -352,6 +393,156 @@ public final class LocalRedisClusterSupport {
       throw new IllegalStateException(
           "Failed to execute Redis cluster fixture command: " + String.join(" ", command),
           exception);
+    }
+  }
+
+  /**
+   * Waits for one started exec. Bounds command completion with the stream's own end signal, without
+   * adding a worker; Docker create/start/inspect calls and daemon teardown can still stall
+   * independently.
+   */
+  private static ExecOutcome awaitOutcome(
+      DockerClient client,
+      String execId,
+      ExecStream stream,
+      long deadline,
+      Duration streamEndCheck,
+      String... command)
+      throws InterruptedException {
+    var checkNanos = streamEndCheck.toNanos();
+    var remaining = remainingNanos(deadline, command);
+    if (stream.awaitEnd(Math.min(remaining, checkNanos))) {
+      return ended(client, execId, stream, command);
+    }
+    if (remaining <= checkNanos) {
+      throw new ExecTimeoutException(command);
+    }
+    var inspected = client.inspectExecCmd(execId).exec();
+    var exitCode = inspected.getExitCodeLong();
+    if (Boolean.TRUE.equals(inspected.isRunning()) || exitCode == null) {
+      if (!stream.awaitEnd(remainingNanos(deadline, command))) {
+        throw new ExecTimeoutException(command);
+      }
+      return ended(client, execId, stream, command);
+    }
+    // The command has exited. A slow daemon may still be delivering its output, so give the stream
+    // the same allowance before treating it as one that will never end.
+    if (stream.awaitEnd(Math.min(remainingNanos(deadline, command), checkNanos))) {
+      return ended(client, execId, stream, command);
+    }
+    return new ExitedWithOpenStream(exitCode);
+  }
+
+  private static StreamEnded ended(
+      DockerClient client, String execId, ExecStream stream, String... command) {
+    stream.throwIfFailed();
+    var exitCode = client.inspectExecCmd(execId).exec().getExitCodeLong();
+    if (exitCode == null || exitCode != 0) {
+      throw new IllegalStateException(
+          "Redis cluster fixture command failed: "
+              + String.join(" ", command)
+              + "; stderr="
+              + stream.stderr().trim());
+    }
+    return new StreamEnded(stream.stdout());
+  }
+
+  /**
+   * Collects one exec's output and signals when its stream ends.
+   *
+   * <p>docker-java's timed {@code awaitCompletion} closes the callback when it returns, so it
+   * cannot check on a stream and then keep waiting. This end signal can. Docker's stream thread
+   * writes the output, so read it only after {@link #awaitEnd} returns {@code true}.
+   */
+  private static final class ExecStream extends ResultCallback.Adapter<Frame> {
+
+    private final ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+    private final CountDownLatch ended = new CountDownLatch(1);
+    private volatile Throwable failure;
+
+    @Override
+    public void onNext(Frame frame) {
+      switch (frame.getStreamType()) {
+        case STDOUT, RAW -> stdout.writeBytes(frame.getPayload());
+        case STDERR -> stderr.writeBytes(frame.getPayload());
+        case STDIN -> {}
+      }
+    }
+
+    @Override
+    public void onError(Throwable throwable) {
+      failure = throwable;
+      try {
+        super.onError(throwable);
+      } finally {
+        ended.countDown();
+      }
+    }
+
+    @Override
+    public void onComplete() {
+      try {
+        super.onComplete();
+      } finally {
+        ended.countDown();
+      }
+    }
+
+    boolean awaitEnd(long nanos) throws InterruptedException {
+      return ended.await(nanos, TimeUnit.NANOSECONDS);
+    }
+
+    void throwIfFailed() {
+      var observed = failure;
+      switch (observed) {
+        case null -> {}
+        case RuntimeException runtime -> throw runtime;
+        case Error error -> throw error;
+        default ->
+            throw new IllegalStateException("Redis cluster fixture exec stream failed", observed);
+      }
+    }
+
+    String stdout() {
+      return stdout.toString(StandardCharsets.UTF_8);
+    }
+
+    String stderr() {
+      return stderr.toString(StandardCharsets.UTF_8);
+    }
+  }
+
+  /** Whether a caller reads a command's stdout, which decides how an open stream recovers. */
+  enum Output {
+    /**
+     * Run the command again: its stdout is complete only once its stream ends. Only for commands
+     * that are safe to repeat.
+     */
+    READ,
+    /** Judge the command by its recorded exit code; its stdout is never read. */
+    IGNORED
+  }
+
+  /**
+   * What one exec observed: its stream ended after a successful command, or its command exited with
+   * the stream still open.
+   */
+  private sealed interface ExecOutcome permits StreamEnded, ExitedWithOpenStream {}
+
+  private record StreamEnded(String stdout) implements ExecOutcome {}
+
+  private record ExitedWithOpenStream(long exitCode) implements ExecOutcome {
+
+    void requireSucceeded(String... command) {
+      if (exitCode != 0) {
+        throw new IllegalStateException(
+            "Redis cluster fixture command failed: "
+                + String.join(" ", command)
+                + "; exitCode="
+                + exitCode
+                + " (stderr unavailable: its output stream stayed open)");
+      }
     }
   }
 
@@ -440,6 +631,7 @@ public final class LocalRedisClusterSupport {
     public void flushScriptsOnPrimaryOwning(String key) {
       checkedExec(
           container,
+          Output.IGNORED,
           "redis-cli",
           "-p",
           Integer.toString(slotOwnerPort(container, key)),
@@ -455,6 +647,7 @@ public final class LocalRedisClusterSupport {
       var result =
           checkedExec(
               container,
+              Output.READ,
               "redis-cli",
               "-p",
               Integer.toString(slotOwnerPort(container, key)),

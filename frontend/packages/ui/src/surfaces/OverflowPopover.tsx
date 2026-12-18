@@ -4,7 +4,7 @@
 import { HStack, IconButton, Popover, Portal, useDisclosure } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import { LuEllipsisVertical } from "react-icons/lu";
-import { Tooltip } from "../overlays/Tooltip.tsx";
+import { OcTooltip } from "../overlays/OcTooltip.tsx";
 import { PopoverPanel } from "./PopoverPanel.tsx";
 
 interface OverflowPopoverProps {
@@ -46,9 +46,9 @@ export function OverflowPopover({ label, renderItems, triggerProps }: OverflowPo
                     aria-label={label}
                     onClick={onToggle}
                 >
-                    <Tooltip content={label} uppercase={false}>
+                    <OcTooltip content={label} uppercase={false}>
                         <LuEllipsisVertical />
-                    </Tooltip>
+                    </OcTooltip>
                 </IconButton>
             </Popover.Trigger>
             <Portal>

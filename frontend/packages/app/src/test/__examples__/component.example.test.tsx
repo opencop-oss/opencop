@@ -15,7 +15,7 @@ describe("Timestamps (harness exemplar)", () => {
         render(<Timestamps timestampz={{ time: 2_000, start: 1_000, stale: 3_000 }} />);
 
         // Real translations resolve, so we assert on user-visible labels — not keys.
-        expect(screen.getByText("TIME")).toBeInTheDocument();
-        expect(screen.getByText("STALE")).toBeInTheDocument();
+        expect(screen.getByText("Time")).toBeInTheDocument();
+        expect(screen.getByText("Stale")).toBeInTheDocument();
     });
 });

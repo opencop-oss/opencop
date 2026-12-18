@@ -9,8 +9,11 @@ import { create } from "zustand";
 // ---------------------------------------------------------------------------
 
 interface EventsEditingActions {
-    /** Enter edit mode. Sets an empty overlay — panel reads element from store. */
-    enterEditMode: () => void;
+    /**
+     * Enter edit mode. Sets an empty overlay — panel reads element from store —
+     * or one pre-filled with `source` when a new event starts on a layer.
+     */
+    enterEditMode: (isNew?: boolean, source?: string) => void;
     /** Set a field in the sparse overlay. */
     setField: (path: string[], value: unknown) => void;
     /** Delete a field from the sparse overlay. */
@@ -21,6 +24,8 @@ interface EventsEditingActions {
     unmarkTouched: (fields: string[]) => void;
     /** Clear overlay and exit edit mode. */
     clearOverlay: () => void;
+    /** Set (or clear with `null`) the layer new events start on. */
+    setDefaultLayerId: (layerId: string | null) => void;
 }
 
 interface EventsEditingState {
@@ -32,6 +37,10 @@ interface EventsEditingState {
     overlay: Record<string, unknown> | null;
     /** Fields the user has interacted with — controls when validation errors display. */
     touchedFields: Set<string>;
+    /** Whether the open edit is over a newly created event. */
+    isNew: boolean;
+    /** Layer new events start on. In memory only, so it lasts for the app session; survives `clearOverlay`. */
+    defaultLayerId: string | null;
     actions: EventsEditingActions;
 }
 
@@ -42,10 +51,12 @@ interface EventsEditingState {
 export const useEventsEditingStore = create<EventsEditingState>()((set) => ({
     overlay: null,
     touchedFields: new Set<string>(),
+    isNew: false,
+    defaultLayerId: null,
 
     actions: {
-        enterEditMode: () => {
-            set({ overlay: {} });
+        enterEditMode: (isNew = false, source) => {
+            set({ overlay: source ? { source } : {}, isNew });
         },
 
         setField: (path, value) =>
@@ -74,7 +85,9 @@ export const useEventsEditingStore = create<EventsEditingState>()((set) => ({
                 return { touchedFields: next };
             }),
 
-        clearOverlay: () => set({ overlay: null, touchedFields: new Set() }),
+        clearOverlay: () => set({ overlay: null, touchedFields: new Set(), isNew: false }),
+
+        setDefaultLayerId: (layerId) => set({ defaultLayerId: layerId }),
     },
 }));
 

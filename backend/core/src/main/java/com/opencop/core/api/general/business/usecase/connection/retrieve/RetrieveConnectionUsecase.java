@@ -6,6 +6,7 @@ package com.opencop.core.api.general.business.usecase.connection.retrieve;
 import com.opencop.core.api.general.business.model.connection.setup.SetupPrefill;
 import com.opencop.core.api.general.business.service.DataSourceRuntimeService;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionIntegrationSettingsGateway;
+import com.opencop.core.api.general.ports.gateway.objectgroup.ObjectGroupGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.usecase.connection.retrieve.RetrieveConnection;
 import com.opencop.core.sdk.business.model.integration.connection.settings.SettingsOverrides;
@@ -26,6 +27,7 @@ import com.opencop.core.sdk.model.datasource.DataSourceRuntime;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.RuntimeStatus;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.objectgroup.ObjectGroup;
 import com.opencop.core.sdk.model.visibility.RecordVisibility;
 import com.opencop.core.sdk.ports.exception.ErrorDetail;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
@@ -48,18 +50,21 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
   private final ProviderConfig providerConfig;
   private final ConnectionIntegrationSettingsGateway settingsGateway;
   private final ConnectionSettingsRegistry settingsRegistry;
+  private final ObjectGroupGateway objectGroups;
 
   public RetrieveConnectionUsecase(
       DataSourceRepository dataSourceRepository,
       DataSourceRuntimeService runtimeService,
       ProviderConfig providerConfig,
       ConnectionIntegrationSettingsGateway settingsGateway,
-      ConnectionSettingsRegistry settingsRegistry) {
+      ConnectionSettingsRegistry settingsRegistry,
+      ObjectGroupGateway objectGroups) {
     this.dataSourceRepository = dataSourceRepository;
     this.runtimeService = runtimeService;
     this.providerConfig = providerConfig;
     this.settingsGateway = settingsGateway;
     this.settingsRegistry = settingsRegistry;
+    this.objectGroups = objectGroups;
   }
 
   @Override
@@ -80,7 +85,8 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
         dataSource,
         runtime,
         settingsGateway.find(dataSource.id()),
-        dataSourceRepository.findSetupPrefill(dataSource.id()));
+        dataSourceRepository.findSetupPrefill(dataSource.id()),
+        objectGroups.list(dataSource.id()));
   }
 
   @Override
@@ -99,6 +105,7 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
         allIds.isEmpty()
             ? Map.<UUID, SetupPrefill>of()
             : dataSourceRepository.findSetupPrefills(allIds);
+    var objectGroupsById = objectGroups.listAll(allIds);
 
     return dataSources.stream()
         .map(
@@ -109,7 +116,8 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
                   ds,
                   runtime,
                   Optional.ofNullable(settingsById.get(ds.id())),
-                  Optional.ofNullable(prefillById.get(ds.id())));
+                  Optional.ofNullable(prefillById.get(ds.id())),
+                  objectGroupsById.getOrDefault(ds.id(), List.of()));
             })
         .toList();
   }
@@ -159,12 +167,14 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
   /**
    * @param stored the integration settings overrides the connection stores, if any
    * @param prefill the setup prefill the connection stores, if any
+   * @param groups the connection's Object Groups
    */
   private ConnectionInfo toConnectionInfo(
       DataSource ds,
       RuntimeStatus runtime,
       Optional<SettingsOverrides> stored,
-      Optional<SetupPrefill> prefill) {
+      Optional<SetupPrefill> prefill,
+      List<ObjectGroup> groups) {
     var settings = reportedSettings(ds, stored);
     var storedSettings = stored.map(SettingsOverrides::sections).orElse(null);
     return switch (ds) {
@@ -193,7 +203,8 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
               settings.effective(),
               settings.status(),
               settings.violations(),
-              setup(ds, prefill));
+              setup(ds, prefill),
+              groups);
       case KafkaDataSource _ ->
           new ConnectionInfo(
               ds.id(),
@@ -219,7 +230,8 @@ public class RetrieveConnectionUsecase implements RetrieveConnection {
               settings.effective(),
               settings.status(),
               settings.violations(),
-              setup(ds, prefill));
+              setup(ds, prefill),
+              groups);
     };
   }
 

@@ -120,11 +120,10 @@ describe("createContainment", () => {
 describe("a contribution type's containment", () => {
     it("wraps each contributed member with the type's own fallback", () => {
         const { containment } = setup();
-        const field = containFilterField(containment, OWNER, {
+        const field = containFilterField<FilterField>(containment, OWNER, {
             id: "acme.plugin:sector",
             labelKey: "acme.plugin:sector",
             path: "properties.opencop.element.symbol",
-            order: 60,
             formatValue: boom,
             claims: boom,
         });

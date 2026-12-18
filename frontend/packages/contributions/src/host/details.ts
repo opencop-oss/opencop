@@ -3,19 +3,27 @@
 
 import type { ComponentType } from "react";
 import type {
+    DetailsCoordinateRowContribution,
     DetailsEditFormContribution,
-    DetailsEditFormProps,
     DetailsHeaderContribution,
     DetailsInfoSectionContribution,
-    DetailsInfoSectionProps,
-    DetailsPositionContribution,
     DetailsTypeIconProps,
 } from "../details.ts";
+import { COORDINATE_ROW_LAYOUT, EDIT_FORM_LAYOUT, INFO_SECTION_LAYOUT } from "../details.ts";
+import type { ListLayout, PlacementHint } from "../placement.ts";
+import { sortBy } from "lodash";
+import {
+    contributionsIn,
+    ownerOrder,
+    resolveLayout,
+    type OwnerPrecedence,
+    type ResolvedEntry,
+} from "./layout.ts";
 import {
     containDetailsEditForm,
     containDetailsHeader,
     containDetailsInfoSection,
-    containDetailsPosition,
+    containDetailsCoordinateRow,
     type Containment,
     type ContributionOwner,
 } from "../containment/index.ts";
@@ -23,11 +31,12 @@ import {
     validateDetailsEditForm,
     validateDetailsHeader,
     validateDetailsInfoSection,
-    validateDetailsPosition,
+    validateDetailsCoordinateRow,
+    scopedId,
     type Problem,
 } from "../validation/index.ts";
-import { refuseProblems } from "./refusal.ts";
-import { Registry } from "./registry.ts";
+import { storedElementType } from "./element-types.ts";
+import { createSurfaceRegistry, type SurfaceDescriptor } from "./surface.ts";
 
 /** A registration, with its owner and its contributed code contained. */
 export interface DetailsEntry<C> extends ContributionOwner {
@@ -37,7 +46,7 @@ export interface DetailsEntry<C> extends ContributionOwner {
 /** What the panel resolves from. A new object whenever any details surface changes. */
 export interface DetailsSnapshot {
     readonly headers: readonly DetailsEntry<DetailsHeaderContribution>[];
-    readonly positions: readonly DetailsEntry<DetailsPositionContribution>[];
+    readonly coordinateRows: readonly DetailsEntry<DetailsCoordinateRowContribution>[];
     readonly editForms: readonly DetailsEntry<DetailsEditFormContribution>[];
     readonly infoSections: readonly DetailsEntry<DetailsInfoSectionContribution>[];
 }
@@ -50,9 +59,9 @@ export interface ResolvedDetailsHeader {
 
 export interface DetailsRegistry {
     registerHeader(owner: ContributionOwner, contribution: DetailsHeaderContribution): () => void;
-    registerPosition(
+    registerCoordinateRow(
         owner: ContributionOwner,
-        contribution: DetailsPositionContribution,
+        contribution: DetailsCoordinateRowContribution,
     ): () => void;
     registerEditForm(
         owner: ContributionOwner,
@@ -62,143 +71,222 @@ export interface DetailsRegistry {
         owner: ContributionOwner,
         contribution: DetailsInfoSectionContribution,
     ): () => void;
+    /**
+     * The header presentation for a type: the registration of the owner whose element mapper
+     * draws the type, else the first by owner precedence; a field it leaves out is
+     * `undefined`, where the host's default applies.
+     */
     resolveHeader(type: string, snapshot?: DetailsSnapshot): ResolvedDetailsHeader;
-    /** The contributed position for a type, or `undefined` where the host's default applies. */
-    resolvePosition(
+    /**
+     * The Coordinates section for a type: the host's own row (`position`) and the contributed
+     * ones, in order. The host's row shows only when no contributed row applies to the element.
+     */
+    resolveCoordinateRows(
         type: string,
         snapshot?: DetailsSnapshot,
-    ): DetailsPositionContribution | undefined;
+    ): readonly ResolvedEntry<DetailsCoordinateRowContribution>[];
+    /**
+     * The type's edit forms, in their layout's order. The host's own position input,
+     * `geometry`, shows only when none applies, so the forms are listed alone.
+     */
     resolveEditForms(
         type: string,
         snapshot?: DetailsSnapshot,
     ): readonly DetailsEditFormContribution[];
+    /** The Information tab for a type: its own sections (by id) and the contributed ones, in order. */
     resolveInfoSections(
         type: string,
         snapshot?: DetailsSnapshot,
-    ): readonly DetailsInfoSectionContribution[];
+    ): readonly ResolvedEntry<DetailsInfoSectionContribution>[];
     readonly getSnapshot: () => DetailsSnapshot;
     readonly subscribe: (listener: () => void) => () => void;
 }
 
-/** A one-value-per-type surface: register refuses a type another registration holds. */
-function singleValue<C extends { readonly type: string }>(surface: string) {
-    const registry = new Registry<DetailsEntry<C>>();
-    function register(owner: ContributionOwner, contribution: C): () => void {
-        const holder = registry
-            .getAll()
-            .find((entry) => entry.contribution.type === contribution.type);
-        if (holder)
-            throw new Error(
-                `[${surface}]: refused: "${contribution.type}" is already held by "${holder.ownerId}".`,
-            );
-        const entry: DetailsEntry<C> = { contribution, ...owner };
-        registry.add(entry);
-        return () => registry.remove((candidate) => candidate === entry);
-    }
-    const resolve = (type: string, all: readonly DetailsEntry<C>[]) =>
-        all.find((entry) => entry.contribution.type === type)?.contribution;
-    return { registry, register, resolve };
-}
-
-/** A many-valued surface's contribution: a component listed by `order` for its type. */
-interface OrderedContribution<P> {
-    readonly id: string;
-    readonly type: string;
-    readonly order: number;
-    readonly Component: ComponentType<P>;
-}
-
-/** A many-valued surface: contributions by type and `id`, listed by `order`. */
-function ordered<P extends object, C extends OrderedContribution<P>>(
-    surface: string,
-    validate: (contribution: C) => readonly Problem[],
-    contain: (owner: ContributionOwner, contribution: C) => C,
-) {
-    const registry = new Registry<DetailsEntry<C>>();
-    function register(owner: ContributionOwner, contribution: C): () => void {
-        refuseProblems(surface, validate(contribution));
-        if (
-            registry
-                .getAll()
-                .some(
-                    ({ contribution: held }) =>
-                        held.type === contribution.type && held.id === contribution.id,
-                )
-        )
-            throw new Error(
-                `[${surface}]: refused: id "${contribution.id}" is already registered for "${contribution.type}".`,
-            );
-        const entry: DetailsEntry<C> = { ...owner, contribution: contain(owner, contribution) };
-        registry.add(entry);
-        return () => registry.remove((candidate) => candidate === entry);
-    }
-    const resolve = (type: string, all: readonly DetailsEntry<C>[]): readonly C[] =>
-        all
-            .filter((entry) => entry.contribution.type === type)
-            .map((entry) => entry.contribution)
-            .sort((a, b) => a.order - b.order);
-    return { registry, register, resolve };
-}
-
 /**
- * The registries of the details panel's surfaces: the header, the Coordinates row's
- * position, the edit form's inputs and the Information tab's sections. Every
- * contribution names one element type, and the panel resolves by the selected
- * element's `type`. Contributed code is contained once, at registration, by each
- * surface's own containment. One instance per host.
+ * The details header kind: any owner may present any type, once per owner and type; its
+ * type a reference by the one rule, its glyph contained.
  */
-export function createDetailsRegistry({
+export function detailsHeaderSurface({
     containment,
 }: {
     readonly containment: Containment;
-}): DetailsRegistry {
-    const headers = singleValue<DetailsHeaderContribution>("details-header");
-    const positions = singleValue<DetailsPositionContribution>("details-position");
-    const editForms = ordered<DetailsEditFormProps, DetailsEditFormContribution>(
+}): SurfaceDescriptor<DetailsHeaderContribution, DetailsHeaderContribution, "contribution"> {
+    return {
+        kind: "details-header",
+        entryKey: "contribution",
+        collision: "refuse",
+        validate: validateDetailsHeader,
+        scope: (owner, header) => ({
+            ...header,
+            type: storedElementType(owner.ownerId, header.type),
+        }),
+        identity: (header, owner) => `${owner.ownerId}/${header.type}`,
+        held: (header, holder) => `"${holder.ownerId}" already presents "${header.type}".`,
+        contain: (owner, header) => containDetailsHeader(containment, owner, header),
+        origin: (header) => `details-header/${header.type}`,
+    };
+}
+
+/** A many-valued surface's contribution: an item placed in its list for its type. */
+interface OrderedContribution {
+    readonly id: string;
+    readonly type: string;
+    readonly placement?: PlacementHint;
+}
+
+/**
+ * A many-valued details kind: contributions by type (a reference by the one rule) and
+ * owner-scoped `id`, one per id and type, contained by `contain`.
+ */
+function orderedSurface<C extends OrderedContribution>(
+    kind: string,
+    validate: (contribution: C) => readonly Problem[],
+    contain: (owner: ContributionOwner, contribution: C) => C,
+): SurfaceDescriptor<C, C, "contribution"> {
+    return {
+        kind,
+        entryKey: "contribution",
+        collision: "refuse",
+        validate,
+        scope: (owner, contribution) => ({
+            ...contribution,
+            id: scopedId(owner.ownerId, contribution.id),
+            type: storedElementType(owner.ownerId, contribution.type),
+        }),
+        identity: (contribution) => `${contribution.type}/${contribution.id}`,
+        held: (contribution, holder) =>
+            `id "${contribution.id}" is already registered for "${contribution.type}" by "${holder.ownerId}".`,
+        contain,
+        origin: (contribution) => `${kind}/${contribution.type}/${contribution.id}`,
+    };
+}
+
+/** The details coordinate-row kind: rows by type and owner-scoped id, its `row` contained. */
+export const detailsCoordinateRowSurface = ({
+    containment,
+}: {
+    readonly containment: Containment;
+}) =>
+    orderedSurface<DetailsCoordinateRowContribution>(
+        "details-coordinate-row",
+        validateDetailsCoordinateRow,
+        (owner, row) => containDetailsCoordinateRow(containment, owner, row),
+    );
+
+/** The details edit-form kind: forms by type and owner-scoped id, its component contained. */
+export const detailsEditFormSurface = ({ containment }: { readonly containment: Containment }) =>
+    orderedSurface<DetailsEditFormContribution>(
         "details-edit-form",
         validateDetailsEditForm,
         (owner, form) => containDetailsEditForm(containment, owner, form),
     );
-    const infoSections = ordered<DetailsInfoSectionProps, DetailsInfoSectionContribution>(
+
+/** The details information-section kind: sections by type and owner-scoped id, contained. */
+export const detailsInfoSectionSurface = ({ containment }: { readonly containment: Containment }) =>
+    orderedSurface<DetailsInfoSectionContribution>(
         "details-info-section",
         validateDetailsInfoSection,
         (owner, section) => containDetailsInfoSection(containment, owner, section),
     );
 
+/** A many-valued surface: its registry, and its resolution by `list` for one type. */
+function ordered<C extends OrderedContribution>(
+    descriptor: SurfaceDescriptor<C, C, "contribution">,
+    list: ListLayout,
+    containment: Containment,
+    ownerPrecedence: OwnerPrecedence,
+) {
+    const registry = createSurfaceRegistry(descriptor, { containment });
+    const resolve = (type: string, all: readonly DetailsEntry<C>[]): ResolvedEntry<C>[] =>
+        resolveLayout(
+            list,
+            all
+                .filter((entry) => entry.contribution.type === type)
+                .map(({ ownerId, contribution }) => ({
+                    id: contribution.id,
+                    ownerId,
+                    placement: contribution.placement,
+                    value: contribution,
+                })),
+            ownerPrecedence,
+        );
+    return { registry, resolve };
+}
+
+/**
+ * The registries of the details panel's surfaces: the header, the Coordinates section's
+ * rows, the edit form's inputs and the Information tab's sections. Every contribution
+ * names one element type, and the panel resolves by the selected element's `type`.
+ * Presentation is additive: any owner may present any type, whoever registered it and
+ * whoever draws it. Contributed code is contained once, at registration, by each surface's
+ * own containment. One instance per host.
+ */
+export function createDetailsRegistry({
+    containment,
+    ownerPrecedence,
+    drawerOf,
+}: {
+    readonly containment: Containment;
+    /** The order of owners at one landmark, and among a type's headers; omitted, owners by id. */
+    readonly ownerPrecedence?: OwnerPrecedence;
+    /** The owner whose element mapper draws a type, which the header prefers. */
+    readonly drawerOf?: (type: string) => string | undefined;
+}): DetailsRegistry {
+    const precedence = ownerPrecedence ?? (() => []);
+    const headers = {
+        registry: createSurfaceRegistry(detailsHeaderSurface({ containment }), { containment }),
+    };
+    const coordinateRows = ordered(
+        detailsCoordinateRowSurface({ containment }),
+        COORDINATE_ROW_LAYOUT,
+        containment,
+        precedence,
+    );
+    const editForms = ordered(
+        detailsEditFormSurface({ containment }),
+        EDIT_FORM_LAYOUT,
+        containment,
+        precedence,
+    );
+    const infoSections = ordered(
+        detailsInfoSectionSurface({ containment }),
+        INFO_SECTION_LAYOUT,
+        containment,
+        precedence,
+    );
+
     const take = (): DetailsSnapshot => ({
-        headers: headers.registry.getAll(),
-        positions: positions.registry.getAll(),
-        editForms: editForms.registry.getAll(),
-        infoSections: infoSections.registry.getAll(),
+        headers: headers.registry.getEntries(),
+        coordinateRows: coordinateRows.registry.getEntries(),
+        editForms: editForms.registry.getEntries(),
+        infoSections: infoSections.registry.getEntries(),
     });
     let snapshot = take();
     const listeners = new Set<() => void>();
-    for (const surface of [headers, positions, editForms, infoSections])
+    for (const surface of [headers, coordinateRows, editForms, infoSections])
         surface.registry.subscribe(() => {
             snapshot = take();
             for (const listener of listeners) listener();
         });
 
     return {
-        registerHeader(owner, contribution) {
-            refuseProblems("details-header", validateDetailsHeader(contribution));
-            return headers.register(owner, containDetailsHeader(containment, owner, contribution));
-        },
-        registerPosition(owner, contribution) {
-            refuseProblems("details-position", validateDetailsPosition(contribution));
-            return positions.register(
-                owner,
-                containDetailsPosition(containment, owner, contribution),
-            );
-        },
-        registerEditForm: editForms.register,
-        registerInfoSection: infoSections.register,
+        registerHeader: headers.registry.register,
+        registerCoordinateRow: coordinateRows.registry.register,
+        registerEditForm: editForms.registry.register,
+        registerInfoSection: infoSections.registry.register,
         resolveHeader(type, all = snapshot) {
-            const { typeIcon, iconFrame } = headers.resolve(type, all.headers) ?? {};
+            const drawer = drawerOf?.(type);
+            const [chosen] = sortBy(
+                all.headers.filter((entry) => entry.contribution.type === type),
+                [(entry) => (entry.ownerId === drawer ? 0 : 1), ...ownerOrder(precedence)],
+            );
+            const { typeIcon, iconFrame } = chosen?.contribution ?? {};
             return { typeIcon, iconFrame };
         },
-        resolvePosition: (type, all = snapshot) => positions.resolve(type, all.positions),
-        resolveEditForms: (type, all = snapshot) => editForms.resolve(type, all.editForms),
+        resolveCoordinateRows: (type, all = snapshot) =>
+            coordinateRows.resolve(type, all.coordinateRows),
+        resolveEditForms: (type, all = snapshot) =>
+            contributionsIn(editForms.resolve(type, all.editForms)),
         resolveInfoSections: (type, all = snapshot) => infoSections.resolve(type, all.infoSections),
         getSnapshot: () => snapshot,
         subscribe(listener) {

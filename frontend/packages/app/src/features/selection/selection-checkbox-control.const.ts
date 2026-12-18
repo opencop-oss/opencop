@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 export const selectionCheckboxControlProps = {
     bg: "bg.elevatedLight",
     borderColor: "slate.icon.primary",
-    borderWidth: "1.5px",
+    borderWidth: "1px",
     borderRadius: "0",
     _checked: {
         bg: "bg.elevatedLight",

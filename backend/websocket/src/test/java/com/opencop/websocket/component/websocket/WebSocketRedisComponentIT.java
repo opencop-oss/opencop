@@ -20,6 +20,7 @@ import com.opencop.core.sdk.model.notification.content.LayerSourceNotification;
 import com.opencop.core.sdk.model.notification.content.NotificationStatus;
 import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeys;
 import com.opencop.websocket.component.support.AbstractWebSocketComponentIT;
+import com.opencop.websocket.component.support.assertion.EventTopicFrames;
 import com.opencop.websocket.component.support.fixture.RecordingBinaryWebSocketHandler;
 import java.time.Instant;
 import java.util.List;
@@ -31,12 +32,14 @@ import org.springframework.web.socket.WebSocketSession;
 class WebSocketRedisComponentIT extends AbstractWebSocketComponentIT {
 
   @Test
-  void publishesRealtimeRedisEventsLargerThanTheClientInboundLimit() throws Exception {
+  void publishesRealtimeRedisEventsTypedAsObjectsAndLargerThanTheClientInboundLimit()
+      throws Exception {
     UUID sourceId = UUID.randomUUID();
     byte[] event = new byte[65_537];
     redisTemplate.opsForValue().set(EventGeoCacheKeys.event(sourceId, "event-42"), event);
 
-    var clientHandler = new RecordingBinaryWebSocketHandler();
+    var clientHandler =
+        new RecordingBinaryWebSocketHandler(EventTopicFrames::isObjectOrUntypedFrame);
     WebSocketSession session = fixture.connect(websocketUrl(), clientHandler);
     seedActiveSourceAccess(sourceId, awaitCurrentUserId());
     fixture.send(session, fixture.subscribe(sourceId));
@@ -54,6 +57,7 @@ class WebSocketRedisComponentIT extends AbstractWebSocketComponentIT {
     var realtimeMessage = awaitMessage(clientHandler, "redis realtime event");
     assertThat(realtimeMessage.getType()).isEqualTo(SocketMessage.Type.SEND);
     assertThat(realtimeMessage.getDestination()).isEqualTo("/topic/queue/event/" + sourceId);
+    assertThat(realtimeMessage.getHeadersMap()).containsEntry("event-type", "objects");
     assertThat(readMultiPayload(realtimeMessage)).containsExactly(event);
     assertThat(session.isOpen()).isTrue();
   }

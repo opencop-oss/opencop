@@ -11,8 +11,12 @@ import type { Position2D } from "@opencop/elements";
 import type { DrawInput, DrawSubscription } from "@opencop/tools";
 import type { InteractionHost } from "../contract";
 import { onSessionEnter } from "./session-enter";
+import type { RuntimeState } from "../state";
 
-export function drawInputOf(host: Pick<InteractionHost, "sources" | "actions">): DrawInput {
+export function drawInputOf(
+    rt: RuntimeState,
+    host: Pick<InteractionHost, "sources" | "actions">,
+): DrawInput {
     const { sources, actions } = host;
     return {
         onPointer: (type, listener) =>
@@ -26,7 +30,7 @@ export function drawInputOf(host: Pick<InteractionHost, "sources" | "actions">):
             ),
         onRelease: (listener) =>
             sources.onDocument("mouseup", (ev) => listener({ button: ev.button })),
-        onEnter: (listener) => onSessionEnter(listener),
+        onEnter: (listener) => onSessionEnter(rt, listener),
         consumeNextClick: () => actions.consumeNextDeckClick(),
     };
 }

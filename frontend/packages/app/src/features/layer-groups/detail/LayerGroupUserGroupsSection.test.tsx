@@ -16,7 +16,7 @@ const { mockUseRelationSection } = vi.hoisted(() => ({ mockUseRelationSection: v
 // pool, assign mutation) still runs for real against MSW.
 // Which flavor to pick (drive-the-real-section vs captured-config) is documented in
 // docs/architecture/admin-layouts.md § Testing. Mocked by module path rather than through the
-// `~/features/drawers` barrel so the spec survives removal of that barrel.
+// `~/features/drawers` barrel so the spec survives the barrel's planned removal.
 vi.mock("~/features/drawers/DrawerRelationSection", () => ({
     DrawerRelationSection: (props: { readOnly?: boolean }) => (
         <div data-testid="relation-section" data-read-only={String(!!props.readOnly)} />

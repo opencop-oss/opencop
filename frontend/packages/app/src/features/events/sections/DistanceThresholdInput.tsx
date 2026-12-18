@@ -54,13 +54,14 @@ export function DistanceThresholdInput({
     };
 
     return (
-        <Flex align="center" gap={2}>
-            <Text fontSize="xs" opacity={0.8} whiteSpace="nowrap" minW="16">
+        <Flex align="center" gap={1.5}>
+            <Text fontSize="xs" fontWeight="500" color="fg.muted" whiteSpace="nowrap" minW="16">
                 {label}
             </Text>
             <Input
                 type="text"
-                size="xs"
+                size="panel"
+                variant="flushed"
                 value={editingLarge !== null ? editingLarge : large.toString()}
                 onChange={(e) => setEditingLarge(e.target.value)}
                 onBlur={handleLargeBlur}
@@ -71,7 +72,8 @@ export function DistanceThresholdInput({
             </Text>
             <Input
                 type="text"
-                size="xs"
+                size="panel"
+                variant="flushed"
                 value={editingSmall !== null ? editingSmall : small.toString()}
                 onChange={(e) => setEditingSmall(e.target.value)}
                 onBlur={handleSmallBlur}

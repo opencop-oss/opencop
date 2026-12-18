@@ -6,6 +6,8 @@ import { getElementKey, type Element } from "@opencop/elements";
 import { useState } from "react";
 import { fireEvent, render, screen, userEvent, waitFor } from "~/test";
 import { virtualizerMock } from "~/test/react-virtual-mock";
+import { dataSourceQueries } from "~/features/data-sources/data-sources.queries";
+import { layerQueries } from "~/features/layers/layers.queries";
 import { EventsListSearchStart } from "./EventsListSearchStart";
 import { useEventsNavigationStore } from "./events-navigation.store";
 
@@ -50,7 +52,12 @@ function renderSearchStart() {
         return <EventsListSearchStart query={query} onQueryChange={setQuery} />;
     }
 
-    return render(<StatefulSearchStart />);
+    return render(<StatefulSearchStart />, {
+        queryData: {
+            [JSON.stringify(layerQueries.myList().queryKey)]: [],
+            [JSON.stringify(dataSourceQueries.myList().queryKey)]: [],
+        },
+    });
 }
 
 beforeEach(() => {
@@ -103,7 +110,7 @@ describe("EventsListSearchStart", () => {
         expect(await screen.findByText("No matching loaded events")).toBeTruthy();
         expect(screen.queryByText(/Search for an event, or select one or more events/)).toBeNull();
 
-        await user.click(screen.getByRole("button", { name: "Clear event search" }));
+        await user.click(screen.getByRole("button", { name: "Clear search" }));
         expect(mockUseAllElements).toHaveBeenLastCalledWith({ enabled: false });
         expect((input as HTMLInputElement).value).toBe("");
         expect(screen.getByText(/Search for an event, or select one or more events/)).toBeTruthy();
@@ -115,7 +122,7 @@ describe("EventsListSearchStart", () => {
         const input = screen.getByRole("searchbox", { name: "Search events" });
 
         await user.type(input, "z");
-        await user.click(screen.getByRole("button", { name: "Clear event search" }));
+        await user.click(screen.getByRole("button", { name: "Clear search" }));
 
         expect(document.activeElement).toBe(input);
     });
@@ -129,7 +136,7 @@ describe("EventsListSearchStart", () => {
         await user.type(input, "Raven");
         expect(await screen.findByText("Searchable Alpha")).toBeTruthy();
 
-        await user.click(screen.getByRole("button", { name: "Clear event search" }));
+        await user.click(screen.getByRole("button", { name: "Clear search" }));
         // A direct change event (rather than `user.type`'s per-keystroke delay)
         // simulates retyping before the previous debounce window would have
         // settled on its own.
@@ -214,22 +221,21 @@ describe("EventsListSearchStart", () => {
         expect(useEventsNavigationStore.getState().listOrigin).toBe("search");
     });
 
-    it("shows why a result matched and highlights the current query", async () => {
+    it("shows the source in gray and why a result matched in the row's tooltip", async () => {
         const user = userEvent.setup();
         mockUseAllElements.mockReturnValue([makeElement()]);
-        const { container } = renderSearchStart();
+        renderSearchStart();
 
         await user.type(screen.getByRole("searchbox", { name: "Search events" }), "uuid-1");
 
         expect(await screen.findByText("source-1")).toBeTruthy();
-        expect(container.textContent).toContain("id:");
-        expect(container.textContent).toContain("version-uuid-1");
+        await user.hover(screen.getByRole("button", { name: "Searchable Alpha" }));
         expect(
-            Array.from(container.querySelectorAll("mark"), (mark) => mark.textContent),
-        ).toContain("uuid-1");
+            await screen.findByText("Searchable Alpha · id: version-uuid-1"),
+        ).toBeInTheDocument();
     });
 
-    it("shows how many additional matched fields are omitted", async () => {
+    it("says how many additional matched fields the tooltip omits", async () => {
         const user = userEvent.setup();
         const element = {
             ...makeElement(),
@@ -245,7 +251,8 @@ describe("EventsListSearchStart", () => {
 
         await user.type(screen.getByRole("searchbox", { name: "Search events" }), "match");
 
-        expect(await screen.findByText("... +1 more")).toBeTruthy();
+        await user.hover(await screen.findByRole("button", { name: "Searchable Alpha" }));
+        expect(await screen.findByText(/\.\.\. \+1 more$/)).toBeInTheDocument();
     });
 
     it("highlights a display-name match in the card title", async () => {
@@ -266,12 +273,14 @@ describe("EventsListSearchStart", () => {
     it("shows the full object ID as the match reason when searching by it", async () => {
         const user = userEvent.setup();
         mockUseAllElements.mockReturnValue([makeElement()]);
-        const { container } = renderSearchStart();
+        renderSearchStart();
 
         await user.type(screen.getByRole("searchbox", { name: "Search events" }), "3ac54ca359b0");
 
-        expect(await screen.findByText("Searchable Alpha")).toBeTruthy();
-        expect(container.textContent).toContain(`objectId:${OBJECT_ID}`);
+        await user.hover(await screen.findByRole("button", { name: "Searchable Alpha" }));
+        expect(
+            await screen.findByText(`Searchable Alpha · objectId: ${OBJECT_ID}`),
+        ).toBeInTheDocument();
     });
 
     it("does not cap matching results at 100 items", async () => {

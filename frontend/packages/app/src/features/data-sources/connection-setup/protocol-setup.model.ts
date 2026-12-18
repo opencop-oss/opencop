@@ -4,6 +4,7 @@
 import type {
     AccessMode,
     ConnectionExtractor,
+    ConnectionSettingsValues,
     CreateMapperConnectionRequest,
     MapperIngressRule,
     ProtocolSetup,
@@ -108,6 +109,8 @@ export interface MapperOnlySelection {
     values: Readonly<Record<string, string | undefined>>;
     files: Readonly<Record<string, readonly File[] | undefined>>;
     mapperId: string;
+    /** Settings that override a default; omitted from the request when undefined. */
+    settings?: ConnectionSettingsValues;
 }
 
 /** The v2 request and its file parts for a mapper-only connection. */
@@ -129,6 +132,7 @@ export function buildMapperOnlyRequest(selection: MapperOnlySelection): {
             extractorId: selection.extractor.id,
             values,
             mapperId: selection.mapperId,
+            ...(selection.settings ? { settings: selection.settings } : {}),
         },
         files,
     };

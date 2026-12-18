@@ -24,7 +24,7 @@ public final class FakeDesiredSocketSourceRepository implements DesiredSocketSou
   private volatile Runnable findByIdsHook;
 
   public void put(SocketDataSource source) {
-    put(new DesiredSocketSource(source, Optional.empty()));
+    put(new DesiredSocketSource(source, Optional.empty(), List.of()));
   }
 
   public void put(DesiredSocketSource desired) {

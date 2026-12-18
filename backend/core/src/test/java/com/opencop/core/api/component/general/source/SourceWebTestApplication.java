@@ -7,8 +7,8 @@ import com.opencop.core.api.component.support.CoreComponentWebTestConfig;
 import com.opencop.core.api.component.support.MockAuditRecordingConfig;
 import com.opencop.core.api.general.business.model.connection.CurrentBrokerProvider;
 import com.opencop.core.api.general.business.service.ConnectRoutingTargetResolver;
-import com.opencop.core.api.general.business.service.DataSourceAutoStartService;
 import com.opencop.core.api.general.business.service.DataSourceRuntimeService;
+import com.opencop.core.api.general.business.usecase.source.DataSourceAutoStartUsecase;
 import com.opencop.core.api.general.business.usecase.source.SourceLayerRelationshipUsecase;
 import com.opencop.core.api.general.business.usecase.source.SourceUsersUsecase;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
@@ -128,7 +128,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
   SourceRelationshipAuthorizationService.class,
   DataSourceAutoStartEndpoint.class,
   DataSourceRuntimeService.class,
-  DataSourceAutoStartService.class,
+  DataSourceAutoStartUsecase.class,
   JdbcDataSourceRepository.class
 })
 public class SourceWebTestApplication {

@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import { Line, Polygon, type DraftObject } from "@opencop/elements";
 import {
     ELEMENT_STORE_ID,
@@ -16,22 +16,29 @@ import { measureDescriptor } from "~/plugins/measure/measure.descriptor";
 import { measureHandlesModel } from "~/plugins/measure/measure-handles.model";
 import { circleMeasurement } from "~/plugins/measure/measurement.model";
 import type { Session } from "../../interaction-runtime/session/session";
-import { sessionConstructionPath, sessionControlPoints, sessionProduct } from "./session-render";
+import { sessionConstructionPath, sessionControlPoints } from "./session-render";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 const RING = [-104.99, 39.74, -104.98, 39.74, -104.98, 39.75];
 
 const descriptor = (id: string, extra: Partial<ToolDescriptor> = {}): ToolDescriptor => ({
     id,
-    label: id,
-    icon: () => null,
+    produces: { store: "fixtures" },
     draw: { grammar: polygonGrammar },
     ...extra,
 });
 
 const lasso = descriptor("lasso", { draw: { grammar: traceGrammar }, onComplete: () => "exit" });
 const polygon = descriptor("polygon", { produces: { store: ELEMENT_STORE_ID, type: "polygon" } });
-const region = descriptor("region", { produces: { store: SESSION_STORE_ID, type: "test:region" } });
-const boxed = descriptor("boxed", { produces: { store: "test:boxes", type: "box" } });
+const region = descriptor("region", { produces: { store: SESSION_STORE_ID } });
+const boxed = descriptor("boxed", { produces: { store: "test:boxes" } });
 const needsThree = descriptor("needsThree", {
     produces: { store: ELEMENT_STORE_ID, type: "graphic" },
     draw: {
@@ -142,74 +149,31 @@ describe("sessionControlPoints", () => {
     });
 });
 
-describe("sessionProduct", () => {
-    it("is the tool and its draft for a session-store product", () => {
-        const circle = measuredCircle();
-
-        expect(sessionProduct(drawing(measureDescriptor.id, circle, true), resolve)).toEqual({
-            tool: measureDescriptor,
-            draft: circle,
-        });
-    });
-
-    it("is the finished product of an edit session", () => {
-        const shape = Polygon.create({ positions: RING });
-
-        expect(sessionProduct(editing(region.id, shape), resolve)).toEqual({
-            tool: region,
-            draft: shape,
-        });
-    });
-
-    it("is nothing before the first click", () => {
-        const shape = Polygon.create({ positions: RING });
-
-        expect(sessionProduct(drawing(region.id, shape, false), resolve)).toBeNull();
-    });
-
-    it("is nothing for an element-store tool, whose draft draws through the element store", () => {
-        const shape = Polygon.create({ positions: RING });
-
-        expect(sessionProduct(drawing(polygon.id, shape, true, true), resolve)).toBeNull();
-    });
-
-    it("is nothing for a tool whose product another store holds as its draft", () => {
-        const shape = Polygon.create({ positions: RING });
-
-        expect(sessionProduct(drawing(boxed.id, shape, true), resolve)).toBeNull();
-    });
-
-    it("is nothing for a tool that produces nothing, or while idle", () => {
-        const trace = Polygon.create({ positions: RING });
-
-        expect(sessionProduct(drawing(lasso.id, trace, true), resolve)).toBeNull();
-        expect(sessionProduct({ kind: "idle" }, resolve)).toBeNull();
-    });
-});
-
 describe("sessionConstructionPath", () => {
     const twoPoints = () => Line.create({ positions: [0, 0, 1, 1] });
     const threePoints = () => Line.create({ positions: [0, 0, 1, 1, 2, 0] });
 
     it("is the draft's positions while it has fewer points than the grammar's minimum", () => {
-        expect(sessionConstructionPath(drawing(needsThree.id, twoPoints(), true), resolve)).toEqual(
-            [0, 0, 1, 1],
-        );
+        expect(
+            sessionConstructionPath(rt, drawing(needsThree.id, twoPoints(), true), resolve),
+        ).toEqual([0, 0, 1, 1]);
     });
 
     it("is nothing once the draft has its minimum — the product draws itself", () => {
         expect(
-            sessionConstructionPath(drawing(needsThree.id, threePoints(), true), resolve),
+            sessionConstructionPath(rt, drawing(needsThree.id, threePoints(), true), resolve),
         ).toBeNull();
     });
 
     it("is nothing for a grammar that does not ask for one, before the first click, or in an edit", () => {
         expect(
-            sessionConstructionPath(drawing(plainThree.id, twoPoints(), true), resolve),
+            sessionConstructionPath(rt, drawing(plainThree.id, twoPoints(), true), resolve),
         ).toBeNull();
         expect(
-            sessionConstructionPath(drawing(needsThree.id, twoPoints(), false), resolve),
+            sessionConstructionPath(rt, drawing(needsThree.id, twoPoints(), false), resolve),
         ).toBeNull();
-        expect(sessionConstructionPath(editing(needsThree.id, twoPoints()), resolve)).toBeNull();
+        expect(
+            sessionConstructionPath(rt, editing(needsThree.id, twoPoints()), resolve),
+        ).toBeNull();
     });
 });

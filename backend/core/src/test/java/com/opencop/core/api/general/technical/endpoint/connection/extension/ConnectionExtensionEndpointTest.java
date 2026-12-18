@@ -19,7 +19,10 @@ import com.opencop.core.api.general.ports.usecase.connection.extension.InvokeCon
 import com.opencop.core.api.general.ports.usecase.connection.extension.InvokeConnectionExtensionCommand;
 import com.opencop.core.api.general.ports.usecase.connection.extension.UnreadableExtensionBodyException;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -47,12 +51,13 @@ class ConnectionExtensionEndpointTest {
   private final InvokeConnectionExtension usecase = mock(InvokeConnectionExtension.class);
   private final OpenCopPrincipal principal = mock(OpenCopPrincipal.class);
   private final ConnectionExtensionEndpoint endpoint =
-      new ConnectionExtensionEndpoint(usecase, new ObjectMapper());
+      new ConnectionExtensionEndpoint(
+          usecase, new ObjectMapper(), new ExtensionResponseWriter(new ObjectMapper()));
 
   @BeforeEach
   void givenAUser() {
     when(principal.internalUserId()).thenReturn(USER_ID);
-    when(usecase.invoke(any())).thenReturn(ExtensionResult.none());
+    when(usecase.invoke(any())).thenReturn(new ExtensionResult(ExtensionResponse.none(), null));
   }
 
   @Test
@@ -60,7 +65,7 @@ class ConnectionExtensionEndpointTest {
     var command = invoke(request("PUT", EXTENSION + "/items/alpha"));
 
     assertThat(command.sourceId()).isEqualTo(SOURCE_ID);
-    assertThat(command.userId()).isEqualTo(USER_ID);
+    assertThat(command.actor().userId()).isEqualTo(USER_ID);
     assertThat(command.extensionId()).isEqualTo(EXTENSION_ID);
     assertThat(command.method()).isEqualTo(ExtensionMethod.PUT);
     assertThat(command.path()).containsExactly("items", "alpha");
@@ -140,18 +145,48 @@ class ConnectionExtensionEndpointTest {
   }
 
   @Test
-  void aResultWithoutBodyAnswersNoContentAndOneWithABodyAnswersIt() {
+  void aResultWithoutBodyAnswersNoContentAndOneWithABodyAnswersIt() throws Exception {
     assertThat(
             endpoint
-                .invoke(principal, SOURCE_ID, EXTENSION_ID, request("DELETE", EXTENSION + "/a"))
+                .invoke(
+                    principal,
+                    SOURCE_ID,
+                    EXTENSION_ID,
+                    request("DELETE", EXTENSION + "/a"),
+                    new MockHttpServletResponse())
                 .getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
 
-    when(usecase.invoke(any())).thenReturn(ExtensionResult.of("alpha"));
-    var answer = endpoint.invoke(principal, SOURCE_ID, EXTENSION_ID, request("GET", EXTENSION));
+    when(usecase.invoke(any()))
+        .thenReturn(new ExtensionResult(ExtensionResponse.json(String.class), "alpha"));
+    var answer =
+        endpoint.invoke(
+            principal,
+            SOURCE_ID,
+            EXTENSION_ID,
+            request("GET", EXTENSION),
+            new MockHttpServletResponse());
 
     assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(answer.getBody()).isEqualTo("\"alpha\"".getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void aResultThatStartedWorkAnswersAcceptedWithItsJsonBody() throws Exception {
+    when(usecase.invoke(any()))
+        .thenReturn(new ExtensionResult(ExtensionResponse.accepted(String.class), "started"));
+
+    var answer =
+        endpoint.invoke(
+            principal,
+            SOURCE_ID,
+            EXTENSION_ID,
+            request("POST", EXTENSION + "/items/a/start"),
+            new MockHttpServletResponse());
+
+    assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    assertThat(answer.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+    assertThat(answer.getBody()).isEqualTo("\"started\"".getBytes(StandardCharsets.UTF_8));
   }
 
   /**
@@ -160,7 +195,8 @@ class ConnectionExtensionEndpointTest {
    */
   @Test
   void aStringResultIsAnsweredAsAJsonString() throws Exception {
-    when(usecase.invoke(any())).thenReturn(ExtensionResult.of("mission alpha"));
+    when(usecase.invoke(any()))
+        .thenReturn(new ExtensionResult(ExtensionResponse.json(String.class), "mission alpha"));
     var mockMvc =
         MockMvcBuilders.standaloneSetup(endpoint)
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -183,15 +219,25 @@ class ConnectionExtensionEndpointTest {
    * is refused rather than running the operation for a body nobody receives.
    */
   @Test
-  void aHeadRequestIsNotAllowedAndReachesNoOperation() {
-    var answer = endpoint.invoke(principal, SOURCE_ID, EXTENSION_ID, request("HEAD", EXTENSION));
+  void aHeadRequestIsNotAllowedAndReachesNoOperation() throws Exception {
+    var answer =
+        endpoint.invoke(
+            principal,
+            SOURCE_ID,
+            EXTENSION_ID,
+            request("HEAD", EXTENSION),
+            new MockHttpServletResponse());
 
     assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
     verifyNoInteractions(usecase);
   }
 
   private InvokeConnectionExtensionCommand invoke(MockHttpServletRequest request) {
-    endpoint.invoke(principal, SOURCE_ID, EXTENSION_ID, request);
+    try {
+      endpoint.invoke(principal, SOURCE_ID, EXTENSION_ID, request, new MockHttpServletResponse());
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
     var command = ArgumentCaptor.forClass(InvokeConnectionExtensionCommand.class);
     verify(usecase).invoke(command.capture());
     return command.getValue();

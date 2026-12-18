@@ -34,6 +34,7 @@
 	<properties>
 		<jts.version>1.20.0</jts.version>
 		<geographiclib.version>1.49</geographiclib.version>
+		<fabric8.version>7.9.0</fabric8.version>
 	</properties>
 
 	<dependencies>
@@ -43,10 +44,26 @@
 			<artifactId>commons-lang3</artifactId>
 		</dependency>
 
+		<!-- Adds WebP support to javax.imageio (pure Java, no native deps). Without it, ImageIO has
+		     no WebP reader and image dimensions can't be read, in Core's uploads or the processor's
+		     KMZ icons. -->
+		<dependency>
+			<groupId>com.twelvemonkeys.imageio</groupId>
+			<artifactId>imageio-webp</artifactId>
+			<version>${imageio-webp.version}</version>
+		</dependency>
+
 		<dependency>
 			<groupId>org.jmisb</groupId>
 			<artifactId>jmisb-api</artifactId>
 			<optional>true</optional>
+			<exclusions>
+				<!-- Only jmisb's video package uses FFmpeg, and the sdk never loads it; KLV parsing doesn't need it. -->
+				<exclusion>
+					<groupId>org.bytedeco</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 
 		<dependency>
@@ -80,6 +97,41 @@
 			<artifactId>geojson-jackson</artifactId>
 			<version>${geojson-jackson.version}</version>
 			<scope>compile</scope>
+		</dependency>
+
+		<!-- Kubernetes Lease leadership (technical/leadership/kubernetes): API types at compile scope,
+		     the client implementation and its JDK java.net.http transport at runtime. The Vert.x
+		     transport is excluded so no Vert.x or extra Netty codecs reach the services. Jackson 2
+		     YAML is excluded because Spring Framework 7 registers a YAML HTTP message converter
+		     whenever it is present, and the Lease path never uses fabric8's YAML helpers. -->
+		<dependency>
+			<groupId>io.fabric8</groupId>
+			<artifactId>kubernetes-client-api</artifactId>
+			<version>${fabric8.version}</version>
+			<exclusions>
+				<exclusion>
+					<groupId>com.fasterxml.jackson.dataformat</groupId>
+					<artifactId>jackson-dataformat-yaml</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.fabric8</groupId>
+			<artifactId>kubernetes-client</artifactId>
+			<version>${fabric8.version}</version>
+			<scope>runtime</scope>
+			<exclusions>
+				<exclusion>
+					<groupId>io.fabric8</groupId>
+					<artifactId>kubernetes-httpclient-vertx</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.fabric8</groupId>
+			<artifactId>kubernetes-httpclient-jdk</artifactId>
+			<version>${fabric8.version}</version>
+			<scope>runtime</scope>
 		</dependency>
 
 		<dependency>
@@ -246,6 +298,12 @@
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-loader</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
 			<scope>test</scope>
 			<exclusions>
@@ -338,6 +396,9 @@
 				<artifactId>maven-failsafe-plugin</artifactId>
 				<configuration>
 					<argLine>${mockito.javaagent.argLine}</argLine>
+					<systemPropertyVariables>
+						<packaged.sdk.jar>${project.build.directory}/${project.build.finalName}.jar</packaged.sdk.jar>
+					</systemPropertyVariables>
 				</configuration>
 			</plugin>
 

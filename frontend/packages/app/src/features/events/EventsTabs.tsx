@@ -1,23 +1,19 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Box, HStack, IconButton } from "@chakra-ui/react";
+import { Box, Tabs } from "@chakra-ui/react";
+import { OcTooltip } from "@opencop/ui";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-
-export type EventsTab = "information" | "media" | "remarks" | "history";
-import { RiInformationFill } from "react-icons/ri";
-import { MdOutlineAccessTimeFilled, MdPermMedia } from "react-icons/md";
 import { IoMdText } from "react-icons/io";
-
-interface ObjectTabsProps {
-    activeTab: EventsTab;
-    onTabChange: (tab: EventsTab) => void;
-}
+import { MdOutlineAccessTimeFilled, MdPermMedia } from "react-icons/md";
+import { RiInformationFill } from "react-icons/ri";
+import type { EventsTab } from "./events-tab.util";
 
 interface TabDef {
     id: EventsTab;
     labelKey: "events.info" | "events.media" | "events.remarks" | "events.history";
-    icon: React.ReactNode;
+    icon: ReactNode;
 }
 
 const TABS: TabDef[] = [
@@ -27,38 +23,57 @@ const TABS: TabDef[] = [
     { id: "history", labelKey: "events.history", icon: <MdOutlineAccessTimeFilled /> },
 ];
 
-export function EventsTabs({ activeTab, onTabChange }: ObjectTabsProps) {
+/**
+ * The event detail's icon-only tab strip, drawn on the header's bottom rule like browser tabs:
+ * each unselected tab carries its piece of the rule, and the selected one is outlined on three
+ * sides and open at the bottom into the content. Each trigger is named by its tab and shows that
+ * name on hover. Must render inside the `Tabs.Root` that owns the selected tab.
+ */
+export function EventsTabs() {
     const { t } = useTranslation();
 
     return (
-        <HStack gap="0" pos="relative">
-            <Box
-                pos="absolute"
-                w="1/4"
-                h="2px"
-                bg="active"
-                bottom="-2px"
-                left={`calc(25% * ${TABS.findIndex((tab) => tab.id === activeTab)})`}
-                transition="left .1s ease-out"
-            />
+        <Tabs.List
+            aria-label={t("events.detailTabs")}
+            gap="0"
+            // Chakra's list is at least `--tabs-height` tall, which lifted the tabs off the rule.
+            minH="0"
+            alignItems="flex-end"
+            borderBottomWidth="0"
+            pointerEvents="auto"
+        >
             {TABS.map((tab) => (
-                <IconButton
-                    key={tab.id}
-                    size="xs"
-                    w="1/4"
-                    flex="1"
-                    letterSpacing="1px"
-                    transition="all .2s ease-out"
-                    boxSizing="content-box"
-                    fontWeight="bold"
-                    onClick={() => onTabChange(tab.id)}
-                    color={activeTab === tab.id ? "active" : "fg.muted"}
-                    aria-label={t(tab.labelKey)}
-                >
-                    {tab.icon}
-                    {t(tab.labelKey).toUpperCase()}
-                </IconButton>
+                // OcTooltip on a wrapper: its trigger id would replace the tab's, which Ark navigates by.
+                <OcTooltip key={tab.id} content={t(tab.labelKey)}>
+                    <Box as="span" display="inline-flex">
+                        <Tabs.Trigger
+                            value={tab.id}
+                            aria-label={t(tab.labelKey)}
+                            h="6"
+                            w="8"
+                            minW="8"
+                            bg="transparent"
+                            px="0"
+                            justifyContent="center"
+                            fontSize="sm"
+                            color="fg.muted"
+                            borderWidth="1px"
+                            borderColor="transparent"
+                            borderBottomColor="border.muted"
+                            borderTopRadius="sm"
+                            borderBottomRadius="0"
+                            _hover={{ color: "active" }}
+                            _selected={{
+                                color: "active",
+                                borderColor: "border.muted",
+                                borderBottomColor: "transparent",
+                            }}
+                        >
+                            {tab.icon}
+                        </Tabs.Trigger>
+                    </Box>
+                </OcTooltip>
             ))}
-        </HStack>
+        </Tabs.List>
     );
 }

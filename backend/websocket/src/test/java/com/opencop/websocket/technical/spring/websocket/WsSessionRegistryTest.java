@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentMap;
@@ -82,6 +83,24 @@ class WsSessionRegistryTest {
     assertNull(registry.getUserSession(firstSocket));
     assertNotNull(registry.getUserSession(secondSocket));
     assertEquals(Set.of(second), registry.getDestinationSessions("/topic/test"));
+  }
+
+  @Test
+  void findSessionReturnsOnlyTheRegisteredSocketWithThatId() {
+    WsSessionRegistry registry = registry();
+    UUID userId = UUID.randomUUID();
+    WebSocketSession firstSocket = wsSession("ws-1", userId);
+    UserSession first = register(registry, firstSocket);
+    UserSession second = register(registry, wsSession("ws-2", userId));
+
+    assertEquals(Optional.of(second), registry.findSession("ws-2"));
+    assertEquals(Optional.of(first), registry.findSession("ws-1"));
+    assertEquals(Optional.empty(), registry.findSession("ws-unknown"));
+    assertEquals(Optional.empty(), registry.findSession(null));
+
+    registry.remove(firstSocket);
+
+    assertEquals(Optional.empty(), registry.findSession("ws-1"));
   }
 
   @Test

@@ -10,7 +10,7 @@ import { OcThemeProvider } from "../theme/OcThemeProvider";
 import { OverflowPopover } from "./OverflowPopover";
 
 const LABEL = "More items";
-const ITEM_LABEL = i18n.t("common.delete");
+const ITEM_LABEL = i18n.t("common:delete");
 
 function renderPopover() {
     return render(

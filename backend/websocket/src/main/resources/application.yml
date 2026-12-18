@@ -43,6 +43,8 @@ spring:
 
 opencop:
   dev.mode: false
+  leadership:
+    role: websocket
   watchbox:
     subscription-reauth-interval: ${WATCHBOX_SUBSCRIPTION_REAUTH_INTERVAL:PT60S}
   idp:

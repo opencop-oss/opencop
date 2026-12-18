@@ -36,7 +36,7 @@ export function GroupLayersSection({ groupId }: { groupId: string }): ReactEleme
         ],
         [t],
     );
-    const unassignedColumns = useMemo(() => [nameColumn<LayerInfo>(t("common.name"))], [t]);
+    const unassignedColumns = useMemo(() => [nameColumn<LayerInfo>(t("common:name"))], [t]);
 
     const props = useRelationSection<GroupLayerAssignment, LayerInfo, LayerRole>({
         assignedQuery: groupQueries.groupLayers(groupId),

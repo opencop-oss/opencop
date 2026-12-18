@@ -5,7 +5,8 @@ package com.opencop.core.api.general.technical.gateway.runtime;
 
 import com.opencop.core.api.general.ports.technical.gateway.ResourceActivityMaintenance;
 import com.opencop.core.api.general.technical.config.CoreProperties;
-import com.opencop.core.api.general.technical.config.StartupLeader;
+import com.opencop.core.sdk.technical.leadership.LeaderOnlyTickGuard;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -18,8 +19,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Fixed-delay scheduler for pruning the activity ledger and orphaned projection rows.
  *
- * <p>Modelled on {@link RuntimeObservationCleanupScheduler}, including its leader gate: several
- * Core instances would otherwise all run the same delete, and the extra work buys nothing.
+ * <p>Modelled on {@link RuntimeObservationCleanupScheduler}, including its per-tick leader gate:
+ * several Core instances would otherwise all run the same delete, and the extra work buys nothing.
  *
  * <p>This is the one recurring job the feature keeps. It is not the scan the design set out to
  * remove — that one read every retained observation on a timer to derive current state. This
@@ -31,7 +32,7 @@ public class ResourceActivityCleanupScheduler {
 
   private final ResourceActivityMaintenance maintenance;
   private final CoreProperties.ResourceActivityCleanup properties;
-  private final StartupLeader startupLeader;
+  private final LeaderOnlyTickGuard leaderTicks;
   private final ScheduledExecutorService executor =
       Executors.newSingleThreadScheduledExecutor(
           r -> {
@@ -43,10 +44,10 @@ public class ResourceActivityCleanupScheduler {
   public ResourceActivityCleanupScheduler(
       ResourceActivityMaintenance maintenance,
       CoreProperties.ResourceActivityCleanup properties,
-      StartupLeader startupLeader) {
+      LeadershipCoordinator leadership) {
     this.maintenance = maintenance;
     this.properties = properties;
-    this.startupLeader = startupLeader;
+    this.leaderTicks = new LeaderOnlyTickGuard(leadership, "resource activity cleanup");
   }
 
   @PostConstruct
@@ -56,17 +57,14 @@ public class ResourceActivityCleanupScheduler {
       return;
     }
 
-    if (!startupLeader.isLeader()) {
-      log.info("Resource activity cleanup is disabled on this non-leader Core");
-      return;
-    }
-
     var interval = positive(properties.getInterval(), Duration.ofHours(6));
     var initialDelay = positiveOrZero(properties.getInitialDelay(), Duration.ofMinutes(10));
     log.info(
         "Starting resource activity cleanup every {} after initial delay {}",
         interval,
         initialDelay);
+    // Always scheduled: each tick checks leadership, so a Core that gains leadership later resumes
+    // this work without a restart.
     executor.scheduleWithFixedDelay(
         this::safeCleanup, initialDelay.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
   }
@@ -78,6 +76,9 @@ public class ResourceActivityCleanupScheduler {
 
   private void safeCleanup() {
     try {
+      if (!leaderTicks.admitTick()) {
+        return;
+      }
       var retention = positive(properties.getRetention(), Duration.ofDays(7));
       var aged = maintenance.deleteActivityOlderThan(retention);
       var orphaned = maintenance.deleteOrphanedProjections();

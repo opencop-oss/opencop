@@ -3,7 +3,33 @@
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { ElementMessage, HistoricalChunkPayload } from "@opencop/proto";
-import { getProcessor } from "@opencop/ingest";
+import {
+    Symbol,
+    type ElementDecoders,
+    type ElementTypeLookup,
+    type Position2D,
+} from "@opencop/elements";
+import { MessageProcessor } from "@opencop/ingest";
+import type { ElementMessage as WireMessage } from "@opencop/proto";
+
+/** Symbol decoding, as the symbols plugin registers it; this test reads symbol chunks. */
+function symbolTypes(): ElementTypeLookup {
+    const symbol: ElementDecoders<WireMessage> = {
+        type: "symbol",
+        fromMessage: (message, meta) =>
+            Symbol.create({
+                position: message.positions as Position2D,
+                sidc: message.values["symbol"].string as string,
+                meta,
+            }),
+        fromFeature: () => undefined,
+    };
+    return {
+        decodersFor: (type) => (type === symbol.type ? (symbol as ElementDecoders) : undefined),
+    };
+}
+
+const newProcessor = () => new MessageProcessor(symbolTypes());
 import type { OCMPClient } from "@opencop/websocket";
 import type { Element } from "@opencop/elements";
 
@@ -112,7 +138,7 @@ function makeSource(
 ): HistoricalSession {
     return new HistoricalSession({
         client,
-        processor: getProcessor(),
+        processor: newProcessor(),
         params: {
             sourceIds: ["00000000-0000-0000-0000-000000000000"],
             subjectTypes: { "00000000-0000-0000-0000-000000000000": subjectType },
@@ -339,7 +365,7 @@ describe("HistoricalSession", () => {
         it("uses a session-unique id derived from sourceId|from|to|nonce", () => {
             const source = new HistoricalSession({
                 client: fakeClient(),
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: ["src-A"],
                     subjectTypes: { "src-A": "SOURCE" },
@@ -363,13 +389,13 @@ describe("HistoricalSession", () => {
             };
             const first = new HistoricalSession({
                 client: fakeClient(),
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params,
                 nonce: 0,
             });
             const retried = new HistoricalSession({
                 client: fakeClient(),
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params,
                 nonce: 1,
             });
@@ -1388,7 +1414,7 @@ describe("HistoricalSession", () => {
         function makeMultiSource(client: OCMPClient): HistoricalSession {
             return new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SRC_A, SRC_B],
                     subjectTypes: { [SRC_A]: "SOURCE", [SRC_B]: "SOURCE" },
@@ -1625,7 +1651,7 @@ describe("HistoricalSession", () => {
             const client = fakeClient();
             const source = new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SRC_A],
                     subjectTypes: { [SRC_A]: "SOURCE" },
@@ -1723,7 +1749,7 @@ describe("HistoricalSession", () => {
             const client = fakeClient();
             const source = new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SRC_A],
                     subjectTypes: { [SRC_A]: "SOURCE" },
@@ -1757,7 +1783,7 @@ describe("HistoricalSession", () => {
             const client = fakeClient();
             const source = new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SRC_A],
                     subjectTypes: { [SRC_A]: "SOURCE" },
@@ -1825,7 +1851,7 @@ describe("HistoricalSession", () => {
             const client = fakeClient();
             const source = new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SOURCE_ID, SOURCE_B],
                     subjectTypes: { [SOURCE_ID]: "SOURCE", [SOURCE_B]: "SOURCE" },
@@ -2081,7 +2107,7 @@ describe("HistoricalSession", () => {
             const client = fakeClient();
             const source = new HistoricalSession({
                 client,
-                processor: getProcessor(),
+                processor: newProcessor(),
                 params: {
                     sourceIds: [SRC_A],
                     subjectTypes: { [SRC_A]: "SOURCE" },

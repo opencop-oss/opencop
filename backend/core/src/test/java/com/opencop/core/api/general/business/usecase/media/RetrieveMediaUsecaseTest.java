@@ -5,6 +5,9 @@ package com.opencop.core.api.general.business.usecase.media;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,7 +18,9 @@ import com.opencop.core.api.general.ports.usecase.media.MediaNotFoundException;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaAttributes;
 import com.opencop.core.sdk.model.media.MediaContentType;
+import com.opencop.core.sdk.model.media.MediaDelivery;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
 import java.time.Instant;
@@ -54,18 +59,18 @@ class RetrieveMediaUsecaseTest {
         assertThrows(MediaNotFoundException.class, () -> usecase.getAsUser(MEDIA_ID, OWNER_ID));
 
     assertEquals("Media not found: " + MEDIA_ID, ex.getMessage());
-    verify(store, never()).resolve(BLOB_KEY);
+    verify(store, never()).resolve(eq(BLOB_KEY), any());
   }
 
   @Test
   void loggedInMedia_anyUserCanAccess() throws MediaNotFoundException {
-    var record = media(MediaAccess.LOGGED_IN);
-    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(record));
-    when(store.resolve(BLOB_KEY)).thenReturn(SAS_URL);
+    var mediaRecord = media(MediaAccess.LOGGED_IN);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(mediaRecord));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
 
     var view = usecase.getAsUser(MEDIA_ID, OTHER_USER_ID);
 
-    assertEquals(record, view.record());
+    assertEquals(mediaRecord, view.mediaRecord());
     assertEquals(SAS_URL, view.url());
   }
 
@@ -78,7 +83,7 @@ class RetrieveMediaUsecaseTest {
             GlobalOpenCopException.class, () -> usecase.getAsUser(MEDIA_ID, OTHER_USER_ID));
 
     assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
-    verify(store, never()).resolve(BLOB_KEY);
+    verify(store, never()).resolve(eq(BLOB_KEY), any());
   }
 
   @Test
@@ -93,21 +98,21 @@ class RetrieveMediaUsecaseTest {
 
   @Test
   void adminBypassesScopedAccess() throws MediaNotFoundException {
-    var record = media(MediaAccess.SCOPED);
-    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(record));
-    when(store.resolve(BLOB_KEY)).thenReturn(SAS_URL);
+    var mediaRecord = media(MediaAccess.SCOPED);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(mediaRecord));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
 
     var view = usecase.getWithoutAccessCheck(MEDIA_ID);
 
-    assertEquals(record, view.record());
+    assertEquals(mediaRecord, view.mediaRecord());
     assertEquals(SAS_URL, view.url());
   }
 
   @Test
   void original_withNoThumbnails_returnsEmptyThumbnailList() throws MediaNotFoundException {
-    var record = media(MediaAccess.LOGGED_IN);
-    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(record));
-    when(store.resolve(BLOB_KEY)).thenReturn(SAS_URL);
+    var mediaRecord = media(MediaAccess.LOGGED_IN);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(mediaRecord));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
     when(repository.findThumbnailsOf(MEDIA_ID)).thenReturn(List.of());
 
     var view = usecase.getAsUser(MEDIA_ID, OWNER_ID);
@@ -118,9 +123,9 @@ class RetrieveMediaUsecaseTest {
 
   @Test
   void original_withThumbnails_resolvesThumbnailUrls() throws MediaNotFoundException {
-    var record = media(MediaAccess.LOGGED_IN);
-    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(record));
-    when(store.resolve(BLOB_KEY)).thenReturn(SAS_URL);
+    var mediaRecord = media(MediaAccess.LOGGED_IN);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(mediaRecord));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
 
     var thumbId = UUID.randomUUID();
     var thumbBlobKey = "media/2026/03/16/" + thumbId + "/thumb-128.webp";
@@ -139,9 +144,10 @@ class RetrieveMediaUsecaseTest {
             "image/webp",
             new MediaAttributes.Image(128, 128),
             MEDIA_ID,
-            null);
+            null,
+            MediaStatus.READY);
     when(repository.findThumbnailsOf(MEDIA_ID)).thenReturn(List.of(thumb));
-    when(store.resolve(thumbBlobKey)).thenReturn(thumbSasUrl);
+    when(store.resolve(eq(thumbBlobKey), any())).thenReturn(thumbSasUrl);
 
     var view = usecase.getAsUser(MEDIA_ID, OWNER_ID);
 
@@ -156,16 +162,16 @@ class RetrieveMediaUsecaseTest {
 
   @Test
   void original_withMultipleThumbnails_resolvesAll() throws MediaNotFoundException {
-    var record = media(MediaAccess.LOGGED_IN);
-    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(record));
-    when(store.resolve(BLOB_KEY)).thenReturn(SAS_URL);
+    var mediaRecord = media(MediaAccess.LOGGED_IN);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(mediaRecord));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
 
     var thumb64Id = UUID.randomUUID();
     var thumb256Id = UUID.randomUUID();
     var thumb64Key = "media/2026/03/16/" + thumb64Id + "/thumb-64.webp";
     var thumb256Key = "media/2026/03/16/" + thumb256Id + "/thumb-256.webp";
-    when(store.resolve(thumb64Key)).thenReturn("sas:" + thumb64Key);
-    when(store.resolve(thumb256Key)).thenReturn("sas:" + thumb256Key);
+    when(store.resolve(eq(thumb64Key), any())).thenReturn("sas:" + thumb64Key);
+    when(store.resolve(eq(thumb256Key), any())).thenReturn("sas:" + thumb256Key);
 
     when(repository.findThumbnailsOf(MEDIA_ID))
         .thenReturn(
@@ -183,7 +189,8 @@ class RetrieveMediaUsecaseTest {
                     "image/webp",
                     new MediaAttributes.Image(64, 64),
                     MEDIA_ID,
-                    null),
+                    null,
+                    MediaStatus.READY),
                 new MediaRecord(
                     thumb256Id,
                     thumb256Key,
@@ -197,7 +204,8 @@ class RetrieveMediaUsecaseTest {
                     "image/webp",
                     new MediaAttributes.Image(256, 256),
                     MEDIA_ID,
-                    null)));
+                    null,
+                    MediaStatus.READY)));
 
     var view = usecase.getAsUser(MEDIA_ID, OWNER_ID);
 
@@ -226,15 +234,138 @@ class RetrieveMediaUsecaseTest {
             "image/webp",
             new MediaAttributes.Image(128, 128),
             originalId,
-            null);
+            null,
+            MediaStatus.READY);
     when(repository.findById(thumbId)).thenReturn(Optional.of(thumbRecord));
-    when(store.resolve(thumbBlobKey)).thenReturn(thumbSasUrl);
+    when(store.resolve(eq(thumbBlobKey), any())).thenReturn(thumbSasUrl);
 
     var view = usecase.getAsUser(thumbId, OWNER_ID);
 
     assertEquals(List.of(), view.thumbnails());
     // Should NOT query for sub-thumbnails of a thumbnail
     verify(repository, never()).findThumbnailsOf(thumbId);
+  }
+
+  @Test
+  void svgOriginal_isDeliveredAsADownload() throws MediaNotFoundException {
+    var svg =
+        mediaFile(MEDIA_ID, BLOB_KEY, "icon.svg", MediaContentType.IMAGE, "image/svg+xml", null);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(svg));
+
+    usecase.getAsUser(MEDIA_ID, OWNER_ID);
+
+    verify(store).resolve(eq(BLOB_KEY), argThat(MediaDelivery::download));
+  }
+
+  @Test
+  void documentsImageThumbnail_isDeliveredInlineWhileTheDocumentDownloads()
+      throws MediaNotFoundException {
+    var docx =
+        mediaFile(
+            MEDIA_ID,
+            BLOB_KEY,
+            "report.docx",
+            MediaContentType.DOCUMENT,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            null);
+    var thumbKey = "media/thumb.webp";
+    var thumb =
+        mediaFile(
+            UUID.randomUUID(),
+            thumbKey,
+            "thumb.webp",
+            MediaContentType.IMAGE,
+            "image/webp",
+            MEDIA_ID);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(docx));
+    when(repository.findThumbnailsOf(MEDIA_ID)).thenReturn(List.of(thumb));
+
+    usecase.getAsUser(MEDIA_ID, OWNER_ID);
+
+    verify(store).resolve(eq(BLOB_KEY), argThat(MediaDelivery::download));
+    verify(store).resolve(eq(thumbKey), argThat(delivery -> !delivery.download()));
+  }
+
+  @Test
+  void uploadingOriginal_getsNoUrlAndNoThumbnails() throws MediaNotFoundException {
+    var uploading =
+        withStatus(
+            mediaFile(
+                MEDIA_ID,
+                BLOB_KEY,
+                "brief.pdf",
+                MediaContentType.DOCUMENT,
+                "application/pdf",
+                null),
+            MediaStatus.UPLOADING);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(uploading));
+
+    var view = usecase.getWithoutAccessCheck(MEDIA_ID);
+
+    assertEquals(null, view.url());
+    assertEquals(List.of(), view.thumbnails());
+    verify(store, never()).resolve(any(), any());
+  }
+
+  @Test
+  void readyOriginal_skipsThumbnailsStillUploading() throws MediaNotFoundException {
+    var thumbId = UUID.randomUUID();
+    var thumb =
+        withStatus(
+            mediaFile(
+                thumbId, "thumb-key", "t.webp", MediaContentType.IMAGE, "image/webp", MEDIA_ID),
+            MediaStatus.UPLOADING);
+    when(repository.findById(MEDIA_ID)).thenReturn(Optional.of(media(MediaAccess.LOGGED_IN)));
+    when(repository.findThumbnailsOf(MEDIA_ID)).thenReturn(List.of(thumb));
+    when(store.resolve(eq(BLOB_KEY), any())).thenReturn(SAS_URL);
+
+    var view = usecase.getWithoutAccessCheck(MEDIA_ID);
+
+    assertEquals(SAS_URL, view.url());
+    assertEquals(List.of(), view.thumbnails());
+    verify(store, never()).resolve(eq("thumb-key"), any());
+  }
+
+  private static MediaRecord withStatus(MediaRecord r, MediaStatus status) {
+    return new MediaRecord(
+        r.id(),
+        r.blobKey(),
+        r.originalFilename(),
+        r.contentType(),
+        r.sizeBytes(),
+        r.access(),
+        r.creatorId(),
+        r.ownerId(),
+        r.createdAt(),
+        r.mimeType(),
+        r.attributes(),
+        r.thumbnailOf(),
+        r.usage(),
+        status);
+  }
+
+  private static MediaRecord mediaFile(
+      UUID id,
+      String blobKey,
+      String filename,
+      MediaContentType contentType,
+      String mimeType,
+      UUID thumbnailOf) {
+    return new MediaRecord(
+        id,
+        blobKey,
+        filename,
+        contentType,
+        1024,
+        MediaAccess.LOGGED_IN,
+        OWNER_ID,
+        OWNER_ID,
+        Instant.now(),
+        mimeType,
+        null,
+        thumbnailOf,
+        null,
+        MediaStatus.READY);
   }
 
   private static MediaRecord media(MediaAccess access) {
@@ -251,6 +382,7 @@ class RetrieveMediaUsecaseTest {
         "image/jpeg",
         null,
         null,
-        null);
+        null,
+        MediaStatus.READY);
   }
 }

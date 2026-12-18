@@ -27,11 +27,11 @@ export type SymbolElement = Element<PointGeometry, IconStyle>;
  * different type, `MediaIcon`.
  *
  * **This package resolves codes to images nowhere.** A symbol carries its code;
- * whoever renders it turns that code into pixels (`IconElementLayer` on the map,
+ * whoever renders it turns that code into pixels (the symbol's element mapper on the map,
  * `Renderer.renderPreview` in UI thumbnails). That is the same rule
  * {@link IconStyle} states for itself and the one `Graphic` — also SIDC-bearing
  * — already follows, and it is what keeps `@opencop/elements` free of a
- * dependency on `@opencop/symbology`.
+ * dependency on a renderer.
  *
  * **There is no default code.** A symbol created without one has `code`
  * `undefined`, and the renderer draws its own "unknown" placeholder. This

@@ -116,6 +116,21 @@ public class SourceRelationshipAuthorizationService {
             .anyMatch(source -> source.serverId().equals(sourceId));
   }
 
+  /**
+   * Whether the user can see any of the sources, as {@link #canReadSource} decides, in one read.
+   */
+  public boolean canReadAnySource(UUID userId, Collection<UUID> sourceIds, boolean isGlobalAdmin) {
+    if (sourceIds.isEmpty()) {
+      return false;
+    }
+    if (isGlobalAdmin) {
+      return true;
+    }
+    var wanted = Set.copyOf(sourceIds);
+    return userManager.getUserServers(userId).stream()
+        .anyMatch(source -> wanted.contains(source.serverId()));
+  }
+
   private boolean isEffectiveSourceOwner(UUID userId, UUID sourceId) {
     return userManager.getUserServers(userId).stream()
         .anyMatch(

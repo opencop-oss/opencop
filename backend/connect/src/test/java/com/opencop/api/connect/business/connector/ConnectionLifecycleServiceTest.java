@@ -31,6 +31,7 @@ import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -102,7 +103,8 @@ class ConnectionLifecycleServiceTest {
     lifecycleService.ensureStarted(
         new DesiredSocketSource(
             socketSource(true, INSTANCE_ID, SPEC, INTEGRATION),
-            Optional.of(new SettingsOverrides(settings))));
+            Optional.of(new SettingsOverrides(settings)),
+            List.of()));
 
     var context = ArgumentCaptor.forClass(ConnectorCreationContext.class);
     verify(manager)
@@ -369,7 +371,7 @@ class ConnectionLifecycleServiceTest {
   }
 
   private static DesiredSocketSource desired(SocketDataSource source) {
-    return new DesiredSocketSource(source, Optional.empty());
+    return new DesiredSocketSource(source, Optional.empty(), List.of());
   }
 
   private static SocketDataSource socketSource(

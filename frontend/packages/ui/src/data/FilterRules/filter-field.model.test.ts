@@ -20,7 +20,6 @@ const PLAIN: FilterField = {
     id: "plain",
     labelKey: "plain",
     path: "properties.opencop.name",
-    order: 10,
 };
 
 /** Claims a one-value slice at 0..1 and folds an "echo" companion after it. */
@@ -28,11 +27,10 @@ const SLICE: FilterField = {
     id: "acme:slice",
     labelKey: "slice",
     path: PATH,
-    order: 30,
     operators: ["SUBSTRING_IN"],
-    newDraft: (id) => ({
+    newDraft: (id, field) => ({
         id,
-        field: "acme:slice",
+        field,
         operator: "SUBSTRING_IN",
         value: { value: [], start: "0", end: "1" },
     }),
@@ -88,7 +86,6 @@ describe("resolveFilter", () => {
             id: "attribute:callsign",
             labelText: "callsign",
             path: "properties.opencop.attributes.callsign",
-            order: 1000,
         };
         const saved: Predicate = { ...plain("x"), path: attribute.path };
 
@@ -250,7 +247,6 @@ describe("a claim or companions that returns the wrong thing", () => {
         id: "acme:greedy",
         labelKey: "greedy",
         path: PATH,
-        order: 1,
         claims: () => claim as never,
     });
 

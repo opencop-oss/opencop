@@ -22,10 +22,4 @@ public class JpaLayerMediaRepository implements LayerMediaRepository {
   public boolean exists(UUID layerId, UUID mediaId) {
     return jpa.existsByIdLayerIdAndIdMediaId(layerId, mediaId);
   }
-
-  @Override
-  @Transactional
-  public void save(UUID layerId, UUID mediaId) {
-    jpa.save(new LayerMediaEntity(new LayerMediaId(layerId, mediaId)));
-  }
 }

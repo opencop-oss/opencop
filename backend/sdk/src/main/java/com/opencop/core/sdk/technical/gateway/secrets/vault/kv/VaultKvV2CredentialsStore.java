@@ -3,27 +3,35 @@
 
 package com.opencop.core.sdk.technical.gateway.secrets.vault.kv;
 
+import com.opencop.core.sdk.ports.gateway.secrets.SecretReadException;
+import com.opencop.core.sdk.ports.gateway.secrets.SecretReadException.Failure;
 import com.opencop.core.sdk.ports.gateway.secrets.SecretStore;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 public final class VaultKvV2CredentialsStore implements SecretStore {
@@ -55,43 +63,11 @@ public final class VaultKvV2CredentialsStore implements SecretStore {
 
   @Override
   public Map<String, String> read(String ref) {
-
-    String path = URL.formatted(props.mount(), normalizeRef(ref));
-
-    var req = client.get().uri(path);
-    String token = readToken();
-
-    if (token != null) {
-      req.header(VAULT_HEADER, token);
-    }
+    var request = secretReadRequest(ref);
     try {
-      String json = req.retrieve().body(String.class);
-
-      if (json == null || json.isBlank()) {
-        return Map.of();
-      }
-
-      Map<String, Object> root = readJsonMap(json);
-
-      Object dataObj = root.get("data");
-      if (!(dataObj instanceof Map<?, ?> dataLevel)) {
-        return Map.of();
-      }
-
-      Object innerDataObj = dataLevel.get("data");
-      if (!(innerDataObj instanceof Map<?, ?> innerData)) {
-        return Map.of();
-      }
-
-      Map<String, String> out = new LinkedHashMap<>();
-      for (Map.Entry<?, ?> e : innerData.entrySet()) {
-        if (e.getKey() == null || e.getValue() == null) {
-          continue;
-        }
-        out.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
-      }
-      return out;
-
+      return readSecretData(request.retrieve().body(String.class))
+          .map(VaultKvV2CredentialsStore::secretValues)
+          .orElseGet(Map::of);
     } catch (HttpClientErrorException.NotFound _) {
       return Map.of();
     } catch (HttpClientErrorException | HttpServerErrorException e) {
@@ -100,6 +76,75 @@ public final class VaultKvV2CredentialsStore implements SecretStore {
     } catch (ResourceAccessException e) {
       throw new IllegalStateException("Vault read failed (I/O) for ref=" + ref, e);
     }
+  }
+
+  @Override
+  public Optional<Map<String, String>> readConfirmed(String ref) {
+    try {
+      return secretReadRequest(ref).exchange((_, response) -> confirmedDocument(response));
+    } catch (TokenFileException e) {
+      throw new SecretReadException(e.failure);
+    } catch (ResourceAccessException _) {
+      throw new SecretReadException(Failure.TRANSPORT);
+    }
+  }
+
+  private Optional<Map<String, String>> confirmedDocument(ClientHttpResponse response)
+      throws IOException {
+    var status = response.getStatusCode();
+    int code = status.value();
+    if (code == 404) {
+      return Optional.empty();
+    }
+    if (code == 403) {
+      throw new SecretReadException(Failure.ACCESS_DENIED, code);
+    }
+    if (code != 200) {
+      var failure = status.is5xxServerError() ? Failure.SERVER_ERROR : Failure.UNEXPECTED_RESPONSE;
+      throw new SecretReadException(failure, code);
+    }
+    try {
+      var body = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
+      var fields =
+          readSecretData(body)
+              .orElseThrow(() -> new SecretReadException(Failure.UNEXPECTED_RESPONSE, code));
+      return Optional.of(secretValues(fields));
+    } catch (IOException _) {
+      throw new SecretReadException(Failure.TRANSPORT, code);
+    } catch (JacksonException _) {
+      throw new SecretReadException(Failure.UNEXPECTED_RESPONSE, code);
+    }
+  }
+
+  private RestClient.RequestHeadersSpec<?> secretReadRequest(String ref) {
+    var request = client.get().uri(URL.formatted(props.mount(), normalizeRef(ref)));
+    String token = readToken();
+    if (token != null) {
+      request.header(VAULT_HEADER, token);
+    }
+    return request;
+  }
+
+  private Optional<Map<?, ?>> readSecretData(@Nullable String json) {
+    if (json == null || json.isBlank()) {
+      return Optional.empty();
+    }
+    if (readJsonMap(json).get("data") instanceof Map<?, ?> envelope
+        && envelope.get("data") instanceof Map<?, ?> data) {
+      return Optional.of(data);
+    }
+    return Optional.empty();
+  }
+
+  private static Map<String, String> secretValues(Map<?, ?> data) {
+    Map<String, String> values = new LinkedHashMap<>();
+    for (var entry : data.entrySet()) {
+      if (entry.getKey() == null || entry.getValue() == null) {
+        continue;
+      }
+      values.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+    }
+    return values;
   }
 
   //  @Override
@@ -338,11 +383,25 @@ public final class VaultKvV2CredentialsStore implements SecretStore {
     try {
       String token = Files.readString(Path.of(tokenFile)).trim();
       if (token.isBlank()) {
-        throw new IllegalStateException("Vault token file is empty: " + tokenFile);
+        throw new TokenFileException(
+            Failure.TOKEN_NOT_READY, "Vault token file is empty: " + tokenFile, null);
       }
       return token;
+    } catch (NoSuchFileException e) {
+      throw new TokenFileException(
+          Failure.TOKEN_NOT_READY, "Failed to read Vault token file: " + tokenFile, e);
     } catch (IOException e) {
-      throw new IllegalStateException("Failed to read Vault token file: " + tokenFile, e);
+      throw new TokenFileException(
+          Failure.TOKEN_FILE_ERROR, "Failed to read Vault token file: " + tokenFile, e);
+    }
+  }
+
+  private static final class TokenFileException extends IllegalStateException {
+    private final Failure failure;
+
+    private TokenFileException(Failure failure, String message, @Nullable IOException cause) {
+      super(message, cause);
+      this.failure = failure;
     }
   }
 

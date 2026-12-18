@@ -5,7 +5,7 @@
 import { Box, VStack } from "@chakra-ui/react";
 import { useMapManager } from "./MapManagerContext";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RingBuffer, Stat } from "@opencop/ui";
+import { RingBuffer, OcStat } from "@opencop/ui";
 import type { DeckMetrics } from "./MapManager";
 import { useMetric } from "./use-metric.hook";
 
@@ -102,7 +102,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
         >
             <VStack gap="1" align="stretch">
                 {enabledMetrics.has("fps") && (
-                    <Stat
+                    <OcStat
                         label="FPS"
                         value={stats.fps}
                         unit=""
@@ -114,7 +114,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
                     />
                 )}
                 {enabledMetrics.has("cpu") && (
-                    <Stat
+                    <OcStat
                         label="CPU"
                         value={stats.cpuTime}
                         unit="ms"
@@ -125,7 +125,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
                     />
                 )}
                 {enabledMetrics.has("cpuPf") && (
-                    <Stat
+                    <OcStat
                         label="CPU/F"
                         value={stats.cpuTimePerFrame}
                         unit="ms"
@@ -136,7 +136,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
                     />
                 )}
                 {enabledMetrics.has("attrPct") && (
-                    <Stat
+                    <OcStat
                         label="Attr %"
                         value={totalCpu > 0 ? (stats.updateAttributesTime / totalCpu) * 100 : 0}
                         unit="%"
@@ -147,7 +147,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
                     />
                 )}
                 {enabledMetrics.has("gpu") && (
-                    <Stat
+                    <OcStat
                         label="GPU"
                         value={stats.gpuTime}
                         unit="ms"
@@ -158,7 +158,7 @@ export function RenderMetrics({ placement }: DeckStatsProps) {
                     />
                 )}
                 {enabledMetrics.has("gpuPf") && (
-                    <Stat
+                    <OcStat
                         label="GPU/F"
                         value={stats.gpuTimePerFrame}
                         unit="ms"

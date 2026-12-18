@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import { API_BASE, HttpResponse, http, server } from "~/test";
-import { getIntegrationConnectionSetup, getIntegrations } from "./integrations";
+import {
+    getIntegrationConnectionSettings,
+    getIntegrationConnectionSetup,
+    getIntegrations,
+} from "./integrations";
 
 const NATIVE_ID = "5b96caf4-20dd-4a8a-8f1b-09fb594265be";
 
@@ -89,6 +93,46 @@ describe("getIntegrationConnectionSetup", () => {
             name: "ApiError",
             status: 409,
             body: { code: "INTEGRATION_UNAVAILABLE" },
+        });
+    });
+});
+
+describe("getIntegrationConnectionSettings", () => {
+    it("reads one schema version's settings, each field keeping only its kind's members", async () => {
+        server.use(
+            http.get(`${API_BASE}/integrations/${NATIVE_ID}/versions/1/connection/settings`, () =>
+                HttpResponse.json({
+                    integrationId: NATIVE_ID,
+                    schemaVersion: 1,
+                    sections: [
+                        {
+                            name: "heartbeat",
+                            label: "Heartbeat",
+                            fields: [
+                                {
+                                    name: "pingThreshold",
+                                    kind: "DURATION",
+                                    label: "Ping after idle for",
+                                    min: "PT30S",
+                                    max: "PT10M",
+                                    default: "PT30S",
+                                },
+                            ],
+                        },
+                    ],
+                }),
+            ),
+        );
+
+        const settings = await getIntegrationConnectionSettings(NATIVE_ID, 1);
+
+        expect(settings.sections[0].fields[0]).toEqual({
+            name: "pingThreshold",
+            kind: "DURATION",
+            label: "Ping after idle for",
+            min: "PT30S",
+            max: "PT10M",
+            default: "PT30S",
         });
     });
 });

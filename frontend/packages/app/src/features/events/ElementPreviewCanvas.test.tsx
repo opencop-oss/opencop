@@ -3,7 +3,7 @@
 
 import { nativeOwner } from "~/features/contributions/contribution-guard";
 import { act, render, waitFor } from "~/test";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noop } from "lodash";
 import {
     IconStyle,
@@ -16,11 +16,11 @@ import {
 } from "@opencop/elements";
 import { cachedImage } from "@opencop/ui";
 import { resolveMediaIcon } from "~/plugins/media-icons/media-icon";
-import { registerElementMapper } from "~/features/contributions/element-mapper-registry";
-import { installNativeSubjects } from "~/features/contributions/native-install";
-import { contributionContextFor } from "~/features/contributions/contribution-installer";
+import { ownElementTypes } from "~/test/element-types";
 import { installShapes } from "~/plugins/shapes/install-shapes";
 import { ElementPreviewCanvas } from "./ElementPreviewCanvas";
+import { registerElementMapper } from "~/test/registries";
+import { testHost } from "~/test/host";
 
 /**
  * Stands in for whatever renderer claims this element type without a `match` — a
@@ -52,14 +52,20 @@ const settle = (image: HTMLImageElement, event: "load" | "error") =>
         image.dispatchEvent(new Event(event));
     });
 
-beforeAll(() => {
-    registerElementMapper(nativeOwner("opencop.test"), {
+// Stand-ins for what the media-icons subject and the symbols plugin register: each type, and
+// its mapper under the type's owner, on the test's own host.
+beforeEach(() => {
+    ownElementTypes({
+        "media-icon": "opencop.media-icons",
+        symbol: "opencop.mil-symbols",
+    });
+    registerElementMapper(nativeOwner("opencop.media-icons"), {
         type: "media-icon",
         map: () => [],
         preview: (element: Element) =>
             cachedImage(resolveMediaIcon((element.getStyle() as MediaIconStyle).getHref()).url),
     });
-    registerElementMapper(nativeOwner("opencop.test"), {
+    registerElementMapper(nativeOwner("opencop.mil-symbols"), {
         type: "symbol",
         map: () => [],
         preview: fallbackPreview,
@@ -192,13 +198,13 @@ describe("ElementPreviewCanvas", () => {
  */
 describe("ElementPreviewCanvas — per-type drawing today", () => {
     let disposeShapes: () => void = noop;
-    beforeAll(() => {
-        disposeShapes = installNativeSubjects(
+    beforeEach(() => {
+        disposeShapes = testHost().natives.install(
             [{ id: "opencop.shapes", install: installShapes }],
-            contributionContextFor,
+            (id) => testHost().contextFor(nativeOwner(id)),
         );
     });
-    afterAll(() => disposeShapes());
+    afterEach(() => disposeShapes());
 
     function recordingContext(): { ctx: CanvasRenderingContext2D; ops: string[] } {
         const ops: string[] = [];

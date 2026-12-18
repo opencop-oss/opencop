@@ -8,13 +8,11 @@ import { STATUS_LABEL_KEY, STATUS_PALETTE } from "./status.const";
 import type { RuntimeFeatureRowStatus } from "./runtime-features.rows";
 
 /**
- * Status chip shared by the admin table and the drawer so the two cannot drift apart.
+ * A runtime feature's status as a chip, in one place so every view of it reads the same.
  *
- * `subtle` at the default size is the app's convention for a status badge in an admin table — see
- * the banner status column in `AdminBannersView`. State is carried by palette and label only, never
- * by variant or size, so these read as the same kind of object as every other status badge in the
- * admin surfaces. The label always carries the meaning on its own — colour is never the only
- * channel (WCAG SC 1.4.1).
+ * `subtle` at the default size. State is carried by palette and label only, never by variant or
+ * size. The label always carries the meaning on its own — colour is never the only channel
+ * (WCAG SC 1.4.1).
  */
 export function StatusBadge({ status }: { status: RuntimeFeatureRowStatus }): ReactElement {
     const { t } = useTranslation();

@@ -6,6 +6,7 @@ package com.opencop.core.sdk.component.database;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.sql.SQLException;
+import javax.sql.DataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -24,6 +25,16 @@ public abstract class AbstractDatabaseIT {
     registry.add("spring.datasource.password", () -> PASSWORD);
     registry.add("spring.datasource.driver-class-name", () -> DRIVER);
     registry.add("opencop.db.driver", () -> DRIVER);
+  }
+
+  /**
+   * The database that every class extending this one shares within a test JVM, in the unit and the
+   * component phase alike, for test infrastructure that checks what one class leaves behind for the
+   * next. Each call returns a new, unpooled data source, so every query opens its own connection.
+   * Calling it starts the embedded database if no test has started it yet.
+   */
+  public static DataSource sharedDatabase() {
+    return POSTGRES.getPostgresDatabase();
   }
 
   private static EmbeddedPostgres startEmbeddedPostgres() {

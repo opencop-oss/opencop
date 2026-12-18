@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "~/test";
+import { act, render, screen } from "~/test";
+import { useToolSession } from "@opencop/tools";
+import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
 import type { PanelDefinition } from "./mapbar.config";
 import { InfoPanel } from "./InfoPanel";
 
@@ -25,7 +27,7 @@ vi.mock("./use-visible-panels.hook", () => ({
 
 const WATCHBOX_PANEL: PanelDefinition = {
     id: "watchbox",
-    translationKey: "mapbar.watchbox",
+    translationKey: "watchbox:mapbar.watchbox",
     icon: () => null,
     content: () => <div data-testid="watchbox-panel-content" />,
 };
@@ -72,5 +74,29 @@ describe("InfoPanel", () => {
         render(<InfoPanel />);
 
         expect(screen.queryByLabelText("Details panel")).not.toBeInTheDocument();
+    });
+
+    it("opens the session of the tool a panel declares to the panel's content", () => {
+        const Phase = () => <div data-testid="phase">{useToolSession().phase}</div>;
+        mockOpen.value = "tooled";
+        mockVisiblePanels.value = [
+            { ...SETTINGS_PANEL, id: "tooled", content: Phase, toolId: "acme.tool" },
+        ];
+        act(() =>
+            setSessionForTest({
+                kind: "draw",
+                descriptorId: "acme.tool",
+                epoch: 1,
+                params: {},
+                custody: false,
+                locked: 0,
+                draft: null,
+            }),
+        );
+
+        render(<InfoPanel />);
+
+        expect(screen.getByTestId("phase")).toHaveTextContent("draw");
+        act(() => resetInteractionForTest());
     });
 });

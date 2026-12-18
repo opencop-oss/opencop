@@ -192,20 +192,20 @@ public class PostGisService implements GeoJsonRepository<Feature>, PostGisFeatur
   static List<HelperRecord> helperRecordsFor(List<PostGisFeatureRecord> featureRecords) {
     Map<HelperRecordKey, HelperRecord> helperRecordsByKey = new LinkedHashMap<>();
 
-    for (var record : featureRecords) {
-      if (record.objectId() == null) {
+    for (var featureRecord : featureRecords) {
+      if (featureRecord.objectId() == null) {
         continue;
       }
 
-      OffsetDateTime emissionAt = toUtcValue(record.startAt());
+      OffsetDateTime emissionAt = toUtcValue(featureRecord.startAt());
       HelperRecord candidate =
           new HelperRecord(
-              record.source(),
-              record.objectId(),
-              record.id(),
+              featureRecord.source(),
+              featureRecord.objectId(),
+              featureRecord.id(),
               emissionAt,
               emissionAt,
-              toUtcValue(record.staleAt()));
+              toUtcValue(featureRecord.staleAt()));
       HelperRecordKey key = new HelperRecordKey(candidate.source(), candidate.objectId());
       helperRecordsByKey.merge(
           key,

@@ -8,7 +8,7 @@ import { kits } from "./kits";
 import { rectangleEditModel } from "./rectangle.model";
 import type { ToolDescriptor } from "./tool";
 
-const bare: ToolDescriptor = { id: "t", label: "t", icon: () => null };
+const bare = { id: "t", produces: { store: "things" } };
 
 describe("kits", () => {
     it("bundle each built-in grammar with the edit model its shape needs", () => {

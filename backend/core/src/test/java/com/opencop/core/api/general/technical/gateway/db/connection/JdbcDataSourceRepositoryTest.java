@@ -3,6 +3,8 @@
 
 package com.opencop.core.api.general.technical.gateway.db.connection;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -16,12 +18,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.opencop.core.api.general.business.model.connection.access.ReadAccess;
 import com.opencop.core.api.general.business.model.connection.setup.SetupPrefill;
 import com.opencop.core.api.general.business.model.connection.setup.StoredConnectionSetup;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceConstraintViolationException;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceListenPortConflictException;
+import com.opencop.core.api.general.ports.gateway.repository.UnreadableConnectionSetupException;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.integration.builtin.business.model.NativeConnectionSchema;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
@@ -31,6 +35,7 @@ import com.opencop.core.sdk.model.connection.spec.transport.RtspConfig;
 import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
 import com.opencop.core.sdk.model.connection.spec.transport.UdpConfig;
 import com.opencop.core.sdk.model.datasource.AccessMode;
+import com.opencop.core.sdk.model.datasource.DataSource;
 import com.opencop.core.sdk.model.datasource.DataSourceReadFilter;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
@@ -40,6 +45,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,9 +57,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.quality.Strictness;
+import org.mockito.stubbing.Answer;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +83,9 @@ class JdbcDataSourceRepositoryTest {
       Set.of("topicName", "username", "brokerProvider");
 
   private static final String UDP_SOURCE_NAME = "udp-source";
+  private static final String UNREADABLE_NAME = "unreadable-source";
+  private static final String READABLE_TCP_SPEC =
+      "{\"transport\":{\"type\":\"tcp\",\"host\":\"127.0.0.1\",\"port\":9000,\"security\":{\"type\":\"none\"}}}";
   private static final int UDP_LISTEN_PORT = 9100;
 
   private static final OffsetDateTime ARCHIVED_AT = OffsetDateTime.parse("2026-05-25T12:00:00Z");
@@ -91,6 +104,47 @@ class JdbcDataSourceRepositoryTest {
   void setUp() {
     ObjectMapper objectMapper = JsonMapper.builder().build();
     repo = new JdbcDataSourceRepository(jdbc, objectMapper);
+  }
+
+  /** A single read refuses such a connection with what deleting it needs, read from its row. */
+  @SuppressWarnings("unchecked")
+  @Test
+  void findById_refusesAConnectionWhoseStoredSetupCannotBeReadWithItsNameAndTransport()
+      throws Exception {
+    var id = UUID.randomUUID();
+    var row = socketRow(id, "null");
+    when(jdbc.query(any(String.class), any(Map.class), any(RowMapper.class)))
+        .thenAnswer(mapping(row));
+
+    assertThatThrownBy(() -> repo.findById(id))
+        .isInstanceOfSatisfying(
+            UnreadableConnectionSetupException.class,
+            refused -> {
+              assertEquals(HttpStatus.CONFLICT, refused.getHttpStatus());
+              assertEquals(UNREADABLE_NAME, refused.name());
+              assertEquals(TransportKind.TCP, refused.provider());
+            });
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void findById_findsAConnectionWhoseStoredSetupCanBeRead() throws Exception {
+    var id = UUID.randomUUID();
+    var row = socketRow(id, READABLE_TCP_SPEC);
+    when(jdbc.query(any(String.class), any(Map.class), any(RowMapper.class)))
+        .thenAnswer(mapping(row));
+
+    assertThat(repo.findById(id)).get().extracting(DataSource::id).isEqualTo(id);
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void findAll_leavesOutAConnectionWhoseStoredSetupCannotBeRead() {
+    var readable = mock(SocketDataSource.class);
+    when(jdbc.query(any(String.class), any(Map.class), any(RowMapper.class)))
+        .thenReturn(Arrays.asList(null, readable));
+
+    assertThat(repo.findAll(null, RecordVisibility.ACTIVE)).containsExactly(readable);
   }
 
   @Test
@@ -243,6 +297,26 @@ class JdbcDataSourceRepositoryTest {
     return assertInstanceOf(KafkaDataSource.class, rowMapper.mapRow(resultSet, 0));
   }
 
+  /**
+   * A socket row holding only what a single read needs, with the given stored setup; every other
+   * column reads as SQL NULL.
+   */
+  private static ResultSet socketRow(UUID id, String connectionSpec) throws SQLException {
+    ResultSet resultSet = mock(ResultSet.class, withSettings().strictness(Strictness.LENIENT));
+    when(resultSet.getString("provider")).thenReturn("TCP");
+    when(resultSet.getObject("id", UUID.class)).thenReturn(id);
+    when(resultSet.getString("name")).thenReturn(UNREADABLE_NAME);
+    when(resultSet.getString("access")).thenReturn("R");
+    when(resultSet.getString("connection_spec")).thenReturn(connectionSpec);
+    return resultSet;
+  }
+
+  /** Answers a query with what its own row mapper makes of the row, null included. */
+  private static Answer<List<Object>> mapping(ResultSet row) {
+    return invocation ->
+        Collections.singletonList(invocation.<RowMapper<?>>getArgument(2).mapRow(row, 0));
+  }
+
   private static void stubIntegration(
       ResultSet resultSet, IntegrationConnectionSchemaReference integration) throws SQLException {
     when(resultSet.getObject("integration_id", UUID.class))
@@ -267,17 +341,17 @@ class JdbcDataSourceRepositoryTest {
     assertFalse(sqlCaptor.getValue().contains("AND archived_at IS NOT NULL"));
   }
 
+  @SuppressWarnings("unchecked")
   @Test
   void findOne_whenFilterHasArchiveAllAndId_doesNotAddArchivePredicate() {
-    when(jdbc.query(any(String.class), any(Map.class), any(DataSourceRowMapper.class)))
-        .thenReturn(List.of());
+    when(jdbc.query(any(String.class), any(Map.class), any(RowMapper.class))).thenReturn(List.of());
     var sourceId = UUID.randomUUID();
     var filter =
         new DataSourceReadFilter(sourceId, Set.of(), RecordVisibility.ALL, null, null, null);
 
     repo.findOne(filter);
 
-    verify(jdbc).query(sqlCaptor.capture(), any(Map.class), any(DataSourceRowMapper.class));
+    verify(jdbc).query(sqlCaptor.capture(), any(Map.class), any(RowMapper.class));
     assertTrue(sqlCaptor.getValue().contains("id = :id"));
     assertFalse(sqlCaptor.getValue().contains("archived_at IS NULL"));
     assertFalse(sqlCaptor.getValue().contains("archived_at IS NOT NULL"));
@@ -320,14 +394,14 @@ class JdbcDataSourceRepositoryTest {
     assertEquals("LOCAL", mapCaptor.getValue().get("currentProvider"));
   }
 
+  @SuppressWarnings("unchecked")
   @Test
   void findById_whenArchivedRecordExists_usesRawIdentityLookupWithoutArchivePredicate() {
-    when(jdbc.query(any(String.class), any(Map.class), any(DataSourceRowMapper.class)))
-        .thenReturn(List.of());
+    when(jdbc.query(any(String.class), any(Map.class), any(RowMapper.class))).thenReturn(List.of());
 
     repo.findById(UUID.randomUUID());
 
-    verify(jdbc).query(sqlCaptor.capture(), any(Map.class), any(DataSourceRowMapper.class));
+    verify(jdbc).query(sqlCaptor.capture(), any(Map.class), any(RowMapper.class));
     assertTrue(sqlCaptor.getValue().contains("id = :id"));
     assertFalse(sqlCaptor.getValue().contains("archived_at IS NULL"));
     assertFalse(sqlCaptor.getValue().contains("archived_at IS NOT NULL"));

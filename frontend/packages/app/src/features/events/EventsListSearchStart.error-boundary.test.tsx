@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { getElementKey, type Element } from "@opencop/elements";
 import { useState } from "react";
 import { render, screen, userEvent } from "~/test";
+import { dataSourceQueries } from "~/features/data-sources/data-sources.queries";
+import { layerQueries } from "~/features/layers/layers.queries";
 import { EventsListSearchStart } from "./EventsListSearchStart";
 
 const { mockUseAllElements } = vi.hoisted(() => ({
@@ -49,7 +51,12 @@ function renderSearchStart() {
         return <EventsListSearchStart query={query} onQueryChange={setQuery} />;
     }
 
-    return render(<StatefulSearchStart />);
+    return render(<StatefulSearchStart />, {
+        queryData: {
+            [JSON.stringify(layerQueries.myList().queryKey)]: [],
+            [JSON.stringify(dataSourceQueries.myList().queryKey)]: [],
+        },
+    });
 }
 
 describe("EventsListSearchStart — EventSearchResults error boundary", () => {

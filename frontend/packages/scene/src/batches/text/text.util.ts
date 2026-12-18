@@ -1,13 +1,11 @@
-// Derived from deck.gl v9.3.1 modules/layers/src/text-layer/utils.ts
+// Derived from deck.gl v9.3.11 modules/layers/src/text-layer/utils.ts
 // SPDX-License-Identifier: MIT
 // Copyright (c) vis.gl contributors
 // OpenCOP modifications: Changed function signatures.
-import Logger from "js-logger";
 import type { CharacterPlacement } from "./FontAtlas";
 
 const MISSING_CHAR_WIDTH = 32;
 const SINGLE_LINE: number[] = [];
-const logger = Logger.get("text-render-store");
 
 function widthOf({
     text,
@@ -192,7 +190,6 @@ function transformRow({
             leftOffsets[i] = x + frame.anchorX;
             x += frame.advance;
         } else {
-            logger.warn(`Missing character: ${character} (${character.codePointAt(0)})`);
             leftOffsets[i] = x;
             x += MISSING_CHAR_WIDTH;
         }

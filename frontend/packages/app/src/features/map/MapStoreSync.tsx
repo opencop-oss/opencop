@@ -60,6 +60,7 @@ export function MapStoreSync() {
                 // Re-read URL into the store. `rehydrate()` is async — must await
                 // before reading state, or `getState()` returns the pre-back camera
                 // and we jumpTo the wrong position.
+                const before = useMapStore.getState().selected;
                 await useMapStore.persistMap[MAPSTORE_URL_STORAGE].rehydrate();
 
                 const { longitude, latitude, zoom, pitch, bearing, selected } =
@@ -73,6 +74,15 @@ export function MapStoreSync() {
                     pitch,
                     bearing,
                 });
+
+                // Rehydrating wrote `selected` straight into the store, past
+                // `select`/`resetSelection`, so record the act a change is.
+                if (selected !== before)
+                    useMapStore
+                        .getState()
+                        .recordSelectionAct(
+                            selected ? { kind: "selected" } : { kind: "dismissed" },
+                        );
 
                 // Apply selection if needed
                 const ref = parseElementKey(selected ?? "");

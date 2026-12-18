@@ -3,9 +3,13 @@
 
 package com.opencop.api.connect.technical.gateway.socket;
 
+import static com.opencop.api.connect.technical.gateway.resource.ConnectionResourceTestSupport.noResources;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.context;
+import static com.opencop.api.connect.technical.gateway.socket.OnConnectActionTestSupport.noActionSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.api.connect.business.connector.ConnectorListener;
+import com.opencop.api.connect.technical.gateway.task.ConnectionTaskTestSupport;
 import com.opencop.core.sdk.business.model.integration.connection.behavior.ConnectionBehaviorPlan;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
@@ -37,13 +41,24 @@ class ConnectionBehaviorConnectorTest {
     var scheduler = new ScheduledThreadPoolExecutor(1);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var runtime = new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC());
+      var runtime =
+          new ConnectionBehaviorRuntime(
+              scheduler,
+              executor,
+              noActionSupport(),
+              noResources(),
+              ConnectionTaskTestSupport.noTasks(),
+              Clock.systemUTC());
 
-      var decorated =
-          runtime.decorate(
-              raw, SOURCE_ID, ConnectionBehaviorPlan.empty(), NoConnectionSettings.INSTANCE);
+      var session =
+          runtime.openSession(
+              raw,
+              context(SOURCE_ID),
+              OnConnectActionTestSupport.keptPlan(),
+              ConnectionBehaviorPlan.empty(),
+              NoConnectionSettings.INSTANCE);
 
-      assertThat(decorated).isInstanceOf(ConnectionBehaviorSocketConnector.class);
+      assertThat(session).isInstanceOf(ConnectionSession.class);
       assertThat(raw.listenerCount()).isOne();
     } finally {
       scheduler.shutdownNow();
@@ -80,16 +95,27 @@ class ConnectionBehaviorConnectorTest {
 
     var executor = new CoordinatedExecutor();
     try {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(raw, SOURCE_ID, plan, NoConnectionSettings.INSTANCE);
-      decorated.start();
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
+                  raw,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
+                  plan,
+                  NoConnectionSettings.INSTANCE);
+      session.start();
       executor.observeNextCompletion(workerCompleted);
       scheduler.runNext();
       assertThat(invoked.await(1, TimeUnit.SECONDS)).isTrue();
 
-      assertThat(decorated.stop()).isTrue();
-      assertThat(decorated.stop()).isTrue();
+      assertThat(session.stop()).isTrue();
+      assertThat(session.stop()).isTrue();
 
       assertThat(interrupted.await(1, TimeUnit.SECONDS)).isTrue();
       assertThat(workerCompleted.await(1, TimeUnit.SECONDS)).isTrue();
@@ -116,25 +142,32 @@ class ConnectionBehaviorConnectorTest {
     var states = new CopyOnWriteArrayList<ConnectorState>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
                   raw,
-                  SOURCE_ID,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
                   recurringPlan(schema, messages, Duration.ofSeconds(6)),
                   NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onStateChange(UUID sourceId, ConnectorState state) {
               states.add(state);
             }
           });
-      decorated.start();
+      session.start();
 
       raw.emitState(ConnectorState.DISCONNECTED);
       raw.emitState(ConnectorState.FAILED);
-      decorated.stop();
+      session.stop();
 
       assertThat(states).containsExactly(ConnectorState.CONNECTED, ConnectorState.DISCONNECTED);
       assertThat(scheduler.pendingDelays()).isEmpty();
@@ -158,14 +191,21 @@ class ConnectionBehaviorConnectorTest {
     var states = new CopyOnWriteArrayList<ConnectorState>();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
                   raw,
-                  SOURCE_ID,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
                   recurringPlan(schema, messages, Duration.ofSeconds(6)),
                   NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onStateChange(UUID sourceId, ConnectorState state) {
@@ -180,7 +220,7 @@ class ConnectionBehaviorConnectorTest {
               }
             }
           });
-      decorated.start();
+      session.start();
 
       var terminalNotification =
           Thread.ofVirtual().start(() -> raw.emitState(ConnectorState.FAILED));
@@ -191,10 +231,10 @@ class ConnectionBehaviorConnectorTest {
       competingTerminal.join(Duration.ofSeconds(1));
 
       assertThat(competingTerminal.isAlive()).isFalse();
-      assertThat(decorated.stop()).isTrue();
+      assertThat(session.stop()).isTrue();
       assertThat(scheduler.pendingDelays()).isEmpty();
       assertThat(states).containsExactly(ConnectorState.CONNECTED, ConnectorState.FAILED);
-      assertThat(decorated.state()).isEqualTo(ConnectorState.FAILED);
+      assertThat(session.state()).isEqualTo(ConnectorState.FAILED);
 
       releaseListener.countDown();
       terminalNotification.join(Duration.ofSeconds(1));
@@ -220,14 +260,21 @@ class ConnectionBehaviorConnectorTest {
     var restart = new IllegalStateException("restart");
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var decorated =
-          new ConnectionBehaviorRuntime(scheduler, executor, Clock.systemUTC())
-              .decorate(
+      var session =
+          new ConnectionBehaviorRuntime(
+                  scheduler,
+                  executor,
+                  noActionSupport(),
+                  noResources(),
+                  ConnectionTaskTestSupport.noTasks(),
+                  Clock.systemUTC())
+              .openSession(
                   raw,
-                  SOURCE_ID,
+                  context(SOURCE_ID),
+                  OnConnectActionTestSupport.keptPlan(),
                   recurringPlan(schema, messages, Duration.ofSeconds(8)),
                   NoConnectionSettings.INSTANCE);
-      decorated.addListener(
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onMessage(UUID sourceId, byte[] data) {
@@ -244,7 +291,7 @@ class ConnectionBehaviorConnectorTest {
               throw new IllegalStateException("planned restart-listener failure");
             }
           });
-      decorated.addListener(
+      session.addListener(
           new ConnectorListener() {
             @Override
             public void onMessage(UUID sourceId, byte[] data) {
@@ -261,7 +308,7 @@ class ConnectionBehaviorConnectorTest {
               receivedRestart.set(reason);
             }
           });
-      decorated.start();
+      session.start();
 
       raw.emitMessage(new byte[] {42});
       raw.emitError(error);

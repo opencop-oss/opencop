@@ -6,6 +6,7 @@ import { getDefaultTransition, Panel } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorBoundaryWrapper } from "~/features/errors/ErrorBoundaryWrapper";
+import { HostToolSessionScope } from "~/features/toolbar/HostToolSessionScope";
 import { useMapbar } from "./mapbar.hook";
 import { useVisiblePanels } from "./use-visible-panels.hook";
 
@@ -16,11 +17,11 @@ export function InfoPanel(): ReactElement | null {
 
     if (!open) return null;
 
-    // Resolves against the flag-filtered list, not the raw config — on the
-    // render where a runtime flag flips a panel off, `open` (from the
-    // store) is still stale for one paint; useMapbarSync's own correction
-    // effect only runs after that paint. Filtering here means that stale
-    // render finds no panel and returns null instead of flashing it mounted.
+    // Resolves against the panels shown now — on the render where a plugin
+    // unregisters its panel, `open` (from the store) is still stale for one
+    // paint; useMapbarSync's own correction effect only runs after that paint.
+    // Resolving here means that stale render finds no panel and returns null
+    // instead of flashing it mounted.
     const activePanel = visiblePanels.find((p) => p.id === open);
     if (!activePanel) return null;
 
@@ -45,9 +46,15 @@ export function InfoPanel(): ReactElement | null {
                 zIndex="docked"
                 overflow="hidden"
             >
-                <Flex key={open} p="4" pos="relative" w="full" h="full" minH="0">
+                <Flex key={open} pt="1" pb="1" px="1" pos="relative" w="full" h="full" minH="0">
                     <ErrorBoundaryWrapper componentName={open}>
-                        <Content />
+                        {activePanel.toolId ? (
+                            <HostToolSessionScope toolId={activePanel.toolId}>
+                                <Content />
+                            </HostToolSessionScope>
+                        ) : (
+                            <Content />
+                        )}
                     </ErrorBoundaryWrapper>
                 </Flex>
             </Panel>

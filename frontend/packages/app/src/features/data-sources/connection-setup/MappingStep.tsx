@@ -3,7 +3,7 @@
 
 import { Button, Field as ChakraField, Grid, HStack, Input, Stack, Text } from "@chakra-ui/react";
 import type { FramingMode } from "@opencop/api";
-import { OcSelect, type SelectItem } from "@opencop/ui";
+import { OcSelect, type OcSelectItem } from "@opencop/ui";
 import { Controller, useFormContext, useFormState, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useRegisterField } from "~/features/data-sources/use-register-field.hook";
@@ -38,7 +38,7 @@ export function MappingStep({ setup }: MappingStepProps) {
     const mappersLoadFailed = t("connectionSetup.mappersLoadFailed");
 
     const modeLabel = (mode: FramingMode) => framingModeLabel(mode, t);
-    const framingItems: SelectItem[] = framings.map((choice) =>
+    const framingItems: OcSelectItem[] = framings.map((choice) =>
         choice.kind === "CUSTOM"
             ? { value: CUSTOM_FRAMING, label: t("connectionSetup.customFraming") }
             : {
@@ -53,13 +53,16 @@ export function MappingStep({ setup }: MappingStepProps) {
               },
     );
     const mapperName = (id: string) => mapperProfiles.find((m) => m.id === id)?.name ?? id;
-    const mapperItems: SelectItem[] =
+    const mapperItems: OcSelectItem[] =
         mappers.kind === "ANY"
             ? mapperProfiles.map((m) => ({ value: m.id, label: m.name }))
             : mappers.mapperIds.map((id) => ({ value: id, label: mapperName(id) }));
     const egressName = (id: string) => setup.egressProfiles.find((m) => m.id === id)?.name ?? id;
-    const egressItems: SelectItem[] = egressIds.map((id) => ({ value: id, label: egressName(id) }));
-    const modeItems: SelectItem[] = CUSTOM_FRAMING_MODES.map((mode) => ({
+    const egressItems: OcSelectItem[] = egressIds.map((id) => ({
+        value: id,
+        label: egressName(id),
+    }));
+    const modeItems: OcSelectItem[] = CUSTOM_FRAMING_MODES.map((mode) => ({
         value: mode,
         label: modeLabel(mode),
     }));
@@ -225,7 +228,7 @@ export function MappingStep({ setup }: MappingStepProps) {
                         {mappersLoadFailed}
                     </Text>
                     <Button type="button" size="xs" variant="ghost" onClick={setup.retryMappers}>
-                        {t("common.retry")}
+                        {t("common:retry")}
                     </Button>
                 </HStack>
             )}

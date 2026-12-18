@@ -231,7 +231,7 @@ public class WatchboxValidationService implements WatchboxFilterTesting {
           throw invalidFilter("EQUALS filter requires exactly one value", field);
         }
       }
-      case IN, SUBSTRING_IN -> {
+      case IN, SUBSTRING_IN, MATCHES_MASK -> {
         if (values.isEmpty() || values.size() > 50) {
           throw invalidFilter("filter operation requires 1 to 50 values", field);
         }
@@ -240,6 +240,11 @@ public class WatchboxValidationService implements WatchboxFilterTesting {
     for (String value : values) {
       if (value == null || value.isBlank() || value.length() > 128) {
         throw invalidFilter("filter value is invalid", field);
+      }
+      // A mask of wildcards only would match every symbol.
+      if (operation == WatchboxFilterOperation.MATCHES_MASK
+          && WatchboxFilterEvaluator.fixedLength(value) == 0) {
+        throw invalidFilter("MATCHES_MASK mask must fix at least one character", field);
       }
     }
   }

@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  * Postgres heartbeat expiry uses a 45-second TTL and is refreshed every 15 seconds.
  *
  * <p>Also piggybacks {@link ConnectionManager#refreshAllRuntimeStatus()} on the heartbeat to keep
- * idle runtime observations fresh.
+ * idle/non-TAK runtime observations fresh.
  */
 public class ConnectInstanceRegistrar {
 

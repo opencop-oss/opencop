@@ -6,7 +6,11 @@ package com.opencop.core.sdk.model.mapper;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.opencop.core.sdk.model.mapper.profile.DynamicMapper;
 import com.opencop.core.sdk.technical.mapper.MappingProperties;
+import java.util.UUID;
 
+/**
+ * @param recordId the record being mapped, which names each feature no rule names
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record MappingRequest(
-    MappingProperties properties, DynamicMapper profile, byte[] payloadBytes) {}
+    UUID recordId, MappingProperties properties, DynamicMapper profile, byte[] payloadBytes) {}

@@ -132,9 +132,9 @@ opencop:
   dev.mode: false
   media:
     max-attachments-per-event: ${MEDIA_MAX_ATTACHMENTS_PER_EVENT:20}
+  leadership:
+    role: core
   core:
-    startup-leader:
-      enabled: ${OPENCOP_LEADER_ELECTION_ENABLED:false}
     auto-start-enabled-data-sources-on-startup:
       enabled: true
       expected-connect-instances: ${EXPECTED_CONNECT_INSTANCES:1}
@@ -161,6 +161,12 @@ opencop:
       interval: ${OPENCOP_CORE_CONNECT_WORKER_RUN_CLEANUP_INTERVAL:1h}
       initial-delay: ${OPENCOP_CORE_CONNECT_WORKER_RUN_CLEANUP_INITIAL_DELAY:5m}
       retention: ${OPENCOP_CORE_CONNECT_WORKER_RUN_CLEANUP_RETENTION:30d}
+    # Attachment uploads whose browser never finished sending the file.
+    abandoned-upload-cleanup:
+      enabled: ${OPENCOP_CORE_ABANDONED_UPLOAD_CLEANUP_ENABLED:true}
+      interval: ${OPENCOP_CORE_ABANDONED_UPLOAD_CLEANUP_INTERVAL:1h}
+      initial-delay: ${OPENCOP_CORE_ABANDONED_UPLOAD_CLEANUP_INITIAL_DELAY:10m}
+      retention: ${OPENCOP_CORE_ABANDONED_UPLOAD_CLEANUP_RETENTION:24h}
   watchbox:
     # How long a detection-heartbeat retained-retry episode may run before affected watchboxes
     # degrade with WATCHBOX_DETECTION_PARTIALLY_STALLED. Processor clears the facts only from
@@ -198,6 +204,10 @@ opencop:
     media:
       container-name: ${MEDIA_BLOB_CONTAINER:opencop-common}
       sas-expiry-minutes: ${MEDIA_SAS_EXPIRY_MINUTES:10}
+      playback-sas-expiry-minutes: ${MEDIA_PLAYBACK_SAS_EXPIRY_MINUTES:120}
+      # Browser origins storage CORS is set to accept uploads from; only for storage the app owns
+      # (Azurite). Leave empty for managed Azure storage and set its CORS in the portal.
+      upload-cors-origins: ${MEDIA_UPLOAD_CORS_ORIGINS:}
   byod:
     sources-topic: opencop.byod.sources
   mediamtx:

@@ -127,6 +127,16 @@ beforeEach(() => {
             `${API_BASE}/integrations/${NATIVE_INTEGRATION_ID}/versions/1/connection/setup`,
             () => HttpResponse.json(NATIVE_RTSP_SETUP),
         ),
+        // Native declares no settings, so the wizard shows no Settings step.
+        http.get(
+            `${API_BASE}/integrations/${NATIVE_INTEGRATION_ID}/versions/1/connection/settings`,
+            () =>
+                HttpResponse.json({
+                    integrationId: NATIVE_INTEGRATION_ID,
+                    schemaVersion: 1,
+                    sections: [],
+                }),
+        ),
         http.get(`${API_BASE}/profile/mapping`, () => HttpResponse.json(MAPPERS)),
     );
 });
@@ -249,7 +259,7 @@ describe("AddDataSourceDialog — RTSP through Native", () => {
             await user.click(screen.getByRole("button", { name: "Next" }));
             await waitForStep("Review");
             await act(() => i18n.changeLanguage(language));
-            await user.click(screen.getByRole("button", { name: i18n.t("common.confirm") }));
+            await user.click(screen.getByRole("button", { name: i18n.t("common:confirm") }));
 
             expect(await screen.findByText(expectedMessage)).toBeVisible();
             expect(

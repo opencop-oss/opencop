@@ -3,16 +3,16 @@
 
 import { describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
-import { definePlugin, SDK_API_VERSION, usePluginContext } from "@opencop/contributions/plugin";
+import { definePlugin } from "@opencop/contributions/plugin";
+import { ELEMENT_STORE_ID, kits, type ToolDescriptor } from "@opencop/tools";
 import { createTestHost, validatePlugin } from "./plugin-test-host.ts";
 
-const MANIFEST = { id: "acme.kit", name: "Kit", version: "1.0.0", apiVersion: SDK_API_VERSION };
+const MANIFEST = { id: "acme.kit", name: "Kit", version: "1.0.0" };
 
-const COLOR_KEY = "color";
+const EDITOR_TEXT = "paint editor";
 
 function Editor() {
-    const { storage } = usePluginContext();
-    return <p>{`stored: ${String(storage.get(COLOR_KEY))}`}</p>;
+    return <p>{EDITOR_TEXT}</p>;
 }
 
 const plugin = definePlugin({
@@ -24,27 +24,49 @@ const plugin = definePlugin({
         });
         ctx.registerTool({
             id: "paint",
-            label: "Paint",
-            icon: () => null,
-            content: () => null,
+            produces: { store: ELEMENT_STORE_ID, type: "line" },
+            draw: kits.point,
             editor: Editor,
         });
         ctx.registerFilterField({
-            id: "acme.kit:sector",
+            id: "sector",
             labelKey: "acme.kit:sector",
             path: "properties.opencop.element.symbol",
-            order: 60,
         });
     },
 });
 
 describe("createTestHost({ plugin })", () => {
+    it("records a registration made after install returned as a contained failure, and registers nothing", () => {
+        let late: (() => void) | undefined;
+        const host = createTestHost({
+            plugin: definePlugin({
+                manifest: MANIFEST,
+                install(ctx) {
+                    late = () =>
+                        ctx.registerTool({
+                            id: "late",
+                            produces: { store: ELEMENT_STORE_ID, type: "line" },
+                            draw: kits.point,
+                        });
+                },
+            }),
+        });
+
+        late?.();
+
+        expect(host.contributions.tools.getAll()).toEqual([]);
+        expect(host.takeFailures().map(({ origin }) => origin)).toEqual([
+            "acme.kit:install/late:registerTool",
+        ]);
+    });
+
     it("loads a plugin the host would load: no problems, its tool under the host's id", () => {
-        const host = createTestHost({ plugin, storage: { [COLOR_KEY]: "red" } });
+        const host = createTestHost({ plugin });
 
         expect(host.problems).toEqual([]);
         host.render(host.contributions.tools.get("acme.kit:paint")!.editor!);
-        expect(screen.getByText("stored: red")).toBeInTheDocument();
+        expect(screen.getByText(EDITOR_TEXT)).toBeInTheDocument();
     });
 
     it("reports a bad manifest, and loads nothing", () => {
@@ -60,19 +82,22 @@ describe("createTestHost({ plugin })", () => {
         const broken = definePlugin({
             manifest: MANIFEST,
             install(ctx) {
-                ctx.registerTool({ id: "paint", label: "Paint", icon: () => null });
+                // A plugin is untrusted: what it passes is checked at run time, not by the compiler.
+                ctx.registerTool({
+                    id: "paint",
+                    produces: { store: ELEMENT_STORE_ID, type: "paint" },
+                } as ToolDescriptor);
                 ctx.registerFilterField({
-                    id: "acme.kit:sector",
+                    id: "sector",
                     labelKey: "acme.kit:nowhere",
                     path: "properties.opencop.element.symbol",
-                    order: 60,
                 });
             },
         });
         const host = createTestHost({ plugin: broken });
 
         expect(host.problems.map((problem) => problem.rule)).toEqual([
-            "tools.content-or-draw-missing",
+            "tools.grammar-missing",
             "filterFields.label-key-unresolved",
         ]);
         expect(
@@ -87,9 +112,8 @@ describe("createTestHost({ plugin })", () => {
             install(ctx) {
                 ctx.registerTool({
                     id: "paint",
-                    label: "Paint",
-                    icon: () => null,
-                    content: () => null,
+                    produces: { store: ELEMENT_STORE_ID, type: "line" },
+                    draw: kits.point,
                     editor: () => {
                         throw new Error("editor broke");
                     },
@@ -127,7 +151,7 @@ describe("validatePlugin", () => {
             ...plugin,
             manifest: { ...MANIFEST, name: "" },
             install(ctx) {
-                ctx.registerTool({ id: "", label: "Paint", icon: () => null, content: () => null });
+                ctx.registerTool({ id: "" } as ToolDescriptor);
             },
         });
         expect(problems.map((problem) => problem.rule)).toEqual([

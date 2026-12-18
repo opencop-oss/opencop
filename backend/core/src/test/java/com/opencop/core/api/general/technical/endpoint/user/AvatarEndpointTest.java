@@ -31,6 +31,7 @@ import com.opencop.core.sdk.business.model.map.tile.MapTile;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.io.ByteArrayInputStream;
@@ -325,7 +326,8 @@ class AvatarEndpointTest {
         mimeType,
         null,
         null,
-        null);
+        null,
+        MediaStatus.READY);
   }
 
   private static MultipartFile mockMultipartFile(String filename, String contentType, byte[] data)

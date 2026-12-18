@@ -3,6 +3,7 @@
 
 package com.opencop.processor.technical.spring.dlt;
 
+import static com.opencop.core.sdk.technical.model.serializer.kafka.OpencopKafkaHeaders.OPENCOP_TYPE;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_FQCN;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_EXCEPTION_MESSAGE;
 import static org.springframework.kafka.support.KafkaHeaders.DLT_ORIGINAL_OFFSET;
@@ -55,6 +56,7 @@ public class DeadLetterFailureIndexer {
           DLT_ORIGINAL_PARTITION,
           DLT_ORIGINAL_OFFSET,
           DLT_EXCEPTION_FQCN,
+          OPENCOP_TYPE.getName(),
           REPLAY_COUNT_HEADER);
   private static final List<String> DURABLE_CONTEXT_ALLOWLIST =
       List.of(

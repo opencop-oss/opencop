@@ -3,7 +3,7 @@
 
 import { Box, Button, Dialog, Grid, GridItem, HStack, Input, Text } from "@chakra-ui/react";
 import type { KafkaCredentials } from "@opencop/api";
-import { DialogContainerContext, DialogHeader } from "@opencop/ui";
+import { DialogContainerContext, OcDialogHeader } from "@opencop/ui";
 import { use, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Logger from "js-logger";
@@ -97,7 +97,7 @@ export function KafkaCredentialsPanel({ credentials, onClose }: KafkaCredentials
 
     return (
         <>
-            <DialogHeader
+            <OcDialogHeader
                 title={t("admin.kafkaCredentialsTitle")}
                 secondaryText={t("admin.addNewDataSource")}
             />
@@ -134,7 +134,7 @@ export function KafkaCredentialsPanel({ credentials, onClose }: KafkaCredentials
                     {t("admin.downloadAll")}
                 </Button>
                 <Button size="sm" colorPalette="brand" onClick={onClose}>
-                    {t("common.close")}
+                    {t("common:close")}
                 </Button>
             </Dialog.Footer>
         </>

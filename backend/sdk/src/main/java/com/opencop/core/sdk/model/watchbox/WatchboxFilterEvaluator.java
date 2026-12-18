@@ -9,6 +9,9 @@ import tools.jackson.databind.JsonNode;
 
 public final class WatchboxFilterEvaluator {
 
+  /** The one-character wildcard of a MATCHES_MASK mask. */
+  private static final char MASK_WILDCARD = '?';
+
   private WatchboxFilterEvaluator() {}
 
   /**
@@ -56,6 +59,7 @@ public final class WatchboxFilterEvaluator {
       case EQUALS -> matchesText(value, predicate.values(), predicate.caseInsensitive(), true);
       case IN -> matchesText(value, predicate.values(), predicate.caseInsensitive(), false);
       case SUBSTRING_IN -> substringIn(value, predicate);
+      case MATCHES_MASK -> matchesMask(value, predicate.values(), predicate.caseInsensitive());
     };
   }
 
@@ -104,6 +108,53 @@ public final class WatchboxFilterEvaluator {
     String substring = text.substring(predicate.offset(), (int) end);
     return predicate.values().stream()
         .anyMatch(candidate -> equal(substring, candidate, predicate.caseInsensitive()));
+  }
+
+  private static boolean matchesMask(JsonNode node, List<String> masks, boolean caseInsensitive) {
+    if (node == null || node.isNull() || !node.isString()) {
+      return false;
+    }
+    String text = node.asString();
+    return masks.stream().anyMatch(mask -> maskMatches(text, mask, caseInsensitive));
+  }
+
+  /**
+   * Whether {@code text} matches {@code mask}: every non-wildcard character of the mask equals the
+   * text's character at that position. Trailing wildcards are optional, so a mask also matches a
+   * longer text (a 30-digit SIDC) and a text cut short after the mask's last fixed character.
+   */
+  private static boolean maskMatches(String text, String mask, boolean caseInsensitive) {
+    if (mask == null) {
+      return false;
+    }
+    int fixedLength = fixedLength(mask);
+    if (text.length() < fixedLength) {
+      return false;
+    }
+    for (int i = 0; i < fixedLength; i++) {
+      char expected = mask.charAt(i);
+      if (expected == MASK_WILDCARD) {
+        continue;
+      }
+      char actual = text.charAt(i);
+      boolean same =
+          caseInsensitive
+              ? Character.toLowerCase(actual) == Character.toLowerCase(expected)
+              : actual == expected;
+      if (!same) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The mask's length without its trailing wildcards; 0 for a mask of wildcards only. */
+  public static int fixedLength(String mask) {
+    int end = mask.length();
+    while (end > 0 && mask.charAt(end - 1) == MASK_WILDCARD) {
+      end--;
+    }
+    return end;
   }
 
   private static boolean equal(String actual, String expected, boolean caseInsensitive) {

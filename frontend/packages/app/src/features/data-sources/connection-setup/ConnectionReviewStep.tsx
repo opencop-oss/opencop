@@ -1,12 +1,19 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Alert, Box, GridItem, Stack, Text } from "@chakra-ui/react";
+import { Alert, Box, Collapsible, Flex, Grid, GridItem, Stack, Text } from "@chakra-ui/react";
+import { useState } from "react";
+import { TbChevronDown, TbChevronRight } from "react-icons/tb";
 import { useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { getAccessModePresentation } from "~/features/data-sources/data-source-access.policy";
 import { MaskedValue, ReviewField, ReviewRow, ReviewSection } from "./ReviewParts";
 import { describeFraming, descriptorFieldLabel } from "./connection-setup.util";
+import {
+    formatSettingValue,
+    settingsReview,
+    type SettingsReviewSection,
+} from "./connection-settings.model";
 import { tcpFramingSelection } from "./tcp-setup.model";
 import type { ConnectionSetupFormValues, ConnectionSetupFlow } from "./use-connection-setup.hook";
 import { TRANSPORT_LABEL_KEYS } from "~/features/data-sources/data-sources.util";
@@ -19,11 +26,34 @@ interface ConnectionReviewStepProps {
 /** Review for the integration-driven flow, boxed by step. */
 export function ConnectionReviewStep({ setup }: ConnectionReviewStepProps) {
     const { t } = useTranslation();
-    const [name, values, files, customMode, customDelimiter] = useWatch<
-        ConnectionSetupFormValues,
-        ["name", "values", "files", "customMode", "customDelimiter"]
-    >({ name: ["name", "values", "files", "customMode", "customDelimiter"] });
-
+    const [name, values, files, settings, customizedSections, customMode, customDelimiter] =
+        useWatch<
+            ConnectionSetupFormValues,
+            [
+                "name",
+                "values",
+                "files",
+                "settings",
+                "customizedSections",
+                "customMode",
+                "customDelimiter",
+            ]
+        >({
+            name: [
+                "name",
+                "values",
+                "files",
+                "settings",
+                "customizedSections",
+                "customMode",
+                "customDelimiter",
+            ],
+        });
+    const settingsSections = settingsReview(
+        setup.settingsSections,
+        settings,
+        customizedSections ?? [],
+    );
     // Described from what Confirm will send, so it reads as the drawer will once it is created.
     const framingValue = setup.framing
         ? describeFraming(
@@ -106,6 +136,24 @@ export function ConnectionReviewStep({ setup }: ConnectionReviewStepProps) {
                 </ReviewSection>
             </ReviewRow>
 
+            {setup.hasSettings && (
+                <ReviewSection title={t("connectionSetup.settings.title")}>
+                    {/* Sections side by side from `md` up, each in its own column. */}
+                    <GridItem colSpan={2}>
+                        <Grid
+                            templateColumns={{ base: "1fr", md: "1fr 1fr" }}
+                            gapX={6}
+                            gapY={3}
+                            alignItems="start"
+                        >
+                            {settingsSections.map((group) => (
+                                <ReviewSettingsGroup key={group.section.name} group={group} />
+                            ))}
+                        </Grid>
+                    </GridItem>
+                </ReviewSection>
+            )}
+
             <ReviewSection title={t("admin.mapping")}>
                 {setup.protocol === "TCP" && (
                     <ReviewField label={t("connectionSetup.reviewFraming")}>
@@ -131,5 +179,67 @@ export function ConnectionReviewStep({ setup }: ConnectionReviewStepProps) {
                 )}
             </ReviewSection>
         </Stack>
+    );
+}
+
+/**
+ * One settings section on Review, a column foldable under its heading and open to start: every setting of
+ * a customized section, or a line saying the section keeps its defaults.
+ */
+function ReviewSettingsGroup({ group }: { group: SettingsReviewSection }) {
+    const { t } = useTranslation();
+    const [open, setOpen] = useState(true);
+    const flag = (value: boolean) => t(value ? "common:yes" : "common:no");
+    return (
+        <Box minW={0} pt={1}>
+            <Collapsible.Root open={open} onOpenChange={(details) => setOpen(details.open)}>
+                <Collapsible.Trigger cursor="pointer" userSelect="none">
+                    <Flex align="center" gap={1}>
+                        {open ? <TbChevronDown /> : <TbChevronRight />}
+                        <Text as="span" fontSize="sm" fontWeight="semibold">
+                            {group.section.label}
+                        </Text>
+                    </Flex>
+                </Collapsible.Trigger>
+                <Collapsible.Content>
+                    {/* A long section (TAK's presence) scrolls inside its column, so the
+                        Settings box keeps one height. */}
+                    <Grid
+                        templateColumns="auto 1fr"
+                        gapX={4}
+                        gapY={1}
+                        pt={1}
+                        pl={5}
+                        pr={2}
+                        maxH="11rem"
+                        overflowY="auto"
+                    >
+                        {!group.customized && (
+                            <GridItem colSpan={2}>
+                                <Text fontSize="sm" color="fg.muted">
+                                    {t("connectionSetup.settings.usingDefaults")}
+                                </Text>
+                            </GridItem>
+                        )}
+                        {group.rows.map(({ field, value, isDefault }) => {
+                            const shown = formatSettingValue(field, value, flag);
+                            return (
+                                <ReviewField key={field.name} label={`${field.label}:`}>
+                                    {isDefault ? (
+                                        <Text fontSize="sm" color="fg.muted">
+                                            {t("connectionSetup.settings.defaultValue", {
+                                                value: shown,
+                                            })}
+                                        </Text>
+                                    ) : (
+                                        <Text fontSize="sm">{shown}</Text>
+                                    )}
+                                </ReviewField>
+                            );
+                        })}
+                    </Grid>
+                </Collapsible.Content>
+            </Collapsible.Root>
+        </Box>
     );
 }

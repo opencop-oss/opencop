@@ -1,9 +1,9 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nextProvider } from "react-i18next";
 import type {
@@ -73,7 +73,7 @@ const ROWS: Row[] = [
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ColumnDef is invariant in the value type; matches ResourceTableProps
 const COLUMNS: ColumnDef<Row, any>[] = [{ id: "name", accessorKey: "name", header: "Name" }];
 
-function renderTable(opts: { rows?: Row[]; initial?: RowSelectionState } = {}) {
+function renderTable(opts: { rows?: Row[]; initial?: RowSelectionState; multiple?: boolean } = {}) {
     const rows = opts.rows ?? ROWS;
     // Mirror of the controlled selection, updated only from the change handler
     // (never during render) so the tests can read the latest state.
@@ -89,6 +89,7 @@ function renderTable(opts: { rows?: Row[]; initial?: RowSelectionState } = {}) {
                         columns={COLUMNS}
                         getRowId={(r) => r.id}
                         enableRowSelection={(r) => r.selectable !== false}
+                        enableMultiRowSelection={opts.multiple ?? true}
                         rowSelection={selection}
                         onRowSelectionChange={(updater) => {
                             const next =
@@ -288,9 +289,28 @@ describe("ResourceTable — shift-click range computation (unit)", () => {
     });
 });
 
+describe("ResourceTable — single-row selection", () => {
+    it("has no select-all checkbox", () => {
+        renderTable({ multiple: false });
+        expect(screen.getAllByRole("checkbox")).toHaveLength(ROWS.length);
+    });
+
+    it("replaces the selection on a click, and on a shift-click too", async () => {
+        const { user, selectedIds } = renderTable({ multiple: false });
+        // No header checkbox, so row `i` is checkbox `i`.
+        await user.click(screen.getAllByRole("checkbox")[0]);
+        await user.keyboard("{Shift>}");
+        await user.click(screen.getAllByRole("checkbox")[3]);
+        await user.keyboard("{/Shift}");
+        expect(selectedIds()).toEqual(["r3"]);
+    });
+});
+
 // ─── Empty state vs error state ─────────────────────────────────────────────────
 
-function renderEmptyTable(props: { emptyMessage?: string; isError?: boolean } = {}) {
+function renderEmptyTable(
+    props: { emptyMessage?: string; isError?: boolean; emptyState?: ReactNode } = {},
+) {
     render(
         <I18nextProvider i18n={i18n}>
             <OcThemeProvider>
@@ -299,6 +319,7 @@ function renderEmptyTable(props: { emptyMessage?: string; isError?: boolean } = 
                     columns={columns}
                     getRowId={(r) => r.id}
                     emptyMessage={props.emptyMessage}
+                    emptyState={props.emptyState}
                     isError={props.isError}
                     onRetry={() => {}}
                 />
@@ -327,6 +348,20 @@ describe("ResourceTable — empty state", () => {
 
         expect(screen.getByText("Couldn't load data")).toBeDefined();
         expect(screen.getByRole("button", { name: /retry/i })).toBeDefined();
+        expect(screen.queryByText("No matches for the current filters")).toBeNull();
+    });
+
+    it("renders emptyState in place of the empty or error copy, inside the table", () => {
+        const action = "Subscribe again";
+        renderEmptyTable({
+            emptyMessage: "No matches for the current filters",
+            isError: true,
+            emptyState: <button type="button">{action}</button>,
+        });
+
+        const table = screen.getByRole("table");
+        expect(within(table).getByRole("button", { name: action })).toBeDefined();
+        expect(screen.queryByText("Couldn't load data")).toBeNull();
         expect(screen.queryByText("No matches for the current filters")).toBeNull();
     });
 });
@@ -846,5 +881,32 @@ describe("ResourceTable — column visibility", () => {
         await user.click(await screen.findByRole("checkbox", { name: "Status" }));
 
         expect(onSortingChange).toHaveBeenCalledWith([]);
+    });
+});
+
+describe("ResourceTable row clicks", () => {
+    it("calls onRowClick only for rows isRowClickable accepts", async () => {
+        const onRowClick = vi.fn();
+        render(
+            <I18nextProvider i18n={i18n}>
+                <OcThemeProvider>
+                    <ResourceTable<Row>
+                        data={[
+                            { id: "a", name: "Open", selectable: true },
+                            { id: "b", name: "Closed", selectable: false },
+                        ]}
+                        columns={columns}
+                        getRowId={(r) => r.id}
+                        onRowClick={onRowClick}
+                        isRowClickable={(r) => r.selectable === true}
+                    />
+                </OcThemeProvider>
+            </I18nextProvider>,
+        );
+
+        await userEvent.click(screen.getByText("Closed"));
+        expect(onRowClick).not.toHaveBeenCalled();
+        await userEvent.click(screen.getByText("Open"));
+        expect(onRowClick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }));
     });
 });

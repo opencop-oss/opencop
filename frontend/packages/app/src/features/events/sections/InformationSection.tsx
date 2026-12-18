@@ -2,24 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Fragment, useMemo, type ReactNode } from "react";
-import { Accordion, Flex, Text, VStack } from "@chakra-ui/react";
+import { Flex, Text, VStack } from "@chakra-ui/react";
 import { keyframes } from "@emotion/react";
 import { startCase } from "lodash";
 import { useTranslation } from "react-i18next";
 import type { EventDetails, UrlAttachment } from "@opencop/api";
 import type { Geometry } from "geojson";
 import type { Element } from "@opencop/elements";
+import type { INFO_SECTION_LAYOUT } from "@opencop/contributions";
 import {
+    useDetailsCoordinateRows,
     useDetailsInfoSections,
-    useDetailsPosition,
 } from "~/features/contributions/details-registry";
-import { AccentHeading, DetailTable, type DetailTableRow, Section } from "@opencop/ui";
-import { GroupDisplay } from "../detail/GroupDisplay";
+import {
+    COLLAPSIBLE_SECTION_LIST_CSS,
+    CollapsibleSections,
+    DetailTable,
+    type DetailTableRow,
+    Section,
+} from "@opencop/ui";
+import { ContactList } from "../detail/ContactList";
 import { Timestamps } from "../detail/Timestamps";
 import { Identity } from "../detail/Identity";
 import { CoordinateDisplay } from "../detail/CoordinateDisplay";
 import { Motion } from "./Motion";
 import { StreamViewer } from "../detail/StreamViewer";
+
+/** The tab's own sections: the host items of `INFO_SECTION_LAYOUT`. */
+type InfoSectionId = (typeof INFO_SECTION_LAYOUT.layout)[number]["item"];
 
 const fadeInUp = keyframes`
   from {
@@ -29,6 +39,14 @@ const fadeInUp = keyframes`
     opacity: 1;
   }
 `;
+
+/** A Coordinates row as the section shows it. */
+interface CoordinateRowShown {
+    readonly key: string;
+    readonly lat: number;
+    readonly lng: number;
+    readonly label: string;
+}
 
 interface InformationSectionProps {
     details: EventDetails;
@@ -49,7 +67,7 @@ export function InformationSection({
         const attrs = details.attributes ?? {};
         return Object.entries(attrs).map(([key, value]) => ({
             key,
-            label: startCase(key).toUpperCase(),
+            label: startCase(key),
             value: (
                 <Text color="bg.contrast" textStyle="xs">
                     {String(value ?? "")}
@@ -58,154 +76,120 @@ export function InformationSection({
         }));
     }, [details.attributes]);
 
-    // The subject that owns the element's kind may say what position to show
-    // (an arrow's middle, a circle's centre); otherwise a point geometry shows its
-    // position and anything else shows no row.
-    const contributed = useDetailsPosition(element ?? undefined);
+    // Any owner may add Coordinates rows for the element's type (an arrow's middle, a
+    // circle's centre); when none applies, the host's own row shows a point geometry's
+    // position, and anything else shows no row.
+    const rows = useDetailsCoordinateRows(element ?? undefined);
     const infoSections = useDetailsInfoSections(element ?? undefined);
-    const coordinateDisplay =
-        contributed !== undefined
-            ? contributed && {
-                  lng: contributed.position[0],
-                  lat: contributed.position[1],
-                  label: t(contributed.labelKey as never),
-              }
+    const coordinateDisplays = rows.flatMap((entry): CoordinateRowShown[] =>
+        "row" in entry
+            ? [
+                  {
+                      key: entry.id,
+                      lng: entry.row.position[0],
+                      lat: entry.row.position[1],
+                      label: t(entry.row.labelKey as never),
+                  },
+              ]
             : geometry?.type === "Point"
-              ? {
-                    lat: geometry.coordinates[1],
-                    lng: geometry.coordinates[0],
-                    label: t("events.fieldPosition"),
-                }
-              : null;
+              ? [
+                    {
+                        key: entry.host,
+                        lat: geometry.coordinates[1],
+                        lng: geometry.coordinates[0],
+                        label: t("events.fieldPosition"),
+                    },
+                ]
+              : [],
+    );
 
-    // The tab's own sections and the contributed ones, listed by order (the
-    // orders are part of the information-section contract).
-    const sections: Array<{ key: string; order: number; node: ReactNode }> = [
-        {
-            key: "identity",
-            order: 10,
-            node: (
-                <Section heading={t("events.identity")}>
-                    <Identity
-                        identity={{
-                            displayName: details.displayName,
-                            id: details.id,
-                            objectId: details.objectId,
-                            source: details.source,
-                            kind: details.kind ?? t("events.notApplicable"),
-                            version: details.version ?? t("events.notApplicable"),
-                        }}
-                    />
+    // The tab's own sections, by their landmark ids in `INFO_SECTION_LAYOUT`; the
+    // contributed ones go where the layout places them.
+    const own: Readonly<Record<string, ReactNode>> = {
+        "live-stream": urlAttachments && urlAttachments.length > 0 && (
+            <Section heading={t("events.liveStream")}>
+                <StreamViewer
+                    attachments={urlAttachments}
+                    sourceId={details.source}
+                    objectId={details.objectId}
+                />
+            </Section>
+        ),
+        identity: (
+            <Section heading={t("events.identity")}>
+                <Identity
+                    identity={{
+                        displayName: details.displayName,
+                        id: details.id,
+                        objectId: details.objectId,
+                        source: details.source,
+                        kind: details.kind ?? t("events.notApplicable"),
+                        version: details.version ?? t("events.notApplicable"),
+                    }}
+                />
+            </Section>
+        ),
+        coordinates: coordinateDisplays.length > 0 && (
+            <Section heading={t("events.coordinates")}>
+                {coordinateDisplays.map(({ key, lat, lng, label }) => (
+                    <CoordinateDisplay key={key} lat={lat} lng={lng} label={label} />
+                ))}
+            </Section>
+        ),
+        timestamps: (
+            <Section heading={t("events.timestamps")}>
+                <Timestamps timestampz={details.timestampz} />
+            </Section>
+        ),
+        motion: (
+            <Section heading={t("events.motion")}>
+                <Motion
+                    speed={details.element.speed}
+                    course={details.element.course}
+                    heading={details.element.heading}
+                />
+            </Section>
+        ),
+        contacts:
+            details.contacts && details.contacts.length > 0 ? (
+                <Section heading={t("events.contacts")}>
+                    <ContactList contacts={details.contacts} />
                 </Section>
-            ),
-        },
-        {
-            key: "coordinates",
-            order: 20,
-            node: coordinateDisplay && (
-                <Section heading={t("events.coordinates")}>
-                    <CoordinateDisplay
-                        lat={coordinateDisplay.lat}
-                        lng={coordinateDisplay.lng}
-                        label={coordinateDisplay.label}
-                    />
-                </Section>
-            ),
-        },
-        ...(element
-            ? infoSections.map(({ id, order, Component }) => ({
-                  key: `contributed:${id}`,
-                  order,
-                  node: <Component element={element} />,
-              }))
-            : []),
-        {
-            key: "timestamps",
-            order: 40,
-            node: (
-                <Section heading={t("events.timestamps")}>
-                    <Timestamps timestampz={details.timestampz} />
-                </Section>
-            ),
-        },
-        {
-            key: "motion",
-            order: 50,
-            node: (
-                <Section heading={t("events.motion")}>
-                    <Motion
-                        speed={details.element.speed}
-                        course={details.element.course}
-                        heading={details.element.heading}
-                    />
-                </Section>
-            ),
-        },
-        {
-            key: "contacts",
-            order: 60,
-            node:
-                details.contacts && details.contacts.length > 0 ? (
-                    <GroupDisplay
-                        mt="2"
-                        label={t("events.contacts")}
-                        path={["contacts"]}
-                        object={details.contacts ?? []}
-                    />
-                ) : null,
-        },
-        {
-            key: "attributes",
-            order: 70,
-            node: attributeRows.length > 0 && (
-                <Section heading={t("events.attributes")}>
-                    <DetailTable rows={attributeRows} />
-                </Section>
-            ),
-        },
-    ];
+            ) : null,
+        attributes: attributeRows.length > 0 && (
+            <Section heading={t("events.attributes")}>
+                <DetailTable rows={attributeRows} dense />
+            </Section>
+        ),
+    } satisfies Record<InfoSectionId, ReactNode>;
 
     return (
-        <Flex
-            direction="column"
-            w="full"
-            h="full"
-            animation={`${fadeInUp} 300ms ease-out forwards`}
-        >
-            {urlAttachments && urlAttachments.length > 0 && (
-                <Accordion.Root
-                    collapsible
-                    unmountOnExit
-                    defaultValue={["streams"]}
+        <CollapsibleSections>
+            <Flex
+                direction="column"
+                w="full"
+                h="full"
+                animation={`${fadeInUp} 300ms ease-out forwards`}
+            >
+                <VStack
+                    gap="0"
                     w="full"
-                    mb={2}
+                    flex="1"
+                    overflowY="auto"
+                    css={COLLAPSIBLE_SECTION_LIST_CSS}
                 >
-                    <Accordion.Item value="streams" border="none">
-                        <Accordion.ItemTrigger px={0} py={2}>
-                            <AccentHeading rootProps={{ flex: "1" }}>
-                                {t("events.liveStream")}
-                            </AccentHeading>
-                            <Accordion.ItemIndicator />
-                        </Accordion.ItemTrigger>
-                        <Accordion.ItemContent px={0}>
-                            <Accordion.ItemBody px={0} pb={2}>
-                                <StreamViewer
-                                    attachments={urlAttachments}
-                                    sourceId={details.source}
-                                    objectId={details.objectId}
-                                />
-                            </Accordion.ItemBody>
-                        </Accordion.ItemContent>
-                    </Accordion.Item>
-                </Accordion.Root>
-            )}
-            <VStack gap="6" w="full" flex="1" overflowY="auto" px="1">
-                {sections
-                    .sort((x, y) => x.order - y.order)
-                    .map(({ key, node }) => (
-                        <Fragment key={key}>{node}</Fragment>
-                    ))}
-            </VStack>
-        </Flex>
+                    {infoSections.map((entry) =>
+                        "host" in entry ? (
+                            <Fragment key={entry.host}>{own[entry.host]}</Fragment>
+                        ) : "item" in entry && element ? (
+                            <entry.item.Component
+                                key={`contributed:${entry.item.id}`}
+                                element={element}
+                            />
+                        ) : null,
+                    )}
+                </VStack>
+            </Flex>
+        </CollapsibleSections>
     );
 }

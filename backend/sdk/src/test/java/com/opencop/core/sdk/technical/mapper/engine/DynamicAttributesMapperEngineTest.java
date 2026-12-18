@@ -320,6 +320,7 @@ class DynamicAttributesMapperEngineTest {
   private MappingResponse map(String payload, DynamicMapper profile) {
     return facade.map(
         new MappingRequest(
+            UUID.randomUUID(),
             new MappingProperties(UUID.randomUUID(), UUID.randomUUID(), false),
             profile,
             payload.getBytes(StandardCharsets.UTF_8)));

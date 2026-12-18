@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Flex, Heading, Text, useToken } from "@chakra-ui/react";
+import { useAppHost } from "~/features/contributions/HostContext";
 import { PointGeometry, type Element, type PartialOCFeature } from "@opencop/elements";
 import type { DetailsTypeIconProps } from "@opencop/contributions";
 import { resolveElementPreview } from "~/features/contributions/element-mapper-registry";
 import { useDetailsHeader } from "~/features/contributions/details-registry";
-import { EntityIconBox, TacticalText, Tooltip } from "@opencop/ui";
+import { EntityIconBox, TacticalText, OcTooltip } from "@opencop/ui";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LayerIndicator } from "./detail/LayerIndicator";
@@ -32,15 +33,16 @@ export function EventsHeader({ details, element }: ObjectHeaderProps) {
     // The subject whose renderer draws this element produces the thumbnail — the
     // same one the event list shows — and declares its glyph and frame, so the
     // header names no element type. The glyph stands in when there is no thumbnail.
-    const preview = resolveElementPreview(element);
+    const host = useAppHost();
+    const preview = resolveElementPreview(host, element);
     const TypeIcon =
         header.typeIcon ??
         (element.geometry instanceof PointGeometry ? PointDefaultIcon : ShapeDefaultIcon);
 
     return (
-        <Flex direction="column" gap="3" pb={3}>
+        <Flex direction="column" gap="2" pb={2}>
             {/* Icon and Name */}
-            <Flex align="center" gap={3} pr="32">
+            <Flex align="center" gap={2} pr="32">
                 <ElementIcon
                     type={eventType}
                     symbol={symbol}
@@ -50,9 +52,9 @@ export function EventsHeader({ details, element }: ObjectHeaderProps) {
                 />
                 <Flex direction="column" gap="0.5" flex={1} minWidth={0}>
                     <Flex align="center" gap={2} minWidth={0}>
-                        <Tooltip content={displayName} uppercase={false}>
+                        <OcTooltip content={displayName} uppercase={false}>
                             <Heading
-                                size="xl"
+                                size="md"
                                 letterSpacing="1px"
                                 fontWeight="extrabold"
                                 color="bg.contrast"
@@ -61,7 +63,7 @@ export function EventsHeader({ details, element }: ObjectHeaderProps) {
                             >
                                 {displayName.toUpperCase()}
                             </Heading>
-                        </Tooltip>
+                        </OcTooltip>
                         <LayerIndicator />
                     </Flex>
                     <TacticalText>{(symbol ?? eventType).toUpperCase()}</TacticalText>
@@ -71,8 +73,12 @@ export function EventsHeader({ details, element }: ObjectHeaderProps) {
     );
 }
 
-/** The thumbnail's side inside the 48px icon box, less its padding. */
-const PREVIEW_SIZE = 40;
+/**
+ * The side the thumbnail is drawn at: the 48px icon box, less its 1px border and
+ * the 4px padding on each side. The canvas fills the box whatever this is, so a
+ * mismatch only softens the image.
+ */
+const PREVIEW_SIZE = 38;
 
 function ElementIcon({
     type,
@@ -99,11 +105,11 @@ function ElementIcon({
                 <PreviewImage
                     source={preview}
                     size={PREVIEW_SIZE}
+                    fill
                     label={symbol || type}
                     fallback={unavailable}
                     style={{
                         padding: 4,
-                        boxSizing: "content-box",
                         backgroundColor: dark,
                         backgroundImage: `linear-gradient(45deg, ${light} 25%, transparent 25%), linear-gradient(-45deg, ${light} 25%, transparent 25%), linear-gradient(45deg, transparent 75%, ${light} 75%), linear-gradient(-45deg, transparent 75%, ${light} 75%)`,
                         backgroundSize: "10px 10px",

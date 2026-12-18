@@ -6,6 +6,7 @@ package com.opencop.core.api.general.business.usecase.connection.extension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -17,12 +18,9 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.opencop.core.api.general.business.model.connection.ConnectionMetadata;
-import com.opencop.core.api.general.business.model.connection.extension.RecordLimits;
+import com.opencop.core.api.general.business.model.Caller;
 import com.opencop.core.api.general.ports.gateway.authorization.ConnectionAuthorization;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionIntegrationSettingsGateway;
-import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.extension.ConnectionRecordGateway;
 import com.opencop.core.api.general.ports.gateway.connection.extension.ExtensionSecretGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.api.general.ports.usecase.connection.ConnectionExceptionCodes;
@@ -30,18 +28,17 @@ import com.opencop.core.api.general.ports.usecase.connection.extension.Extension
 import com.opencop.core.api.general.ports.usecase.connection.extension.ExtensionResult;
 import com.opencop.core.api.general.ports.usecase.connection.extension.InvokeConnectionExtensionCommand;
 import com.opencop.core.api.general.ports.usecase.connection.extension.UnreadableExtensionBodyException;
-import com.opencop.core.api.general.technical.gateway.db.connection.TransactionalConnectionLock;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchema;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
-import com.opencop.core.sdk.business.model.integration.connection.extension.AccessLevel;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionBody;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionDescriptor;
 import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionMethod;
+import com.opencop.core.sdk.business.model.integration.connection.extension.ExtensionResponse;
+import com.opencop.core.sdk.business.model.integration.connection.extension.RecordScope;
 import com.opencop.core.sdk.business.model.integration.connection.settings.NoConnectionSettings;
 import com.opencop.core.sdk.business.model.integration.connection.settings.SettingsOverrides;
 import com.opencop.core.sdk.business.registry.integration.connection.extension.ConnectionExtensionRegistry;
 import com.opencop.core.sdk.business.registry.integration.connection.settings.ConnectionSettingsRegistry;
-import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.security.KeystoreRef;
 import com.opencop.core.sdk.model.connection.spec.security.MtlsConfig;
@@ -50,15 +47,20 @@ import com.opencop.core.sdk.model.connection.spec.transport.TransportConfig;
 import com.opencop.core.sdk.model.connection.spec.transport.UdpConfig;
 import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.DataSource;
+import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.record.ConnectionRecordGateway;
 import com.opencop.core.sdk.ports.gateway.secrets.ConnectionStore;
+import com.opencop.core.sdk.ports.gateway.storage.ConnectionFileStorage;
 import com.opencop.core.sdk.ports.integration.connection.extension.ConnectionExtensionCapability;
 import com.opencop.core.sdk.ports.integration.connection.extension.ConnectionExtensionContext;
 import com.opencop.core.sdk.ports.integration.connection.extension.ConnectionExtensionException;
 import com.opencop.core.sdk.ports.integration.connection.extension.ExtensionFailure;
 import com.opencop.core.sdk.ports.integration.connection.extension.ExtensionOperation;
 import com.opencop.core.sdk.ports.integration.connection.extension.ExtensionRequest;
+import com.opencop.core.sdk.ports.integration.connection.extension.ManagingExtensionContext;
+import com.opencop.core.sdk.ports.integration.connection.file.WritableConnectionFiles;
 import com.opencop.core.sdk.testing.integration.connection.behavior.TestConnectionSchema;
 import java.io.IOException;
 import java.time.Instant;
@@ -73,22 +75,22 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 class InvokeConnectionExtensionUsecaseTest {
 
   private static final UUID SOURCE_ID = UUID.fromString("00000000-0000-4000-8000-0000000000a1");
   private static final UUID USER_ID = UUID.fromString("00000000-0000-4000-8000-0000000000b1");
+  private static final UUID FILE_ID = UUID.fromString("00000000-0000-4000-8000-0000000000c1");
+  private static final Caller ACTOR = new Caller(USER_ID, "Ada Lovelace", null, false);
   private static final TestConnectionSchema SCHEMA =
       new TestConnectionSchema(
           UUID.fromString("0f7b8e7c-49b8-4d0e-8f43-4bb1b0f0a1c2"), 1, "Test", "Test integration");
   private static final IntegrationConnectionSchemaReference UNREGISTERED =
       new IntegrationConnectionSchemaReference(
           UUID.fromString("6c1f0f6e-0c38-4a5b-9c0e-3f4d2b8a7e91"), 1);
-  private static final String EXTENSION_ID = "data-sync";
-  private static final String PLUGIN_CODE = "MISSION_NOT_FOUND";
-  private static final String PLUGIN_MESSAGE = "Mission alpha does not exist";
+  private static final String EXTENSION_ID = "sample-extension";
+  private static final String PLUGIN_CODE = "ITEM_NOT_FOUND";
+  private static final String PLUGIN_MESSAGE = "Item alpha does not exist";
   private static final String INTERNAL_DETAIL = "secret-host.internal:8443 refused";
   private static final UdpConfig UDP = new UdpConfig("remote.example", 4242, null);
   private static final String CLIENT_REF = "opencop/shared/connect/source/generation/client";
@@ -101,7 +103,9 @@ class InvokeConnectionExtensionUsecaseTest {
       mock(ConnectionIntegrationSettingsGateway.class);
   private final ConnectionStore connectionStore = mock(ConnectionStore.class);
   private final ExtensionSecretGateway extensionSecrets = mock(ExtensionSecretGateway.class);
-  private final ConnectionMetadataGateway connections = mock(ConnectionMetadataGateway.class);
+  private final ConnectionFileStorage fileStorage =
+      mock(ConnectionFileStorage.class, RETURNS_MOCKS);
+  private final ConnectionRecordGateway recordGateway = mock(ConnectionRecordGateway.class);
   private final FixtureExtension extension = new FixtureExtension();
   private final InvokeConnectionExtensionUsecase usecase = usecase(List.of(SCHEMA));
   private final Logger logger =
@@ -134,14 +138,15 @@ class InvokeConnectionExtensionUsecaseTest {
   void aViewerInvokesAReadOperationWithTheConnectionsContext() {
     givenConnection(SCHEMA.reference(), null);
 
-    var result = usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha")));
+    var result = usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
 
-    assertThat(result).isEqualTo(ExtensionResult.of("mission alpha"));
+    assertThat(result)
+        .isEqualTo(new ExtensionResult(ExtensionResponse.json(String.class), "item alpha"));
     var context = extension.lastContext.get();
     assertThat(context.sourceId()).isEqualTo(SOURCE_ID);
     assertThat(context.integration()).isEqualTo(SCHEMA.reference());
     assertThat(context.settings()).isSameAs(NoConnectionSettings.INSTANCE);
-    assertThat(context.setup()).contains(new ConnectionSpec(UDP));
+    assertThat(context.setup()).isEqualTo(new ConnectionSpec(UDP));
     assertThat(context.actingUserId()).isEqualTo(USER_ID);
     assertThat(extension.lastRequest.get().query()).containsEntry("limit", List.of("5"));
     verify(authorization).assertCanRead(SOURCE_ID, USER_ID, false);
@@ -155,46 +160,119 @@ class InvokeConnectionExtensionUsecaseTest {
     var stored = Map.of("b64", "material", "password", "secret");
     when(connectionStore.read(CLIENT_REF)).thenReturn(stored);
 
-    usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha")));
+    usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
 
-    var secrets = extension.lastContext.get().secrets();
+    var secrets = extension.lastContext.get().setupSecrets();
     assertThat(secrets.read(CLIENT_REF)).isEqualTo(stored);
-    assertThatThrownBy(() -> secrets.read(OTHER_CONNECTIONS_REF))
-        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(secrets.read(OTHER_CONNECTIONS_REF)).isNull();
     verify(connectionStore, never()).read(OTHER_CONNECTIONS_REF);
   }
 
   @Test
   void theExtensionWritesOnlyItsOwnSecretEntryOnItsConnection() {
     givenConnection(SCHEMA.reference(), null);
-    when(connections.lockById(SOURCE_ID))
-        .thenReturn(
-            new ConnectionMetadata(
-                SOURCE_ID,
-                "connection",
-                null,
-                TransportKind.UDP,
-                AccessMode.READ,
-                true,
-                null,
-                true,
-                SCHEMA.reference()));
 
-    usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha")));
-    extension.lastContext.get().secrets().entry().replace(Map.of("token", "t"));
+    var body = mock(ExtensionRequestBody.class);
+    when(body.read(Follow.class)).thenReturn(new Follow("follower"));
+    usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "alpha"), body));
+    managing().secretEntry().replace(Map.of("token", "t"));
 
     verify(extensionSecrets)
         .replace(SOURCE_ID, SCHEMA.integrationId(), EXTENSION_ID, Map.of("token", "t"));
   }
 
   @Test
+  void anOperationThatMayWriteStoresAndDeletesTheConnectionsFiles() throws Exception {
+    givenConnection(SCHEMA.reference(), null);
+    var files = mock(WritableConnectionFiles.class);
+    when(fileStorage.forConnection(SOURCE_ID, SCHEMA.integrationId())).thenReturn(files);
+
+    var body = mock(ExtensionRequestBody.class);
+    when(body.read(Follow.class)).thenReturn(new Follow("follower"));
+    usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "alpha"), body));
+    managing().files().delete(FILE_ID);
+
+    verify(files).delete(FILE_ID);
+  }
+
+  /**
+   * Anyone who can see the connection may invoke an operation that only reads, so it is lent a
+   * context whose type offers reads only: it opens the connection's files.
+   */
+  @Test
+  void anOperationThatOnlyReadsIsLentAReadingContext() throws Exception {
+    givenConnection(SCHEMA.reference(), null);
+    var files = mock(WritableConnectionFiles.class);
+    when(fileStorage.forConnection(SOURCE_ID, SCHEMA.integrationId())).thenReturn(files);
+
+    usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
+    var context = extension.lastContext.get();
+    context.files().open(FILE_ID);
+
+    assertThat(context).isNotInstanceOf(ManagingExtensionContext.class);
+    verify(files).open(FILE_ID);
+  }
+
+  /**
+   * An extension reads its own records, and those of its integration's other extensions by their
+   * id; a malformed id names none.
+   */
+  @Test
+  void anExtensionReadsTheRecordsOfItsIntegrationsExtensions() {
+    givenConnection(SCHEMA.reference(), null);
+
+    usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
+    var context = extension.lastContext.get();
+    context.records().list("items");
+    context.records("another-extension").list("items");
+
+    verify(recordGateway)
+        .list(new RecordScope(SOURCE_ID, SCHEMA.integrationId(), EXTENSION_ID), "items");
+    verify(recordGateway)
+        .list(new RecordScope(SOURCE_ID, SCHEMA.integrationId(), "another-extension"), "items");
+    assertThatThrownBy(() -> context.records("Another Extension"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** It has no setup to lend an extension, whatever integration it is bound to. */
+  @Test
+  void aConnectionTheHostProvisionsItselfOffersNoExtension() {
+    when(dataSources.findById(SOURCE_ID))
+        .thenReturn(
+            Optional.of(
+                new KafkaDataSource(
+                    SOURCE_ID,
+                    "connection",
+                    "tenant",
+                    "topic",
+                    null,
+                    null,
+                    SCHEMA.reference(),
+                    AccessMode.READ,
+                    true,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "kafka",
+                    true)));
+
+    assertCode(
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
+        ConnectionExceptionCodes.CONNECTION_EXTENSION_NOT_FOUND);
+    assertThat(extension.lastContext.get()).isNull();
+  }
+
+  @Test
   void aConnectionWithoutSecretsLetsTheExtensionReadNone() {
     givenConnection(SCHEMA.reference(), null);
 
-    usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha")));
+    usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
 
-    var secrets = extension.lastContext.get().secrets();
-    assertThatThrownBy(() -> secrets.read(CLIENT_REF)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(extension.lastContext.get().setupSecrets().read(CLIENT_REF)).isNull();
   }
 
   @Test
@@ -203,7 +281,7 @@ class InvokeConnectionExtensionUsecaseTest {
     extension.returnsNothing = true;
 
     assertCode(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         ConnectionExceptionCodes.EXTENSION_FAILED);
   }
 
@@ -211,12 +289,14 @@ class InvokeConnectionExtensionUsecaseTest {
   void anOwnerInvokesAManageOperationWithItsJsonBody() {
     givenConnection(SCHEMA.reference(), null);
     var body = mock(ExtensionRequestBody.class);
-    when(body.read(Subscribe.class)).thenReturn(new Subscribe("subscriber"));
+    when(body.read(Follow.class)).thenReturn(new Follow("follower"));
 
-    var result =
-        usecase.invoke(command(ExtensionMethod.PUT, List.of("subscriptions", "alpha"), body));
+    var result = usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "alpha"), body));
 
-    assertThat(result).isEqualTo(ExtensionResult.of(new Subscribed("alpha", "subscriber")));
+    assertThat(result)
+        .isEqualTo(
+            new ExtensionResult(
+                ExtensionResponse.json(Followed.class), new Followed("alpha", "follower")));
     verify(authorization).isDirectOwnerOrAdmin(SOURCE_ID, USER_ID, false);
   }
 
@@ -224,9 +304,9 @@ class InvokeConnectionExtensionUsecaseTest {
   void anOperationReturningNoBodyAnswersWithoutOne() {
     givenConnection(SCHEMA.reference(), null);
 
-    var result = usecase.invoke(command(ExtensionMethod.DELETE, List.of("subscriptions", "a")));
+    var result = usecase.invoke(command(ExtensionMethod.DELETE, List.of("follows", "a")));
 
-    assertThat(result).isEqualTo(ExtensionResult.none());
+    assertThat(result).isEqualTo(new ExtensionResult(ExtensionResponse.none(), null));
   }
 
   @Test
@@ -234,7 +314,7 @@ class InvokeConnectionExtensionUsecaseTest {
     when(dataSources.findById(SOURCE_ID)).thenReturn(Optional.empty());
 
     assertStatus(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         HttpStatus.NOT_FOUND);
     assertNotInvoked();
   }
@@ -244,7 +324,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenConnection(SCHEMA.reference(), Instant.parse("2026-10-01T00:00:00Z"));
 
     assertStatus(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         HttpStatus.NOT_FOUND);
     verify(authorization, never()).assertCanRead(any(), any(), any(Boolean.class));
     assertNotInvoked();
@@ -275,7 +355,7 @@ class InvokeConnectionExtensionUsecaseTest {
         .assertCanRead(SOURCE_ID, USER_ID, false);
 
     assertStatus(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         HttpStatus.NOT_FOUND);
     assertNotInvoked();
   }
@@ -286,13 +366,11 @@ class InvokeConnectionExtensionUsecaseTest {
     givenConnection(SCHEMA.reference(), null);
     givenARefusedManager();
     var body = mock(ExtensionRequestBody.class);
-    when(body.read(Subscribe.class))
+    when(body.read(Follow.class))
         .thenThrow(new UnreadableExtensionBodyException("bad", new IllegalStateException()));
 
     assertThatThrownBy(
-            () ->
-                usecase.invoke(
-                    command(ExtensionMethod.PUT, List.of("subscriptions", "alpha"), body)))
+            () -> usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "alpha"), body)))
         .isInstanceOf(AccessDeniedException.class);
     verifyNoInteractions(body);
     assertNotInvoked();
@@ -303,7 +381,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenConnection(UNREGISTERED, null);
 
     assertCode(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         ConnectionExceptionCodes.INTEGRATION_UNAVAILABLE);
     assertNotInvoked();
   }
@@ -313,7 +391,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenConnection(null, null);
 
     assertCode(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         ConnectionExceptionCodes.CONNECTION_EXTENSION_NOT_FOUND);
   }
 
@@ -323,11 +401,10 @@ class InvokeConnectionExtensionUsecaseTest {
     var command =
         new InvokeConnectionExtensionCommand(
             SOURCE_ID,
-            USER_ID,
-            false,
+            ACTOR,
             "other",
             ExtensionMethod.GET,
-            List.of("missions", "alpha"),
+            List.of("items", "alpha"),
             Map.of(),
             mock(ExtensionRequestBody.class));
 
@@ -341,7 +418,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenConnection(SCHEMA.reference(), null);
 
     assertCode(
-        () -> usecase.invoke(command(ExtensionMethod.POST, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.POST, List.of("items", "alpha"))),
         ConnectionExceptionCodes.CONNECTION_EXTENSION_OPERATION_NOT_FOUND);
     assertNotInvoked();
   }
@@ -352,8 +429,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenARefusedManager();
 
     assertThatThrownBy(
-            () ->
-                usecase.invoke(command(ExtensionMethod.DELETE, List.of("subscriptions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.DELETE, List.of("follows", "alpha"))))
         .isInstanceOf(AccessDeniedException.class);
     assertNotInvoked();
   }
@@ -362,9 +438,9 @@ class InvokeConnectionExtensionUsecaseTest {
   void aManageCallLeavesAnAuditLineWithHowItEnded() {
     givenConnection(SCHEMA.reference(), null);
     var body = mock(ExtensionRequestBody.class);
-    when(body.read(Subscribe.class)).thenReturn(new Subscribe("subscriber"));
+    when(body.read(Follow.class)).thenReturn(new Follow("follower"));
 
-    usecase.invoke(command(ExtensionMethod.PUT, List.of("subscriptions", "alpha"), body));
+    usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "alpha"), body));
 
     assertThat(auditLines()).singleElement().asString().contains("userId=" + USER_ID, "status=200");
   }
@@ -375,8 +451,7 @@ class InvokeConnectionExtensionUsecaseTest {
     givenARefusedManager();
 
     assertThatThrownBy(
-            () ->
-                usecase.invoke(command(ExtensionMethod.DELETE, List.of("subscriptions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.DELETE, List.of("follows", "alpha"))))
         .isInstanceOf(AccessDeniedException.class);
 
     assertThat(auditLines()).singleElement().asString().contains("status=403");
@@ -390,8 +465,7 @@ class InvokeConnectionExtensionUsecaseTest {
     when(settingsGateway.find(SOURCE_ID)).thenThrow(outage);
 
     assertThatThrownBy(
-            () ->
-                usecase.invoke(command(ExtensionMethod.DELETE, List.of("subscriptions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.DELETE, List.of("follows", "alpha"))))
         .isSameAs(outage);
 
     assertThat(auditLines()).singleElement().asString().contains("status=500");
@@ -402,7 +476,7 @@ class InvokeConnectionExtensionUsecaseTest {
   void aReadCallLeavesNoAuditLine() {
     givenConnection(SCHEMA.reference(), null);
 
-    usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha")));
+    usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha")));
 
     assertThat(auditLines()).isEmpty();
   }
@@ -411,11 +485,11 @@ class InvokeConnectionExtensionUsecaseTest {
   void anUnreadableBodyIsABadRequest() {
     givenConnection(SCHEMA.reference(), null);
     var body = mock(ExtensionRequestBody.class);
-    when(body.read(Subscribe.class))
+    when(body.read(Follow.class))
         .thenThrow(new UnreadableExtensionBodyException("bad", new IllegalStateException()));
 
     assertStatus(
-        () -> usecase.invoke(command(ExtensionMethod.PUT, List.of("subscriptions", "a"), body)),
+        () -> usecase.invoke(command(ExtensionMethod.PUT, List.of("follows", "a"), body)),
         HttpStatus.BAD_REQUEST);
     assertNotInvoked();
   }
@@ -427,7 +501,7 @@ class InvokeConnectionExtensionUsecaseTest {
         .thenReturn(Optional.of(new SettingsOverrides(Map.of("audio", Map.of("volume", 3)))));
 
     assertCode(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         ConnectionExceptionCodes.CONNECTION_SETTINGS_UNRESOLVED);
     assertNotInvoked();
   }
@@ -439,7 +513,7 @@ class InvokeConnectionExtensionUsecaseTest {
         new ConnectionExtensionException(ExtensionFailure.NOT_FOUND, PLUGIN_CODE, PLUGIN_MESSAGE);
 
     assertThatThrownBy(
-            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))))
         .isInstanceOfSatisfying(
             GlobalOpenCopException.class,
             error -> {
@@ -464,7 +538,7 @@ class InvokeConnectionExtensionUsecaseTest {
             new IOException(INTERNAL_DETAIL));
 
     assertThatThrownBy(
-            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))))
         .isInstanceOf(GlobalOpenCopException.class)
         .hasMessageNotContaining(INTERNAL_DETAIL);
 
@@ -487,7 +561,7 @@ class InvokeConnectionExtensionUsecaseTest {
         new ConnectionExtensionException(ExtensionFailure.NOT_FOUND, PLUGIN_CODE, PLUGIN_MESSAGE);
 
     assertThatThrownBy(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))));
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))));
 
     assertThat(logs.list)
         .singleElement()
@@ -509,7 +583,7 @@ class InvokeConnectionExtensionUsecaseTest {
         (family, expected) -> {
           extension.failure = new ConnectionExtensionException(family, PLUGIN_MESSAGE);
           assertCode(
-              () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+              () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
               expected);
         });
   }
@@ -520,7 +594,7 @@ class InvokeConnectionExtensionUsecaseTest {
     extension.unexpected = new GlobalOpenCopException("Data source archived", HttpStatus.CONFLICT);
 
     assertStatus(
-        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))),
+        () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))),
         HttpStatus.CONFLICT);
   }
 
@@ -530,7 +604,7 @@ class InvokeConnectionExtensionUsecaseTest {
     extension.unexpected = new IllegalStateException(INTERNAL_DETAIL);
 
     assertThatThrownBy(
-            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("missions", "alpha"))))
+            () -> usecase.invoke(command(ExtensionMethod.GET, List.of("items", "alpha"))))
         .isInstanceOfSatisfying(
             GlobalOpenCopException.class,
             error -> {
@@ -555,15 +629,14 @@ class InvokeConnectionExtensionUsecaseTest {
         new ExtensionConnections(dataSources, authorization, schemas),
         authorization,
         new ConnectionExtensionRegistry(schemas, List.of(extension), settingsRegistry),
-        new ExtensionContexts(
-            settingsRegistry,
-            settingsGateway,
-            connectionStore,
-            mock(ConnectionRecordGateway.class),
-            new TransactionalConnectionLock(
-                connections, new TransactionTemplate(mock(PlatformTransactionManager.class))),
-            new RecordLimits(1_000, 10),
-            extensionSecrets));
+        ExtensionContextsFixture.contexts(settingsRegistry)
+            .readingSettingsFrom(settingsGateway)
+            .readingSetupSecretsFrom(connectionStore)
+            .keepingSecretEntriesIn(extensionSecrets)
+            .keepingFilesIn(fileStorage)
+            .keepingRecordsIn(recordGateway)
+            .holdingConnectionsOf(SCHEMA.integrationId())
+            .build());
   }
 
   /** The caller does not administer the connection, and the authorization refuses them. */
@@ -624,7 +697,7 @@ class InvokeConnectionExtensionUsecaseTest {
   private static InvokeConnectionExtensionCommand command(
       ExtensionMethod method, List<String> path, ExtensionRequestBody body) {
     return new InvokeConnectionExtensionCommand(
-        SOURCE_ID, USER_ID, false, EXTENSION_ID, method, path, Map.of("limit", List.of("5")), body);
+        SOURCE_ID, ACTOR, EXTENSION_ID, method, path, Map.of("limit", List.of("5")), body);
   }
 
   private void assertNotInvoked() {
@@ -648,9 +721,14 @@ class InvokeConnectionExtensionUsecaseTest {
             });
   }
 
-  record Subscribe(String role) {}
+  record Follow(String role) {}
 
-  record Subscribed(String mission, String role) {}
+  record Followed(String item, String role) {}
+
+  /** The context the last operation was lent, which managed the connection. */
+  private ManagingExtensionContext<NoConnectionSettings> managing() {
+    return (ManagingExtensionContext<NoConnectionSettings>) extension.lastContext.get();
+  }
 
   /** A test-only extension recording what it was invoked with. */
   private static final class FixtureExtension
@@ -686,32 +764,29 @@ class InvokeConnectionExtensionUsecaseTest {
     @Override
     public List<ExtensionOperation<NoConnectionSettings, ?, ?>> operations() {
       return List.of(
-          ExtensionOperation.<NoConnectionSettings, Void, String>of(
+          ExtensionOperation.<NoConnectionSettings, Void, String>read(
               ExtensionMethod.GET,
-              "/missions/{name}",
-              AccessLevel.READ,
+              "/items/{name}",
               ExtensionBody.none(),
-              ExtensionBody.json(String.class),
+              ExtensionResponse.json(String.class),
               (context, request) -> {
                 record(context, request);
-                return returnsNothing ? null : "mission " + request.pathVariable("name");
+                return returnsNothing ? null : "item " + request.pathVariable("name");
               }),
-          ExtensionOperation.<NoConnectionSettings, Subscribe, Subscribed>of(
+          ExtensionOperation.<NoConnectionSettings, Follow, Followed>manage(
               ExtensionMethod.PUT,
-              "/subscriptions/{name}",
-              AccessLevel.MANAGE,
-              ExtensionBody.json(Subscribe.class),
-              ExtensionBody.json(Subscribed.class),
+              "/follows/{name}",
+              ExtensionBody.json(Follow.class),
+              ExtensionResponse.json(Followed.class),
               (context, request) -> {
                 record(context, request);
-                return new Subscribed(request.pathVariable("name"), request.body().role());
+                return new Followed(request.pathVariable("name"), request.body().role());
               }),
-          ExtensionOperation.<NoConnectionSettings, Void, Void>of(
+          ExtensionOperation.<NoConnectionSettings, Void, Void>manage(
               ExtensionMethod.DELETE,
-              "/subscriptions/{name}",
-              AccessLevel.MANAGE,
+              "/follows/{name}",
               ExtensionBody.none(),
-              ExtensionBody.none(),
+              ExtensionResponse.none(),
               (context, request) -> {
                 record(context, request);
                 return null;

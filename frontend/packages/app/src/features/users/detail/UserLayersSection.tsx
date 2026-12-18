@@ -27,7 +27,7 @@ export function UserLayersSection({ userId }: { userId: string }): ReactElement 
     const assignedColumns = useMemo(
         () => [
             assignedCols.accessor("layerName", {
-                header: t("common.name"),
+                header: t("common:name"),
                 enableSorting: true,
                 cell: (info) => info.getValue() ?? "-",
             }),
@@ -35,7 +35,7 @@ export function UserLayersSection({ userId }: { userId: string }): ReactElement 
         ],
         [t],
     );
-    const unassignedColumns = useMemo(() => [nameColumn<LayerInfo>(t("common.name"))], [t]);
+    const unassignedColumns = useMemo(() => [nameColumn<LayerInfo>(t("common:name"))], [t]);
 
     const props = useRelationSection<AssignedLayer, LayerInfo, LayerRole>({
         assignedQuery: userQueries.assignedLayers(userId),

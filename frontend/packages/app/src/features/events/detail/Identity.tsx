@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { HStack, Text } from "@chakra-ui/react";
+import { lowerCase, upperFirst } from "lodash";
 import { CopyButton, DetailTable, type DetailTableRow } from "@opencop/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -22,14 +23,6 @@ export interface IdentityProps {
 // Fields that should have copy buttons
 const copyableFields = ["id", "objectId"];
 
-function formatLabel(key: string): string {
-    // Convert camelCase to UPPER CASE WITH SPACES
-    return key
-        .replace(/([A-Z])/g, " $1")
-        .trim()
-        .toUpperCase();
-}
-
 export function Identity({ identity }: IdentityProps) {
     const { t } = useTranslation();
     const { data: layerName } = useQuery({
@@ -44,13 +37,13 @@ export function Identity({ identity }: IdentityProps) {
 
     const rows: DetailTableRow[] = Object.entries(identity).map(([key, value]) => {
         const label = t(`events.field${key.charAt(0).toUpperCase() + key.slice(1)}` as never, {
-            defaultValue: formatLabel(key),
+            defaultValue: upperFirst(lowerCase(key)),
         });
         return {
             key,
             label,
             value: (
-                <HStack justify="space-between">
+                <HStack gap="1">
                     <Text color="bg.contrast" textStyle="xs">
                         {key === "source" ? sourceDisplay : value}
                     </Text>
@@ -58,7 +51,8 @@ export function Identity({ identity }: IdentityProps) {
                     {copyableFields.includes(key) && (
                         <CopyButton
                             value={value}
-                            label={t("common.copyToClipboardValue", { value: label })}
+                            label={t("common:copyToClipboardValue", { value: label })}
+                            inline
                         />
                     )}
                 </HStack>
@@ -66,5 +60,5 @@ export function Identity({ identity }: IdentityProps) {
         };
     });
 
-    return <DetailTable rows={rows} />;
+    return <DetailTable rows={rows} dense />;
 }

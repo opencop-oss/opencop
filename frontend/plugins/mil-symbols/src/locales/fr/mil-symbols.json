@@ -1,0 +1,113 @@
+{
+    "filter": {
+        "fields": {
+            "sidc": "SIDC",
+            "standardIdentity": "SIDC: Identité standard",
+            "symbol": "Symbole (2525D/E)",
+            "symbolSet": "SIDC: Jeu de symboles"
+        },
+        "noValuesFound": "Aucune valeur correspondante",
+        "pattern": {
+            "any": "Tous",
+            "anyEntity": "Toute entité",
+            "anySymbol": "Tout symbole",
+            "edit": "Modifier la condition de symbole",
+            "editionsNotice": "Ne correspond qu'aux symboles 2525D et 2525E. Les symboles 2525C, dont de nombreuses pistes TAK, ne correspondent jamais : une condition inversée les conserve donc.",
+            "entityHint": "Choisissez un jeu de symboles, ou lancez une recherche, pour choisir une entité.",
+            "title": "Condition de symbole"
+        },
+        "standardIdentities": {
+            "assumedFriend": "Ami présumé",
+            "friend": "Ami",
+            "hostile": "Hostile/Faker",
+            "neutral": "Neutre",
+            "pending": "En attente",
+            "suspect": "Suspect/Joker",
+            "unknown": "Inconnu"
+        },
+        "symbolSetLegacyIsBroad": "Peut aussi correspondre à d'autres jeux de symboles dans les anciennes données — 2525C n'enregistre qu'une dimension de combat large, pas l'ensemble spécifique choisi.",
+        "symbolSets": {
+            "activities": "Activités",
+            "air": "Air",
+            "airMissile": "Missile air",
+            "controlMeasure": "Mesure de contrôle",
+            "cyberspace": "Cyberespace",
+            "landCivilian": "Civil terrestre",
+            "landEquipment": "Équipement terrestre",
+            "landInstallation": "Installation terrestre",
+            "landUnits": "Unités terrestres",
+            "meteorologicalAtmospheric": "Météorologique - Atmosphérique",
+            "meteorologicalOceanographic": "Météorologique - Océanographique",
+            "meteorologicalSpace": "Météorologique - Spatial",
+            "mineWarfare": "Guerre des mines",
+            "seaSubsurface": "Sous-marin",
+            "seaSurface": "Surface maritime",
+            "signalsIntelligenceAir": "Renseignement d'origine électromagnétique - Air",
+            "signalsIntelligenceLand": "Renseignement d'origine électromagnétique - Terre",
+            "signalsIntelligenceSpace": "Renseignement d'origine électromagnétique - Espace",
+            "signalsIntelligenceSubsurface": "Renseignement d'origine électromagnétique - Sous-marin",
+            "signalsIntelligenceSurface": "Renseignement d'origine électromagnétique - Surface",
+            "space": "Espace",
+            "spaceMissile": "Missile spatial"
+        },
+        "symbolValuePlaceholder": "Sélectionner une valeur"
+    },
+    "history": {
+        "enterLabel": "Entrez une étiquette pour ce symbole (optionnel)",
+        "labelHelper": "Ajoutez un nom personnalisé pour identifier facilement ce symbole plus tard",
+        "noFavorites": "Aucun symbole favori pour le moment",
+        "noFavoritesHint": "Cliquez sur le bouton étoile dans la section aperçu pour enregistrer des symboles",
+        "noRecents": "Aucun symbole récent pour le moment",
+        "noRecentsHint": "Les symboles que vous sélectionnez apparaîtront ici",
+        "noSearchResults": "Aucun symbole ne correspond à votre recherche"
+    },
+    "symbolWizard": {
+        "amplifier": "Amplificateur",
+        "classification": "Classification",
+        "condition": "Condition",
+        "conditionDamaged": "Endommagé",
+        "conditionDestroyed": "Détruit",
+        "conditionFullToCapacity": "Pleine capacité",
+        "conditionFullyCapable": "Pleinement opérationnel",
+        "conditionUnspecified": "Non spécifié",
+        "context": "Contexte",
+        "contextExercise": "Exercice",
+        "contextReality": "Réalité",
+        "contextSimulation": "Simulation",
+        "descriptor": "Descripteur",
+        "designation": "Désignation",
+        "entity": "Entité",
+        "hqtfFeintDummy": "Feinte/Leurre",
+        "hqtfHeadquarters": "Quartier général",
+        "hqtfTaskForce": "Groupe opérationnel",
+        "identityAssumedFriend": "Ami présumé",
+        "identityFriend": "Ami",
+        "identityHostileFaker": "Hostile/Faker",
+        "identityNeutral": "Neutre",
+        "identitySuspectJoker": "Suspect/Joker",
+        "identityUnknown": "Inconnu",
+        "legacy2525cReadOnly": "Ce code est dans l'ancien format 2525C ; l'éditeur de symboles est donc en lecture seule — une modification l'écraserait.",
+        "modifier1": "Modificateur 1",
+        "modifier2": "Modificateur 2",
+        "notFoundReadOnly": "Ce symbole est introuvable ; cet éditeur est donc en lecture seule — une modification écraserait son code.",
+        "notInCatalogReadOnly": "Ce symbole n'est pas dans le catalogue de l'éditeur de symboles ; l'éditeur est donc en lecture seule — une modification écraserait son code.",
+        "sidc": "SIDC",
+        "standardIdentity": "Identité standard",
+        "status": "Statut",
+        "statusAnticipated": "Anticipé",
+        "statusPresent": "Présent",
+        "symbolEditor": "Éditeur de symboles",
+        "symbolSet": "Jeu de symboles",
+        "unspecified": "Non spécifié",
+        "validation": {
+            "invalid": "SIDC invalide",
+            "notFound": "Symbole introuvable"
+        }
+    },
+    "textLabels": {
+        "symbol": "Texte de symbole"
+    },
+    "toolbar": {
+        "symbol": "Symbole"
+    }
+}

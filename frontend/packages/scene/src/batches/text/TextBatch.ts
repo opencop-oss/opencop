@@ -7,8 +7,10 @@ import type { Device } from "@luma.gl/core";
 import { VariableTable } from "../../gpu/VariableTable";
 import type { Allocation } from "../../gpu/Allocator";
 import { AtlasTexture } from "../../gpu/AtlasTexture";
-import { FontAtlas, type FontSettings } from "./FontAtlas";
+import { FontAtlas } from "./FontAtlas";
+import type { FontSettings } from "./FontSettings";
 import { transformParagraph } from "./text.util";
+import { FLAG_BILLBOARD, FLAG_COMMON_SIZE } from "./mixed-multi-icon-layer.shader";
 import { MixedMultiIconLayer } from "./MixedMultiIconLayer";
 import { InstancedBatch } from "../InstancedBatch";
 import {
@@ -32,6 +34,9 @@ export const OUTLINE_COLOR = [0, 0, 0, 255] as const;
 export const LINE_HEIGHT = 1 as const;
 export const MAX_WIDTH = -1 as const;
 export const WORD_BREAK: "break-word" | "break-all" = "break-word";
+
+/** Largest the glyph atlas grows to, for character sets past its starting size (CJK). */
+const MAX_ATLAS_SIZE = 4096;
 
 export const FONT_SETTINGS = {
     fontFamily: FONT_FAMILY,
@@ -70,6 +75,12 @@ type TextDef = {
     baseline: TextStyle["baseline"];
 };
 
+type TextFlags = Pick<TextStyle, "billboard" | "sizeUnits">;
+
+/** The `instanceFlags` bits a text's style sets. */
+const flagsValue = ({ billboard, sizeUnits }: TextFlags): number =>
+    (billboard ? FLAG_BILLBOARD : 0) | (sizeUnits === "common" ? FLAG_COMMON_SIZE : 0);
+
 /** Text filters on two channels. */
 const FILTER_SIZE = 2;
 
@@ -88,6 +99,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
 
     private textOf = new Map<string, TextDef>();
     private usersOf = new Map<string, Set<string>>();
+    private flagsOf = new Map<string, TextFlags>();
     private readonly atlas: FontAtlas;
     private readonly texture: AtlasTexture;
 
@@ -129,7 +141,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
                     size: 4,
                     tombstoneValue: [0, 0, -1, -1],
                 },
-                billboards: {
+                flags: {
                     type: "u8",
                     size: 1,
                 },
@@ -149,7 +161,10 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
                 },
             },
         });
-        this.atlas = new FontAtlas({ settings: FONT_SETTINGS });
+        this.atlas = new FontAtlas({
+            settings: FONT_SETTINGS,
+            maxSize: Math.min(MAX_ATLAS_SIZE, device.limits.maxTextureDimension2D),
+        });
         this.texture = new AtlasTexture({
             device,
             atlas: this.atlas,
@@ -203,7 +218,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
                     instanceAngles: bindings.angles,
                     instancePixelOffset: bindings.offsets,
                     instanceClipRect: bindings.clipRects,
-                    instanceBillboards: bindings.billboards,
+                    instanceFlags: bindings.flags,
                     instanceNoCollide: bindings.noCollide,
                     filterValues: bindings.filters,
                     instancePickingColors: bindings.pickingColors,
@@ -246,7 +261,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
             angles,
             colors,
             offsets,
-            billboards,
+            flags,
             noCollide,
             filters,
             pickingColors,
@@ -260,7 +275,9 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
         angles.fill([style.angle ?? 0], range);
         colors.fill(style.color, range);
         offsets.fill(style.offset ?? [0, 0], range);
-        billboards.fill([style.billboard ? 1 : 0], range);
+        const textFlags = { billboard: style.billboard, sizeUnits: style.sizeUnits };
+        this.flagsOf.set(id, textFlags);
+        flags.fill([flagsValue(textFlags)], range);
         noCollide.fill([style.collides === false ? 1 : 0], range);
         filters.fill(filterValue(primitive.filter, FILTER_SIZE), range);
 
@@ -271,7 +288,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
     protected patch(primitive: PartialPrimitiveOf<TextPrimitive>, allocation: Allocation): void {
         const { offset, requested } = allocation;
         const { id, geometry, style } = primitive;
-        const { positions, sizes, angles, colors, offsets, billboards, noCollide, filters } =
+        const { positions, sizes, angles, colors, offsets, flags, noCollide, filters } =
             this.table.attributes;
 
         const range = { start: offset, end: offset + requested };
@@ -280,7 +297,14 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
         if (style?.angle !== undefined) angles.fill([style.angle], range);
         if (style?.color) colors.fill(style.color, range);
         if (style && "offset" in style) offsets.fill(style.offset ?? [0, 0], range);
-        if (style?.billboard !== undefined) billboards.fill([style.billboard ? 1 : 0], range);
+        if (style?.billboard !== undefined || (style && "sizeUnits" in style)) {
+            // The column cannot be read back, so the bit this patch leaves alone comes from here.
+            const textFlags = { ...this.flagsOf.get(id) };
+            if (style.billboard !== undefined) textFlags.billboard = style.billboard;
+            if ("sizeUnits" in style) textFlags.sizeUnits = style.sizeUnits;
+            this.flagsOf.set(id, textFlags);
+            flags.fill([flagsValue(textFlags)], range);
+        }
         if (style?.collides !== undefined)
             noCollide.fill([style.collides === false ? 1 : 0], range);
         if (primitive.filter !== undefined)
@@ -316,6 +340,7 @@ export class TextBatch extends InstancedBatch<TextPrimitive> {
 
     protected override onRemove(id: string): void {
         this.releaseCharacters(id);
+        this.flagsOf.delete(id);
     }
 
     private acquireCharacters(id: string, primitive: TextPrimitive): void {

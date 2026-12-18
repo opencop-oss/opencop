@@ -43,9 +43,9 @@ export function ConfirmArchiveDialog({
             onClose={onClose}
             onConfirm={handleConfirm}
             title={t("adminConfirmArchive.title")}
-            secondaryText={t("common.archive")}
+            secondaryText={t("common:archive")}
             message={<Text>{t("adminConfirmArchive.message", { name })}</Text>}
-            confirmLabel={t("common.archive")}
+            confirmLabel={t("common:archive")}
             isDestructive={false}
             finalFocusEl={finalFocusEl}
         />

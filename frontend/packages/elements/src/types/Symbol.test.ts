@@ -9,11 +9,11 @@ import { IconStyle } from "../style/IconStyle";
  * Icon *resolution* is deliberately absent from this file.
  *
  * `Symbol.iconSource` / `iconUrl` / `styleFromCode` used to resolve a code to an
- * image here, which is what forced `@opencop/elements` to depend on
- * `@opencop/symbology`. Elements stores codes and never interprets them, so the
+ * image here, which is what forced `@opencop/elements` to depend on a
+ * renderer. Elements stores codes and never interprets them, so the
  * corresponding coverage lives where the resolution now happens:
  *   - media icons  → the app's media-icons plugin, `media-icon.test.ts`
- *   - SIDC render  → `@opencop/symbology`'s `render.test.ts`
+ *   - SIDC render  → the MIL-STD plugins' core `render.test.ts`
  */
 
 describe("Symbol.create", () => {

@@ -67,6 +67,7 @@ public class IntegrationConnectionSettingsEndpoint {
                                     "name": "enabled",
                                     "kind": "BOOLEAN",
                                     "label": "Send status reports",
+                                    "controls": ["interval"],
                                     "default": true
                                   },
                                   {
@@ -94,9 +95,9 @@ public class IntegrationConnectionSettingsEndpoint {
                                     "default": "Station"
                                   },
                                   {
-                                    "name": "colour",
+                                    "name": "color",
                                     "kind": "CHOICE",
-                                    "label": "Colour",
+                                    "label": "Color",
                                     "options": ["Blue", "Green", "Red"],
                                     "default": "Blue"
                                   }

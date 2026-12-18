@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMapStore } from "~/features/map/core/map.store";
 import { useStackedObjectSelectionStore } from "~/features/map/stacked-object-selection.store";
 import { attachStackedObjectSelectionSurface } from "~/features/map/stacked-object-selection.store";
-import { useWatchboxPanelStore } from "~/features/watchbox/watchbox-panel.store";
+import { nativeOwner } from "~/features/contributions/contribution-guard";
+
 import { Point } from "@opencop/elements";
 import { openSurface, withdrawSurface } from "./surface";
 import {
@@ -14,35 +15,77 @@ import {
     fakeDeps,
     installInteractionRuntimeHarness,
 } from "~/test/interaction-runtime-harness";
+import { testHost } from "~/test/host";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 installInteractionRuntimeHarness();
 
 beforeEach(() => {
     useMapStore.getState().resetHover();
-    useWatchboxPanelStore.setState(useWatchboxPanelStore.getInitialState(), true);
 });
 
 afterEach(() => {
-    withdrawSurface();
+    withdrawSurface(rt);
     useStackedObjectSelectionStore.getState().dismiss();
 });
 
 describe("cursor and gesture locks follow the kind of hovered object", () => {
-    it("uses a pointer over a saved watchbox without changing double-click zoom", () => {
+    it("uses a pointer over a store's object with a pick response, without changing double-click zoom", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
+        const unregister = testHost().registries.pickResponses.register(
+            nativeOwner("opencop.regions"),
+            {
+                id: "regions",
+                response: {
+                    onClick: vi.fn(),
+                },
+            },
+        );
         vi.mocked(deps.mapManager.setCursor).mockClear();
 
-        useWatchboxPanelStore.getState().hover("wb-1");
+        useMapStore.getState().hoverObject({ type: "opencop.regions:regions", key: "r1" });
 
         expect(deps.mapManager.setCursor).toHaveBeenLastCalledWith("pointer");
         expect(deps.mapManager.disableDoubleClickZoom).not.toHaveBeenCalled();
 
-        useWatchboxPanelStore.getState().hover(null);
+        useMapStore.getState().resetHover();
 
         expect(deps.mapManager.setCursor).toHaveBeenLastCalledWith("default");
         expect(deps.mapManager.enableDoubleClickZoom).not.toHaveBeenCalled();
 
+        unregister();
+        detach();
+    });
+
+    it("keeps the default cursor over a store's object with no pick response, and updates when one registers", () => {
+        const deps = fakeDeps();
+        const detach = attachRuntime(deps);
+        vi.mocked(deps.mapManager.setCursor).mockClear();
+
+        useMapStore.getState().hoverObject({ type: "opencop.regions:regions", key: "r1" });
+        expect(deps.mapManager.setCursor).not.toHaveBeenCalledWith("pointer");
+
+        const unregister = testHost().registries.pickResponses.register(
+            nativeOwner("opencop.regions"),
+            {
+                id: "regions",
+                response: {
+                    onClick: vi.fn(),
+                },
+            },
+        );
+        expect(deps.mapManager.setCursor).toHaveBeenLastCalledWith("pointer");
+
+        unregister();
+        expect(deps.mapManager.setCursor).toHaveBeenLastCalledWith("default");
         detach();
     });
 
@@ -70,7 +113,7 @@ describe("hover clearing follows who owns the pointer", () => {
         const detach = attachRuntime(deps);
         expect(deps.mapManager.suppressHoverClear).not.toHaveBeenCalled();
 
-        const release = openSurface({ id: "map-context-menu", close: vi.fn() });
+        const release = openSurface(rt, { id: "map-context-menu", close: vi.fn() });
         expect(deps.mapManager.suppressHoverClear).toHaveBeenLastCalledWith(true);
 
         release();
@@ -83,7 +126,7 @@ describe("hover clearing follows who owns the pointer", () => {
     it("closing the popover releases the hover suppression it imposed — by no code of its own", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
-        const detachSync = attachStackedObjectSelectionSurface();
+        const detachSync = attachStackedObjectSelectionSurface(rt);
 
         useStackedObjectSelectionStore
             .getState()
@@ -100,7 +143,7 @@ describe("hover clearing follows who owns the pointer", () => {
     it("detaching while a surface is open leaves hover clearing free", () => {
         const deps = fakeDeps();
         const detach = attachRuntime(deps);
-        openSurface({ id: "map-context-menu", close: vi.fn() });
+        openSurface(rt, { id: "map-context-menu", close: vi.fn() });
         expect(deps.mapManager.suppressHoverClear).toHaveBeenLastCalledWith(true);
 
         detach();

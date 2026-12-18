@@ -177,9 +177,11 @@ public class KafkaConsumersProperties {
     // detection heartbeat's no-traffic liveness evidence.
     private Duration idleEventInterval;
     // When true, transient retained-batch failures (infrastructure outages and database-proven
-    // generation churn) retry in place instead of dead-lettering after maxRetries. Only Watchbox
-    // sets it: its DLT is a tombstone, not a recovery queue, because the monotonic fold and live
-    // window make later replay ineffective. Deterministic poison failures keep the DLT contract.
+    // generation churn) retry in place instead of dead-lettering after maxRetries. Watchbox sets it
+    // because its DLT is a tombstone, not a recovery queue: the monotonic fold and live window make
+    // later replay ineffective. Raw sets it because a dead-lettered batch loses its objects for
+    // every stage and its Group Changes can no longer be recorded in source order.
+    // Deterministic poison failures keep the DLT contract.
     private Boolean retryInPlaceFailures = false;
 
     public String getTopic() {

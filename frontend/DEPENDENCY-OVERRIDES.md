@@ -72,6 +72,29 @@ override them without documenting the reason in the MR.
 | `NPM_LOCK_POLICY_MIN_AGE_DAYS` | `7` | Minimum package publish age, in days, for committed lockfile entries. Do not lower globally to bypass the policy; prefer a direct dependency fix, an override, or a reviewed package-specific allowlist entry. |
 | `NPM_LOCK_POLICY_FETCH_CONCURRENCY` | `20` | Number of concurrent package metadata fetches. Operational tuning only; it does not change which packages pass policy. |
 
+## Lockfile Policy and This Repository's Packages
+
+`scripts/check-npm-lock-policy.js` checks `package-lock.json` by default.
+`--lockfile <path>` (or `--lockfile=<path>`) checks another lockfile instead.
+The script reads the root `workspaces` globs from the lockfile it checks, and
+handles this repository's own packages this way:
+
+- A record for a workspace folder itself (a path such as `packages/ui`, with no
+  `node_modules/` segment, that matches a `workspaces` glob) is skipped when it
+  has no `resolved` and no `integrity`, because it is source in this
+  repository, not a download. A record at such a path that names a download is
+  checked like any other package.
+- A link record (`"link": true`) must point at a workspace folder. A link to
+  any other folder fails.
+- An installed `@opencop/*` package must be a link to a workspace folder. An
+  `@opencop/*` package that would be downloaded from a registry fails, because
+  the scope belongs to this repository.
+- A workspace's own installed dependency (`packages/ui/node_modules/<lib>`) is
+  not a workspace folder, and is checked like any other package.
+
+`npm run test:install-checks` runs the unit tests for this script and for
+`scripts/check-workspace-links.mjs`.
+
 ## npm audit Allowlist
 
 `ci:audit-critical` runs
@@ -112,46 +135,6 @@ array so the enforcement script can load it normally.
 
 ## Active Overrides
 
-
-### handlebars → 4.7.10
-
-**Added:** 2026-03-26
-**Updated:** 2026-10-26 — bumped from `4.7.9` to `4.7.10` after three new advisories covering `<=4.7.9` (GHSA-8r5x-fm3f-whwj, GHSA-p8wg-vrv2-v86f, GHSA-xw65-4hp5-5hc7)
-**Reason:** Security vulnerabilities GHSA-2qvq-rjwj-gvw9 (Prototype Pollution leading to XSS through Partial Template Injection), GHSA-8r5x-fm3f-whwj (critical — JavaScript injection via AST type confusion in `compile`), GHSA-p8wg-vrv2-v86f (critical — JavaScript injection via own-property check bypass), and GHSA-xw65-4hp5-5hc7 (JavaScript injection via unsafe inline embedding of precompiled templates)
-
-#### Dependency Chain
-
-```
-eslint-plugin-boundaries@5.4.0 (devDependency)
-  └── @boundaries/elements@1.2.0
-        └── handlebars@4.7.8  ← vulnerable
-```
-
-#### Why Override is Necessary
-
-- **Vulnerable versions:** <=4.7.9 (the 2026-10 advisories); 4.0.0 - 4.7.8 (GHSA-2qvq-rjwj-gvw9)
-- **Fixed version:** 4.7.10+ (published 2026-10-05)
-- **Current transitive version:** 4.7.8 (vulnerable without override)
-
-`@boundaries/elements@1.2.0` pins `handlebars` to exactly `4.7.8`. Moving
-`eslint-plugin-boundaries` off the pinning chain means a two-major jump to 7.x
-(`npm audit` proposes `7.3.0`), which needs a lint-config migration of its own —
-disproportionate for a dev-only lint dependency. The override is a patch bump on the same 4.7.x line.
-
-#### References
-
-- [GHSA-2qvq-rjwj-gvw9](https://github.com/advisories/GHSA-2qvq-rjwj-gvw9) - Prototype Pollution leading to XSS
-- [GHSA-8r5x-fm3f-whwj](https://github.com/advisories/GHSA-8r5x-fm3f-whwj) - JavaScript injection via AST type confusion
-- [GHSA-p8wg-vrv2-v86f](https://github.com/advisories/GHSA-p8wg-vrv2-v86f) - JavaScript injection via own-property check bypass
-- [GHSA-xw65-4hp5-5hc7](https://github.com/advisories/GHSA-xw65-4hp5-5hc7) - JavaScript injection via inline precompiled templates
-- [handlebars releases](https://github.com/handlebars-lang/handlebars.js/releases)
-
-#### Removal Criteria
-
-This override can be removed when `eslint-plugin-boundaries` is upgraded to a
-release whose `@boundaries/elements` resolves handlebars 4.7.10+ (or drops it).
-
-Check with: `npm ls handlebars`
 
 ### fflate → 0.8.3
 
@@ -269,110 +252,213 @@ Re-run the typegen and diff its output against the previous run on any
 Check with: `npm ls zod` — the override is unnecessary once `@chakra-ui/cli`'s
 declared range resolves 4.6.6+ on its own.
 
+### @typescript-eslint/typescript-estree › minimatch → ^11.0.8
+
+**Added:** 2026-11-05
+**Updated:** 2026-12-01 (floor raised from `^11.0.1` to `^11.0.8` for
+GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75)
+**Reason:** Security vulnerabilities GHSA-g3hv-75wg-m249 (minimatch denial of
+service through globparts amplification), moderate severity;
+GHSA-cf2h-pxjq-68xw (quadratic compile time for long wildcard patterns),
+GHSA-c859-jr93-m5j4 (`minimatch.escape()` output matches more or less than the
+literal input) and GHSA-hqmv-qgp3-jx75 (global pattern cache retains large
+expansions), high severity; all dev-only
+
+#### Dependency Chain
+
+```
+typescript-eslint@8.46.2 (devDependency)
+  └── @typescript-eslint/typescript-estree@8.46.2
+        └── minimatch@9.0.9  ← vulnerable
+@eslint-react/eslint-plugin@2.13.0 (devDependency)
+  └── @typescript-eslint/type-utils@8.59.1
+        └── @typescript-eslint/typescript-estree@8.59.1
+              └── minimatch@10.2.5  ← vulnerable
+@tanstack/eslint-plugin-query (devDependency)
+  └── @typescript-eslint/utils
+        └── @typescript-eslint/typescript-estree
+              └── minimatch  ← vulnerable
+```
+
+#### Why Override is Necessary
+
+- **Vulnerable versions:** >=7.0.0 <11.0.1 (GHSA-g3hv-75wg-m249),
+  >=11.0.0 <=11.0.6 (GHSA-cf2h-pxjq-68xw), >=7.4.0 <=11.0.7
+  (GHSA-c859-jr93-m5j4) and >=11.0.3 <=11.0.7 (GHSA-hqmv-qgp3-jx75)
+- **Fixed version:** 11.0.8+ (published 2026-11-11)
+- **Current transitive version:** 9.0.9 and 10.2.5 (vulnerable without override)
+
+There is no backport to the 9.x or 10.x lines, and the newest
+`@typescript-eslint/typescript-estree` (8.72.1) still declares
+`minimatch ^10.2.2`, so no `typescript-eslint` bump fixes this. The override is
+scoped to `@typescript-eslint/typescript-estree` only, so `eslint`'s own
+`minimatch@3` (a different API with a default export) is untouched.
+
+minimatch 11 replaces its matching engine (`@isaacs/nonrecursive-glob-match`)
+and removes `makeRe` and `AST` from the API. `typescript-estree` uses only the
+named `minimatch(path, pattern, { dot: true })` function, in
+`useProgramFromProjectService.js` to match `allowDefaultProject` patterns. That
+function keeps its signature in 11, and the package keeps a `require` export, so
+the CommonJS caller still resolves. `eslint.config.js` does not set
+`projectService` or `allowDefaultProject`, so that call is not reached by this
+repo's lint run today. `npm run lint` and `npm run typecheck` pass with the
+override. Re-check this entry if typed linting with `allowDefaultProject` is
+turned on.
+
+#### References
+
+- [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) - globparts amplification DoS
+- [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw) - quadratic compile time for long wildcard patterns
+- [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) - `minimatch.escape()` output mismatch
+- [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75) - global pattern cache memory exhaustion
+
+#### Removal Criteria
+
+Remove once `@typescript-eslint/typescript-estree` declares a `minimatch` range
+that resolves 11.0.8+ on its own (or drops minimatch).
+
+Check with: `npm view @typescript-eslint/typescript-estree@latest dependencies.minimatch`
+and `npm ls minimatch`
+
+### replace-in-file › glob → ^14.0.6
+
+**Added:** 2026-11-05
+**Updated:** 2026-12-01 (floor raised from `^14.0.2` to `^14.0.6` for
+GHSA-qxr8-q827-836c)
+**Reason:** Security vulnerabilities GHSA-3g3m-2fjr-6pw4 (glob AbortSignal
+cancellation bypass allows filesystem traversal after a timeout) and
+GHSA-qxr8-q827-836c (`ignore` patterns lack the `braceExpandMax` limit applied
+to `pattern`), both moderate severity, dev-only
+
+#### Dependency Chain
+
+```
+replace-in-file@8.4.0 (devDependency)
+  └── glob@13.0.6  ← vulnerable
+        └── minimatch@10.2.5  ← vulnerable (GHSA-g3hv-75wg-m249)
+```
+
+#### Why Override is Necessary
+
+- **Vulnerable versions:** >=9.0.0 <=14.0.1 (GHSA-3g3m-2fjr-6pw4) and
+  >=13.0.5 <=14.0.5 (GHSA-qxr8-q827-836c)
+- **Fixed version:** 14.0.6+ (published 2026-11-12)
+- **Current transitive version:** 13.0.6 (vulnerable without override)
+
+The newest `replace-in-file` (9.0.0) still declares `glob ^13.0.6`, so no bump
+fixes this, and `npm audit`'s suggested `replace-in-file@7.2.0` is a downgrade.
+glob 14 keeps the same exported API as 13 (the type surface differs only in
+type-only imports) and moves to `minimatch ^11`, which also clears the minimatch
+advisory on this chain. `replace-in-file` runs only in the `proto:*:patch`
+scripts, and `npm run proto:build` passes with the override.
+
+#### References
+
+- [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) - AbortSignal cancellation bypass
+- [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) - `ignore` patterns lack the `braceExpandMax` limit
+
+#### Removal Criteria
+
+Remove once `replace-in-file` declares a `glob` range that resolves 14.0.6+ on
+its own.
+
+Check with: `npm view replace-in-file@latest dependencies.glob` and `npm ls glob`
+
+### @luma.gl/gltf › @loaders.gl/textures → 4.5.4
+
+**Added:** 2026-11-13
+**Reason:** Security vulnerability GHSA-w3rx-r6r6-pgpr (image-size infinite loop
+in the ICNS parser), high severity, production dependency chain
+
+#### Dependency Chain
+
+```
+@deck.gl/geo-layers@9.3.11   (production dependency)
+  └── @luma.gl/gltf@9.3.6
+        └── @loaders.gl/textures@4.4.5
+              └── texture-compressor@1.0.2
+                    └── image-size@0.7.5  ← vulnerable
+```
+
+#### Why Override is Necessary
+
+- **Vulnerable versions:** image-size `>=0.6.3 <=2.0.2`
+- **Fixed version:** image-size 2.0.3+, which `texture-compressor@1.0.2` cannot use
+- **Current transitive version:** 0.7.5 (vulnerable without override)
+
+`@loaders.gl/textures` 4.5.x moved `texture-compressor` from `dependencies` to an
+optional peer dependency (`peerDependenciesMeta.texture-compressor.optional`), so
+it is no longer installed. `@deck.gl/mesh-layers` already resolves
+`@loaders.gl/textures@4.5.4`. Only `@luma.gl/gltf` still pins `@loaders.gl/*`
+`~4.4.x`, in both its 9.3 and 9.4 lines (latest 9.4.2), so no luma.gl release
+drops the chain. The override lifts that copy to 4.5.4 and removes
+`texture-compressor` and `image-size` from the tree.
+
+Compatibility: `@luma.gl/gltf` imports only `loadImageTexture` from
+`@loaders.gl/textures`. Its `.d.ts` and `.js` are identical in 4.4.5 and 4.5.4.
+The nested `@loaders.gl/gltf@4.4.5` imports `BasisLoader` and
+`selectSupportedBasisFormat`, the same symbols `@loaders.gl/gltf@4.5.4` already
+imports from 4.5.4 on the `@deck.gl/mesh-layers` path.
+
+#### References
+
+- [GHSA-w3rx-r6r6-pgpr](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr) - image-size ICNS infinite loop
+
+#### Removal Criteria
+
+Remove once `@luma.gl/gltf` depends on `@loaders.gl/textures` 4.5 or later.
+
+Check with: `npm view @luma.gl/gltf@latest dependencies` and `npm ls texture-compressor`
+
 ## Active npm audit Allowlist Entries
 
 These `npm audit` findings are knowingly accepted rather than fixed. Each entry
 records why the risk is acceptable and the condition that would let us drop the
 exception.
 
-### image-size — GHSA-w3rx-r6r6-pgpr
-
-**Added:** 2026-08-10
-**Updated:** 2026-10-26 — dropped GHSA-5p2g-fcmc-qvqq (JXL/HEIF), whose range was
-narrowed to `>=1.2.0 <=2.0.2` and no longer covers the installed `0.7.5`; rewrote
-the rationale now that a fixed `image-size` exists
-**Revisit by:** 2026-11-10
-
-A high-severity DoS advisory (CWE-835 infinite loop) in `image-size`'s ICNS
-parser. Availability-only (CVSS 7.5, `A:H`, no confidentiality/integrity impact).
-
-#### Dependency Chain
-
-```
-@deck.gl/geo-layers@9.3.1   (production dependency)
-  └── @luma.gl/gltf@9.3.3
-        └── @loaders.gl/textures@4.4.1
-              └── texture-compressor@1.0.2
-                    └── image-size@0.7.5  ← vulnerable
-```
-
-#### Why Accepted Rather Than Fixed
-
-- **The fixed version cannot be applied.** The advisory covers `>=0.6.3 <=2.0.2`
-  and is fixed in `2.0.3`, but `texture-compressor@1.0.2` (its only consumer)
-  hard-pins `image-size: ^0.7.4` and calls `image_size_1.default(filepath)` in
-  `dist/cli/lib/utilities.js`. In 2.x the default export accepts only a buffer
-  (file-path input moved to the async `image-size/fromFile`), so an override to
-  2.x would make that call throw rather than fix it. There is no patched 0.7.x,
-  and no newer `texture-compressor` or `@loaders.gl/textures` release drops the
-  dependency.
-- **The vulnerable code is unreachable in the deployed browser app** (verified,
-  not inferred):
-  - `image-size` has exactly one import edge in the whole tree —
-    `texture-compressor/dist/cli/lib/utilities.js`. Nothing else imports it.
-  - `@loaders.gl/textures` never imports `texture-compressor`; its Node-only
-    encoder (`encodeImageURLToCompressedTextureURL`) passes `"texture-compressor"`
-    as an argument to `npx` and spawns it via `ChildProcessProxy`
-    (`child_process`). So `image-size` is never in any bundleable module graph,
-    and the path cannot run in a browser (no `child_process`).
-  - `opencop-web` never imports the textures encoder — `@deck.gl/geo-layers`
-    pulls `@loaders.gl/textures` only for its KTX/basis *loader* (WASM decode),
-    not the CLI *encoder* that is the sole `image-size` consumer. A grep of
-    `packages/*/src` for `@loaders.gl/textures` / `encodeImageURL*` /
-    `CompressedTextureWriter` returns nothing.
-- Reaching the bug would require the app to call the texture *encoder*, in a Node
-  process, which shells out to `npx texture-compressor`, which then runs
-  `image-size` on a crafted ICNS file — none of which happens in a deployed
-  browser app.
-
-#### Removal Criteria
-
-Drop this entry when any of the following lands:
-- `texture-compressor` (or a loaders.gl replacement) resolves `image-size`
-  2.0.3+, OR
-- `@loaders.gl/textures` / `@deck.gl/geo-layers` stops depending on
-  `texture-compressor`.
-
-Check with: `npm ls image-size` and `npm run ci:audit-critical`
-
 ### maplibre-gl — GHSA-jrc7-96c5-q579
 
 **Added:** 2026-09-09
-**Revisit by:** 2026-11-20 (re-checked 2026-10-20, when the app's own map credit was added)
+**Revisit by:** 2027-02-23 (re-checked 2026-11-23, when `maplibre-gl` moved to the 5.24.1 backport)
 
 Critical XSS sanitizer bypass (CWE-79) in `maplibre-gl`'s `DOM.sanitize()`: a
 live `NamedNodeMap` mutates while being iterated, so removing one attribute
 shifts the collection and the next attribute is skipped, letting a crafted
 event-handler attribute survive sanitization.
 
-This is a **stronger finding than the `image-size` entry above** — critical
-rather than high, an integrity/confidentiality impact rather than
-availability-only, and a fixed version does exist. It is accepted only because
-the fix is a major-version upgrade and the vulnerable path is disabled in this
-app. It carries a one-month revisit window rather than three.
+The fix is installed. The entry remains only because the advisory's version
+range has not caught up with the 5.x backport, so `npm audit` still flags the
+installed version.
 
 #### Dependency Chain
 
 ```
 opencop-web (direct production dependency)
-  └── maplibre-gl@5.8.0  ← vulnerable
+  └── maplibre-gl@5.24.1  ← patched, still inside the advisory's <=6.4.0 range
 ```
 
 #### Why Accepted Rather Than Fixed
 
-- **The only fix is a disproportionate major bump.** The advisory covers
-  `<=6.4.0`; the first fixed release is in the 6.x line (`npm audit` proposes
-  `6.9.0`). The 5.x line ends at `5.24.0`, entirely inside the vulnerable range,
-  so there is no backport to move to. Going 5.x → 6.x replaces the map engine
-  the whole application renders through, which needs its own MR, its own
-  regression pass, and a perf comparison — not an audit-unblocking change.
-- **The vulnerable code is unreachable in this app** (verified against the
-  installed 5.8.0 bundle, not inferred):
-  - `DOM.sanitize` has exactly one call site in the shipped code —
-    `AttributionControl._updateAttributions`:
-    `this._innerContainer.innerHTML = DOM.sanitize(attribHTML)`. The other
-    `sanitize` matches in the bundle are `sanitizedRegExpFromScriptCodes`, an
-    unrelated text-shaping helper.
+- **5.24.1 carries the fix; the advisory does not say so.** The advisory lists
+  `<=6.4.0` as vulnerable and `6.4.1` as the first patched release. The 6.4.1
+  fix is maplibre-gl-js PR #8189, and the v5.24.1 release notes list the same
+  PR, together with the allow-list rewrite of the sanitizer (#8532) and three
+  more sanitizer fixes (#8571, #8528, #8396). Checked in the installed 5.24.1
+  bundle: `DOM.sanitize` now keeps only allow-listed tags and attributes, and it
+  removes attributes while iterating a `getAttributeNames()` snapshot, not the
+  live `NamedNodeMap` the advisory describes. `npm audit` reads only the
+  advisory's range, so it keeps flagging 5.24.1.
+- **Clearing the flag needs a major bump.** Only 6.4.1 and later fall outside the
+  range. Going 5.x → 6.x replaces the map engine the whole application renders
+  through. That needs its own MR, its own regression pass and a perf
+  comparison. It is not an audit-unblocking change.
+- **The vulnerable code is also unreachable in this app** (defense in depth,
+  verified against the installed 5.24.1 bundle):
+  - `DOM.sanitize` has exactly one call site in the shipped code:
+    `AttributionControl._updateAttributions`, which appends the sanitized nodes
+    to the control's container. The other `sanitize` matches in the bundle are
+    comments and `sanitizedRegExpFromScriptCodes`, an unrelated text-shaping
+    helper.
   - Every map construction disables that control:
     `MapView.tsx` (`attributionControl={false}`) and
     `render-vector-tile-preview.util.ts` (`attributionControl: false`). No code
@@ -385,19 +471,16 @@ opencop-web (direct production dependency)
     only text and http(s) links that React renders. It never creates an
     `AttributionControl` and never assigns `innerHTML`, so showing attribution
     this way does not reach `DOM.sanitize`.
-- Reaching the bug would require re-enabling the attribution control **and**
-  serving a style or TileJSON whose `attribution` string carries a crafted
-  attribute — so the exception should be revisited the moment MapLibre's
-  `AttributionControl` is turned on.
 
 #### Removal Criteria
 
 Drop this entry when either lands:
-- `maplibre-gl` is upgraded to a version outside the `<=6.4.0` range (tracked
-  separately as the 5.x → 6.x migration), OR
-- MapLibre's `AttributionControl` is enabled anywhere in the app, which
-  invalidates the unreachability argument and makes the upgrade urgent rather
-  than scheduled.
+- the advisory lists a patched 5.x release, so `npm audit` stops flagging the
+  installed version, OR
+- `maplibre-gl` is upgraded to 6.4.1 or later (the 5.x → 6.x migration).
+
+Do not move `maplibre-gl` below 5.24.1 while this entry exists. Every earlier
+5.x release is truly vulnerable, and the entry would hide it.
 
 Check with: `npm ls maplibre-gl`, `npm run ci:audit-critical`, and
 `grep -rn "attributionControl" packages`

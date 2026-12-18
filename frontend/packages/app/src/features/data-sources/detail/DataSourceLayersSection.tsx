@@ -57,7 +57,7 @@ export function DataSourceLayersSection({
         () => [
             assignedCols.accessor((row) => row.layer.name, {
                 id: "layerName",
-                header: t("common.name"),
+                header: t("common:name"),
                 enableSorting: true,
                 cell: (info) => info.getValue() ?? "-",
             }),
@@ -65,7 +65,7 @@ export function DataSourceLayersSection({
         ],
         [t],
     );
-    const unassignedColumns = useMemo(() => [nameColumn<LayerPoolItem>(t("common.name"))], [t]);
+    const unassignedColumns = useMemo(() => [nameColumn<LayerPoolItem>(t("common:name"))], [t]);
 
     const props = useRelationSection<DataSourceLayer, LayerPoolItem, DataSourceRole>({
         assignedQuery: dataSourceQueries.layers(serverId),

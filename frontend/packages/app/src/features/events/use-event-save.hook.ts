@@ -17,6 +17,7 @@ import { save } from "~/features/map/interaction-runtime/session/commands";
 import { useMapManager } from "~/features/map/MapManagerContext";
 import { useElementActions, useSourcesWithState } from "@opencop/ingest";
 import type { EventMutationTarget } from "~/features/map/editability";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 /** Read overlay at call time — stable module-scope reference for useCallback. */
 const getOverlay = () => useEventsEditingStore.getState().overlay;
@@ -68,6 +69,7 @@ export function useEventSave(
     mutationTarget?: EventMutationTarget,
     move = false,
 ): () => Promise<void> {
+    const interaction = useInteractionRuntime();
     const { getLatestGeojson } = useEventDetails();
     const queryClient = useQueryClient();
     const pickedRef = usePickedElementRef();
@@ -149,7 +151,7 @@ export function useEventSave(
          */
         function saveLocal() {
             const updatedElement = buildUpdatedElement();
-            save(updatedElement);
+            save(interaction, updatedElement);
         }
 
         function buildSourceFeature(geo: PartialOCFeature): PartialOCFeature {
@@ -183,7 +185,7 @@ export function useEventSave(
                 start: responseDetails?.timestampz.start ?? undefined,
                 stale: responseDetails?.timestampz.stale ?? undefined,
             });
-            save(updatedElement);
+            save(interaction, updatedElement);
 
             const newRef = updatedElement ? toElementRef(updatedElement) : null;
             if (newRef) {
@@ -335,6 +337,7 @@ export function useEventSave(
             });
         }
     }, [
+        interaction,
         get,
         deleteElements,
         createBroadcast,

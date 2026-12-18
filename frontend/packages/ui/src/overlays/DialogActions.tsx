@@ -36,7 +36,7 @@ export function DialogActions({
     const { t } = useTranslation();
     // When primaryClose is true and no action, show primary close button
     const showPrimaryClose = primaryClose && !onAction;
-    const closeLabel = cancelLabel ?? (showPrimaryClose ? t("common.done") : t("common.cancel"));
+    const closeLabel = cancelLabel ?? (showPrimaryClose ? t("common:done") : t("common:cancel"));
 
     return (
         <Dialog.Footer>

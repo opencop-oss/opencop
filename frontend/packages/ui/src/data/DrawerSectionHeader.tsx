@@ -3,11 +3,10 @@
 
 import { Box, Flex, Heading, IconButton, Stack } from "@chakra-ui/react";
 import type { ReactElement, ReactNode } from "react";
-import { use, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoTooltip } from "../forms/InfoTooltip.tsx";
-import { Tooltip } from "../overlays/Tooltip.tsx";
-import { DrawerPanelHeadingContext } from "../surfaces/DrawerSideNavLayout.tsx";
+import { OcTooltip } from "../overlays/OcTooltip.tsx";
+import { useDrawerPanelHeading } from "../surfaces/use-drawer-panel-heading.hook.ts";
 import { FaArrowLeft } from "react-icons/fa";
 
 export interface DrawerSectionHeaderProps {
@@ -59,24 +58,14 @@ export function DrawerSectionHeader({
     actions,
 }: DrawerSectionHeaderProps): ReactElement {
     const { t } = useTranslation();
-    const panelHeading = use(DrawerPanelHeadingContext);
-    // Falls back to a local id when rendered outside a side-nav layout (tests,
-    // and any future single-panel drawer) so the heading is still addressable.
-    const fallbackId = useId();
-    const headingId = panelHeading?.headingId ?? fallbackId;
-
-    const setHasHeading = panelHeading?.setHasHeading;
-    useEffect(() => {
-        setHasHeading?.(true);
-        return () => setHasHeading?.(false);
-    }, [setHasHeading]);
+    const headingId = useDrawerPanelHeading();
 
     return (
         <Stack gap={1} flexShrink={0} mb={1}>
             <Flex align="center" justify="space-between" gap={2} minW={0}>
                 <Flex align="center" gap={1.5} minW={0}>
                     {back && (
-                        <Tooltip content={back.label}>
+                        <OcTooltip content={back.label}>
                             {/* `plain` rather than `ghost`: no hover fill behind the arrow, so it
                                 reads as part of the heading line. Hover is carried by the icon
                                 brightening, the same way the theme's `toolbar` variant does it. */}
@@ -92,7 +81,7 @@ export function DrawerSectionHeader({
                             >
                                 <FaArrowLeft />
                             </IconButton>
-                        </Tooltip>
+                        </OcTooltip>
                     )}
                     <Heading as="h3" id={headingId} size="lg" lineHeight="1.2" truncate>
                         {title}
@@ -100,7 +89,7 @@ export function DrawerSectionHeader({
                     {description && (
                         <InfoTooltip
                             content={description}
-                            aria-label={t("common.aboutX", { title })}
+                            aria-label={t("common:aboutX", { title })}
                         />
                     )}
                 </Flex>

@@ -21,7 +21,7 @@ export interface RoleColumnOption<R extends string = string> {
  * Reusable {@link ResourceTable} column helpers (user / name / role, plus the
  * clickable role cell) shared across the entity-drawer relation sections. Each
  * returns a single {@link ColumnDef} so callers compose the exact set they need,
- * e.g. `[usernameColumn(t("adminUsers.user")), roleColumn(t("adminUsers.role"))]`.
+ * e.g. `[usernameColumn(userHeader), roleColumn(roleHeader)]`, each header already translated.
  *
  * Callers pass the display `header` (and any other labels) — these helpers hold no
  * i18n coupling, so they stay leaf-safe in `@opencop/ui`.
@@ -139,7 +139,7 @@ interface ClickableRoleColumnOptions<T, R extends string = string> {
     isRowLocked?: (row: T) => boolean;
     /**
      * Builds the edit button's aria-label for a row, e.g.
-     * `(row) => t("adminDialogs.changeRoleFor", { name: row.username })`. Required so every
+     * `(row) => changeRoleLabel(row.username)`. Required so every
      * clickable role cell has a row-distinguishing accessible name — without it the name would
      * fall back to the visible role text, making same-role rows indistinguishable to AT.
      * Domain-neutral by design: the caller owns the wording.

@@ -15,7 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.opencop.core.api.general.business.service.ConnectRoutingTargetResolver;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.model.connect.ConnectInstanceInfo;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
@@ -25,10 +24,12 @@ import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.RuntimeStatus;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.api.ConnectInstanceResolver;
 import com.opencop.core.sdk.ports.gateway.api.SourceRestartEpochWriter;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,7 +50,7 @@ class RestartOrchestratorTest {
   private ConnectInstanceResolver instanceResolver;
   private DataSourceRepository dataSourceRepository;
   private SourceRestartEpochWriter restartEpochWriter;
-  private SocketReconciliationNudgePublisher nudgePublisher;
+  private NudgePublisher nudgePublisher;
   private SourceRuntimeObservationReader sourceRuntimeObservationReader;
   private RestartOrchestrator orchestrator;
 
@@ -58,7 +59,7 @@ class RestartOrchestratorTest {
     instanceResolver = mock(ConnectInstanceResolver.class);
     dataSourceRepository = mock(DataSourceRepository.class);
     restartEpochWriter = mock(SourceRestartEpochWriter.class);
-    nudgePublisher = mock(SocketReconciliationNudgePublisher.class);
+    nudgePublisher = mock(NudgePublisher.class);
     sourceRuntimeObservationReader = mock(SourceRuntimeObservationReader.class);
     orchestrator = orchestrator(Duration.ZERO, Duration.ofMillis(1));
   }
@@ -75,7 +76,7 @@ class RestartOrchestratorTest {
 
     verify(dataSourceRepository).setAssignedInstance(SOURCE_ID, REPLACEMENT_INSTANCE_ID, null);
     verify(restartEpochWriter).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     verify(dataSourceRepository, never()).setEnabled(eq(SOURCE_ID), eq(false), any());
   }
 
@@ -91,7 +92,7 @@ class RestartOrchestratorTest {
 
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
     verify(restartEpochWriter).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
     verify(dataSourceRepository, never()).setEnabled(eq(SOURCE_ID), eq(false), any());
     verify(dataSourceRepository, never()).setEnabled(eq(SOURCE_ID), eq(true), any());
   }
@@ -106,7 +107,7 @@ class RestartOrchestratorTest {
 
     assertEquals(HttpStatus.CONFLICT, exception.getHttpStatus());
     verify(restartEpochWriter, never()).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -121,7 +122,7 @@ class RestartOrchestratorTest {
     verify(instanceResolver, never()).getRoutableInstances(any());
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
     verify(restartEpochWriter, never()).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -133,7 +134,7 @@ class RestartOrchestratorTest {
 
     assertEquals(HttpStatus.BAD_REQUEST, exception.getHttpStatus());
     verify(restartEpochWriter, never()).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -145,7 +146,7 @@ class RestartOrchestratorTest {
 
     assertEquals(HttpStatus.NOT_FOUND, exception.getHttpStatus());
     verify(restartEpochWriter, never()).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -160,7 +161,7 @@ class RestartOrchestratorTest {
     assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getHttpStatus());
     verify(dataSourceRepository, never()).setAssignedInstance(any(), any(), any());
     verify(restartEpochWriter, never()).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher, never()).requestReconciliation();
+    verify(nudgePublisher, never()).publish(any());
   }
 
   @Test
@@ -170,14 +171,12 @@ class RestartOrchestratorTest {
     when(instanceResolver.getRoutableInstances(any()))
         .thenReturn(List.of(connectInfo(REPLACEMENT_INSTANCE_ID, 0)));
     when(restartEpochWriter.incrementRestartEpoch(SOURCE_ID)).thenReturn(9L);
-    doThrow(new IllegalStateException("notify failed"))
-        .when(nudgePublisher)
-        .requestReconciliation();
+    doThrow(new IllegalStateException("notify failed")).when(nudgePublisher).publish(any());
 
     assertDoesNotThrow(() -> orchestrator.restart(SOURCE_ID, USER_ID));
 
     verify(restartEpochWriter).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -217,7 +216,7 @@ class RestartOrchestratorTest {
     assertDoesNotThrow(() -> orchestrator.restart(SOURCE_ID, USER_ID));
 
     verify(restartEpochWriter).incrementRestartEpoch(SOURCE_ID);
-    verify(nudgePublisher).requestReconciliation();
+    verify(nudgePublisher).publish(SocketReconciliationNudge.current());
   }
 
   private static ConnectInstanceInfo connectInfo(String instanceId, int connectionCount) {

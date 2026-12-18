@@ -7,30 +7,39 @@ import { useTranslation } from "react-i18next";
 import type {
     EqualsValueError,
     InValueError,
+    MatchesMaskValueError,
     SubstringInValueError,
     PredicateError,
 } from "./predicate.model";
 
 type FieldSlotError = NonNullable<PredicateError["field"]>;
 type OperatorSlotError = NonNullable<PredicateError["operator"]>;
-type ValueSlotError = EqualsValueError | InValueError | NonNullable<SubstringInValueError["value"]>;
+type ValueSlotError =
+    | EqualsValueError
+    | InValueError
+    | MatchesMaskValueError
+    | NonNullable<SubstringInValueError["value"]>;
 type StartSlotError = NonNullable<SubstringInValueError["start"]>;
 type EndSlotError = NonNullable<SubstringInValueError["end"]>;
 
 const messageKey = {
     field: {
-        required: "filter.errors.field-required",
-        unavailable: "filter.errors.field-unavailable",
+        required: "ui:filter.errors.field-required",
+        unavailable: "ui:filter.errors.field-unavailable",
     },
-    operator: { required: "filter.errors.operator-required" },
-    value: { required: "filter.errors.value-required", empty: "filter.errors.value-required" },
+    operator: { required: "ui:filter.errors.operator-required" },
+    value: {
+        required: "ui:filter.errors.value-required",
+        empty: "ui:filter.errors.value-required",
+        "wildcards-only": "ui:filter.errors.mask-wildcards-only",
+    },
     start: {
-        required: "filter.errors.start-invalid",
-        "invalid-range": "filter.errors.range-invalid",
+        required: "ui:filter.errors.start-invalid",
+        "invalid-range": "ui:filter.errors.range-invalid",
     },
     end: {
-        required: "filter.errors.end-invalid",
-        "invalid-range": "filter.errors.range-invalid",
+        required: "ui:filter.errors.end-invalid",
+        "invalid-range": "ui:filter.errors.range-invalid",
     },
 } as const satisfies {
     field: Record<FieldSlotError, string>;

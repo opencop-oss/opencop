@@ -1,15 +1,15 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Center, Flex, Text } from "@chakra-ui/react";
+import { Center, Status, Text } from "@chakra-ui/react";
 import { getErrorMessage, type MapperProfile } from "@opencop/api";
 import {
     ConfirmDialog,
-    DetailTable,
+    FieldGroups,
+    FieldSection,
     DrawerSideNavLayout,
     ResourceTable,
-    ResourceTypeBadge,
-    Tooltip,
+    OcTooltip,
     createColumnHelper,
 } from "@opencop/ui";
 import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
@@ -22,6 +22,8 @@ import { profileMutations, profileQueries } from "../data-source-profiles.querie
 import {
     ENTITY_BADGE_CONFIG,
     MAPPER_BUILDER_PATH,
+    MAPPER_KIND_LABEL_KEYS,
+    mapperKind,
     stripArchiveSuffix,
 } from "../data-resources.util";
 import type { RelatedEntity } from "../data-resources.util";
@@ -93,7 +95,7 @@ export function MapperDrawerContent({
     const versionColumns = useMemo(
         () => [
             columnHelper.accessor("name", {
-                header: () => t("common.name"),
+                header: () => t("common:name"),
                 cell: (info) => info.getValue(),
                 enableSorting: false,
             }),
@@ -104,9 +106,9 @@ export function MapperDrawerContent({
                     if (!desc) return "-";
                     if (desc.length <= 10) return desc;
                     return (
-                        <Tooltip content={desc}>
+                        <OcTooltip content={desc}>
                             <span>{`${desc.slice(0, 10)}…`}</span>
-                        </Tooltip>
+                        </OcTooltip>
                     );
                 },
                 enableSorting: false,
@@ -118,13 +120,13 @@ export function MapperDrawerContent({
                 size: 70,
             }),
             columnHelper.accessor("isCurrent", {
-                header: () => t("common.status"),
-                cell: (info) =>
-                    info.getValue() ? (
-                        <ResourceTypeBadge label={t("adminUsers.active")} colorPalette="green" />
-                    ) : (
-                        <ResourceTypeBadge label={t("adminUsers.inactive")} colorPalette="gray" />
-                    ),
+                header: () => t("common:status"),
+                cell: (info) => (
+                    <Status.Root size="sm" colorPalette={info.getValue() ? "green" : "gray"}>
+                        <Status.Indicator />
+                        {info.getValue() ? t("adminUsers.active") : t("adminUsers.inactive")}
+                    </Status.Root>
+                ),
                 enableSorting: false,
                 size: 90,
             }),
@@ -140,16 +142,20 @@ export function MapperDrawerContent({
     const tooltipContent = t("adminActions.editMapperNotSupportedDescription");
 
     const rows: DetailTableRow[] = [
-        { key: "name", label: t("common.name"), value: displayName },
+        { key: "name", label: t("common:name"), value: displayName },
+        {
+            key: "type",
+            label: t("resourceTable.columnType"),
+            value: t(MAPPER_KIND_LABEL_KEYS[mapperKind(mapper)]),
+        },
         { key: "description", label: t("admin.description"), value: mapper.description || "-" },
         { key: "version", label: t("admin.version"), value: `v${mapper.version}` },
-        ...auditRows,
     ];
 
     if (isArchived) {
         rows.push({
             key: "status",
-            label: t("common.status"),
+            label: t("common:status"),
             value: t("resourceTable.filterArchived"),
         });
     }
@@ -171,12 +177,17 @@ export function MapperDrawerContent({
     const mapperConfig = ENTITY_BADGE_CONFIG.mapper;
 
     const overviewContent = (
-        <>
-            <DetailTable rows={rows} compact />
-            <Flex direction="column" gap={2} mt={4}>
-                <Text fontSize="xs" fontWeight="bold" letterSpacing="1px" color="fg.muted">
-                    {t("admin.versionHistory")}
-                </Text>
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows },
+                {
+                    key: "activity",
+                    title: t("drawerSections.group.activity"),
+                    rows: auditRows,
+                },
+            ]}
+        >
+            <FieldSection title={t("admin.versionHistory")}>
                 {isVersionsError ? (
                     <Center py={8}>
                         <Text fontSize="sm" color="red.500">
@@ -192,8 +203,8 @@ export function MapperDrawerContent({
                         aria-label={t("admin.versionHistory")}
                     />
                 )}
-            </Flex>
-        </>
+            </FieldSection>
+        </FieldGroups>
     );
 
     const auditSection = useAuditHistorySection("MAPPER_PROFILE", mapper.id);
@@ -232,7 +243,7 @@ export function MapperDrawerContent({
                             </>
                         )}
                         <DrawerToolbarButton
-                            label={t("common.archive")}
+                            label={t("common:archive")}
                             icon={<FaArchive />}
                             disabled={isArchived}
                             loading={isArchiving}
@@ -271,7 +282,7 @@ export function MapperDrawerContent({
                 }
                 title={t("adminActions.deleteMapperConfirmTitle")}
                 message={t("adminActions.deleteMapperConfirmMessage", { name: displayName })}
-                confirmLabel={t("common.archive")}
+                confirmLabel={t("common:archive")}
                 isDestructive={false}
             />
         </>

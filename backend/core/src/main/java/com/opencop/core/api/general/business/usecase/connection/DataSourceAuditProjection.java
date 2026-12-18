@@ -8,7 +8,9 @@ import com.opencop.core.api.general.business.model.audit.AuditDeltas;
 import com.opencop.core.api.general.business.model.connection.ConnectionMetadata;
 import com.opencop.core.api.general.business.model.connection.ValidatedConnectionMetadataPatch;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
+import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.datasource.DataSource;
+import com.opencop.core.sdk.model.objectgroup.ObjectGroup;
 import java.util.Collection;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -24,10 +26,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class DataSourceAuditProjection {
 
+  private static final String NAME = "name";
+
+  /**
+   * What happened to one of the source's Object Groups, recorded under {@code
+   * OBJECT_GROUPS_CHANGED}.
+   *
+   * <p>{@code name()} is the stored value: append new constants, never rename one.
+   */
+  private enum ObjectGroupChange {
+    CREATED,
+    RENAMED,
+    DELETED,
+    REACTIVATED
+  }
+
   /** Creation, recording only the metadata a reader needs to recognise the source. */
   public AuditChange create(String sourceName, Enum<?> accessMode) {
     return AuditChange.builder()
-        .field("name", null, sourceName)
+        .field(NAME, null, sourceName)
         .field("access", null, accessMode)
         .build();
   }
@@ -36,7 +53,7 @@ public class DataSourceAuditProjection {
   public AuditChange patch(ConnectionMetadata before, ValidatedConnectionMetadataPatch effective) {
     var change = AuditChange.builder();
     if (effective.name() != null) {
-      change.moved("name", before.name(), effective.name());
+      change.moved(NAME, before.name(), effective.name());
     }
     if (effective.defaultVisible() != null) {
       change.moved("defaultVisible", before.defaultVisible(), effective.defaultVisible());
@@ -102,7 +119,12 @@ public class DataSourceAuditProjection {
    * for start, stop and archive; the operation on the row says which.
    */
   public AuditChange transportOnly(DataSource dataSource) {
-    return AuditChange.builder().detail("transportKind", dataSource.provider()).build();
+    return transportOnly(dataSource.provider());
+  }
+
+  /** As {@link #transportOnly(DataSource)}, for a connection whose stored setup cannot be read. */
+  public AuditChange transportOnly(TransportKind provider) {
+    return AuditChange.builder().detail("transportKind", provider).build();
   }
 
   /**
@@ -113,6 +135,36 @@ public class DataSourceAuditProjection {
    */
   public AuditChange roleSetChanged(AuditDeltas.Delta<?> delta) {
     return AuditChange.ofDelta(delta);
+  }
+
+  /** A group the source's integration created. */
+  public AuditChange objectGroupCreated(ObjectGroup group) {
+    return objectGroup(ObjectGroupChange.CREATED, group).field(NAME, null, group.name()).build();
+  }
+
+  /** A group the source's integration renamed. */
+  public AuditChange objectGroupRenamed(ObjectGroup before, ObjectGroup after) {
+    return objectGroup(ObjectGroupChange.RENAMED, after)
+        .moved(NAME, before.name(), after.name())
+        .build();
+  }
+
+  /** A group the source's integration deleted. */
+  public AuditChange objectGroupDeleted(ObjectGroup group) {
+    return objectGroup(ObjectGroupChange.DELETED, group).field(NAME, group.name(), null).build();
+  }
+
+  /** A retired group the source's integration brought back, as it was. */
+  public AuditChange objectGroupReactivated(ObjectGroup group) {
+    return objectGroup(ObjectGroupChange.REACTIVATED, group).detail(NAME, group.name()).build();
+  }
+
+  /** The group by its key and its own id: the key alone is reused by a group created again. */
+  private static AuditChange.Builder objectGroup(ObjectGroupChange change, ObjectGroup group) {
+    return AuditChange.builder()
+        .detail("objectGroup", change)
+        .detail("key", group.key())
+        .detail("id", group.id());
   }
 
   /** An export, recorded when it is requested rather than when the file is fetched. */

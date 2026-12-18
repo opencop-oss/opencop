@@ -70,12 +70,12 @@ export function DateTimePanel(): ReactElement {
                 {
                     prevTrigger: (view) =>
                         view === "day"
-                            ? t("datePicker.previousMonth")
-                            : t("datePicker.previousYear"),
+                            ? t("ui:datePicker.previousMonth")
+                            : t("ui:datePicker.previousYear"),
                     nextTrigger: (view) =>
-                        view === "day" ? t("datePicker.nextMonth") : t("datePicker.nextYear"),
-                    monthSelect: t("datePicker.selectMonth"),
-                    yearSelect: t("datePicker.selectYear"),
+                        view === "day" ? t("ui:datePicker.nextMonth") : t("ui:datePicker.nextYear"),
+                    monthSelect: t("ui:datePicker.selectMonth"),
+                    yearSelect: t("ui:datePicker.selectYear"),
                 } as IntlTranslations
             }
         >
@@ -85,7 +85,7 @@ export function DateTimePanel(): ReactElement {
                 <Input
                     type="time"
                     size="sm"
-                    aria-label={t("datePicker.time")}
+                    aria-label={t("ui:datePicker.time")}
                     value={timeValue}
                     onChange={onTimeChange}
                 />

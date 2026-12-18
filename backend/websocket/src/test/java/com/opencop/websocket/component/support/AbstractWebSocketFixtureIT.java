@@ -4,6 +4,8 @@
 package com.opencop.websocket.component.support;
 
 import com.opencop.core.sdk.component.database.AbstractDatabaseIT;
+import com.opencop.core.sdk.model.cache.CacheChannel;
+import com.opencop.core.sdk.model.cache.CacheEventsNotification;
 import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeyLayout;
 import com.opencop.core.sdk.technical.gateway.db.FlywayGeoFeaturesPlaceholders;
 import com.opencop.core.sdk.testing.integration.NativeIntegrationFixture;
@@ -409,6 +411,16 @@ public abstract class AbstractWebSocketFixtureIT extends AbstractDatabaseIT {
         groupId,
         layerId,
         role);
+  }
+
+  /**
+   * Announces, as the processor does, that the source's object changed. Subscribers get the
+   * object's cached payload.
+   */
+  protected void publishLiveUpdate(UUID sourceId, String objectId) throws Exception {
+    var notification = new CacheEventsNotification(sourceId, List.of(objectId));
+    stringRedisTemplate.convertAndSend(
+        CacheChannel.REAL_TIME_EVENTS.name(), objectMapper.writeValueAsString(notification));
   }
 
   protected JsonNode readJson(byte[] payload) throws Exception {

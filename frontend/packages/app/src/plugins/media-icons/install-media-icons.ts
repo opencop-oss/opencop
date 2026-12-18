@@ -3,9 +3,10 @@
 
 import { cachedImage } from "@opencop/ui";
 import { MediaIcon } from "@opencop/elements";
-import type { ContributionContext } from "@opencop/contributions";
-import { resolveMediaIcon } from "./media-icon";
-import { mediaIconMapper } from "./media-icon.mapper";
+import { translationsFrom, type PluginContributionContext } from "@opencop/contributions";
+import { createMediaIconResolver } from "./media-icon";
+import { createMediaIconMapper } from "./media-icon.mapper";
+import { MEDIA_ICON_DECODERS } from "./media-icon-decoders";
 
 /**
  * The media-icon subject: points drawn as an imported image. It contributes only
@@ -13,14 +14,19 @@ import { mediaIconMapper } from "./media-icon.mapper";
  * don't draw a media icon), so its elements get the host's generic edit. Same
  * one-context registration shape as every other subject.
  */
-export function installMediaIcons(ctx: ContributionContext): void {
+export function installMediaIcons(ctx: PluginContributionContext): void {
+    for (const bundle of translationsFrom(
+        import.meta.glob("./locales/*/*.json", { eager: true, import: "default" }),
+    ))
+        ctx.registerTranslations(bundle);
+    ctx.registerElementType(MEDIA_ICON_DECODERS);
+    // One resolver per install: its cache goes with the registrations that read it.
+    const resolve = createMediaIconResolver();
     ctx.registerElementMapper({
-        ...mediaIconMapper,
+        ...createMediaIconMapper(resolve),
         // The thumbnail is the image itself, loaded once per URL.
         preview: (element) =>
-            MediaIcon.is(element)
-                ? cachedImage(resolveMediaIcon(MediaIcon.getHref(element)).url)
-                : null,
-        textSetting: { labelKey: "mapSettings.textLabels.mediaIcon", order: 75 },
+            MediaIcon.is(element) ? cachedImage(resolve(MediaIcon.getHref(element)).url) : null,
+        textSetting: { labelKey: "media-icons:textLabels.mediaIcon" },
     });
 }

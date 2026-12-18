@@ -332,8 +332,8 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
             title={t("adminBanners.title")}
             secondaryText={isEdit ? t("adminBanners.editBanner") : t("adminBanners.addBanner")}
             onSubmit={handleSubmit}
-            submitLabel={isEdit ? t("common.save") : t("common.create")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={isEdit ? t("common:save") : t("common:create")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={isSubmitting}
             size="lg"
         >
@@ -349,7 +349,7 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
                         placeholder={t("adminBanners.name")}
                     />
                     {attempted && !form.name.trim() && (
-                        <Field.ErrorText>{t("common.fieldRequired" as never)}</Field.ErrorText>
+                        <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                     )}
                 </Field.Root>
 
@@ -376,7 +376,7 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
                             />
                         )}
                         {attempted && !isEdit && form.kind === "" && (
-                            <Field.ErrorText>{t("common.fieldRequired" as never)}</Field.ErrorText>
+                            <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                         )}
                     </Field.Root>
                     <Field.Root required invalid={attempted && form.format === ""} flex={1}>
@@ -393,7 +393,7 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
                             placeholder={t("adminBanners.formatPlaceholder")}
                         />
                         {attempted && form.format === "" && (
-                            <Field.ErrorText>{t("common.fieldRequired" as never)}</Field.ErrorText>
+                            <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                         )}
                     </Field.Root>
                     <Field.Root flex={1} invalid={attempted && !!priorityError}>
@@ -535,7 +535,7 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
                         placeholder={t("adminBanners.contentPlaceholder")}
                     />
                     {attempted && !englishEntry?.content.trim() && (
-                        <Field.ErrorText>{t("common.fieldRequired" as never)}</Field.ErrorText>
+                        <Field.ErrorText>{t("common:fieldRequired")}</Field.ErrorText>
                     )}
                     {attempted && englishEntry?.content.trim() && englishContentError && (
                         <Field.ErrorText>{englishContentError}</Field.ErrorText>
@@ -555,7 +555,7 @@ export function BannerFormDialog({ onClose, banner, serverTranslations }: Banner
                                 )}
                             </Field.Label>
                             <IconButton
-                                aria-label={t("common.delete")}
+                                aria-label={t("common:delete")}
                                 size="xs"
                                 variant="ghost"
                                 color="fg.muted"

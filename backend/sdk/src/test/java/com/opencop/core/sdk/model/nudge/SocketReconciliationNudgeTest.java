@@ -3,24 +3,31 @@
 
 package com.opencop.core.sdk.model.nudge;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class SocketReconciliationNudgeTest {
 
+  private static final String EXTENSION_ID = "sync";
+
+  private final ObjectMapper objectMapper = new ObjectMapper();
+
   @Test
-  void serializesVersionOnlyPayload() {
-    var objectMapper = new ObjectMapper();
-    var nudge = SocketReconciliationNudge.current();
+  void aNudgeIsReadBackAsItWasSentOnTheReconciliationChannel() {
+    var lifecycle = SocketReconciliationNudge.current();
+    var records = SocketReconciliationNudge.recordsChanged(EXTENSION_ID);
 
-    var json = objectMapper.writeValueAsString(nudge);
-    var roundTrip = objectMapper.readValue(json, SocketReconciliationNudge.class);
+    assertThat(roundTrip(lifecycle)).isEqualTo(lifecycle);
+    assertThat(roundTrip(records)).isEqualTo(records);
+    assertThat(lifecycle.extensionId()).isNull();
+    assertThat(records.extensionId()).isEqualTo(EXTENSION_ID);
+    assertThat(lifecycle.channel()).isEqualTo("opencop_connect_reconciliation_nudges");
+  }
 
-    assertEquals("{\"version\":1}", json);
-    assertEquals(SocketReconciliationNudge.CURRENT_VERSION, roundTrip.version());
-    assertEquals(1, SocketReconciliationNudge.current().version());
-    assertEquals("opencop_connect_reconciliation_nudges", SocketReconciliationNudge.CHANNEL);
+  private SocketReconciliationNudge roundTrip(SocketReconciliationNudge nudge) {
+    return objectMapper.readValue(
+        objectMapper.writeValueAsString(nudge), SocketReconciliationNudge.class);
   }
 }

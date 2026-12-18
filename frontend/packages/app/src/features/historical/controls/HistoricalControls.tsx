@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Badge, Box, Button, Flex, HStack, Select, Text } from "@chakra-ui/react";
-import { OcInputLabel, OcSelect, Tooltip, type SelectItem } from "@opencop/ui";
+import { OcInputLabel, OcSelect, OcTooltip, type OcSelectItem } from "@opencop/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +23,7 @@ import {
 import { HistoricalRangePicker } from "./HistoricalRangePicker";
 
 /** Source select item; `archived` drives the "Archived" badge in the dropdown. */
-type SourceItem = SelectItem & { archived: boolean };
+type SourceItem = OcSelectItem & { archived: boolean };
 
 // ---------------------------------------------------------------------------
 // Component
@@ -223,7 +223,7 @@ export function HistoricalControls(): ReactElement {
                         </HStack>
 
                         {!activated && (
-                            <Tooltip
+                            <OcTooltip
                                 content={activateDisabledReason ?? ""}
                                 disabled={!activateDisabledReason}
                                 uppercase={false}
@@ -244,7 +244,7 @@ export function HistoricalControls(): ReactElement {
                                         {t("historical.activate", "Activate")}
                                     </Button>
                                 </Box>
-                            </Tooltip>
+                            </OcTooltip>
                         )}
 
                         {/* Zoom step-back / reset controls live in the status bar

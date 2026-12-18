@@ -45,6 +45,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class DesiredOwnershipReconcilerTest {
@@ -750,23 +751,88 @@ class DesiredOwnershipReconcilerTest {
   }
 
   @Test
-  void overlappingReconcile_isSkipped() throws Exception {
+  void overlappingReconcile_isSkippedAndRunAgainOnceTheRunningPassEnds() throws Exception {
     var harness = Harness.create();
     harness.repository.put(socketSource(true, INSTANCE_ID));
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
-    harness.repository.setFindAssignedHook(new BlockingGate(entered, release)::block);
+    // Blocks after the first pass read which sources are assigned, as a pass that read just before
+    // a change committed.
+    harness.repository.setFindByIdsHook(new BlockingGate(entered, release)::block);
     var executor = Executors.newSingleThreadExecutor();
 
     try {
       var first = executor.submit(() -> harness.reconciler.reconcileOnce());
       assertTrue(entered.await(1, TimeUnit.SECONDS));
+      harness.repository.put(socketSource(OTHER_SOURCE_ID, true, INSTANCE_ID));
 
       var second = harness.reconciler.reconcileOnce();
       release.countDown();
 
       assertTrue(second.skipped());
       assertFalse(first.get(1, TimeUnit.SECONDS).skipped());
+      assertTrue(harness.manager.isLoaded(OTHER_SOURCE_ID));
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void requestsMadeDuringOnePassShareOneMorePass() throws Exception {
+    var harness = Harness.create();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var passes = new AtomicInteger();
+    var gate = new BlockingGate(entered, release);
+    harness.repository.setFindAssignedHook(
+        () -> {
+          passes.incrementAndGet();
+          gate.block();
+        });
+    var executor = Executors.newSingleThreadExecutor();
+
+    try {
+      var first = executor.submit(() -> harness.reconciler.reconcileOnce());
+      assertTrue(entered.await(1, TimeUnit.SECONDS));
+
+      harness.reconciler.reconcileOnce();
+      harness.reconciler.reconcileOnce();
+      release.countDown();
+      first.get(1, TimeUnit.SECONDS);
+
+      assertEquals(2, passes.get());
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void overlappingFullReconcile_isSkippedWithoutAnotherPass() throws Exception {
+    var harness = Harness.create();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var passes = new AtomicInteger();
+    var gate = new BlockingGate(entered, release);
+    harness.repository.setFindAssignedHook(
+        () -> {
+          passes.incrementAndGet();
+          gate.block();
+        });
+    var executor = Executors.newSingleThreadExecutor();
+
+    try {
+      var first = executor.submit(() -> harness.reconciler.reconcileOnce());
+      assertTrue(entered.await(1, TimeUnit.SECONDS));
+
+      var full =
+          harness.reconciler.reconcileOnce(DesiredOwnershipReconciler.ReconciliationMode.FULL);
+      release.countDown();
+      first.get(1, TimeUnit.SECONDS);
+
+      assertTrue(full.skipped());
+      assertEquals(1, passes.get());
     } finally {
       release.countDown();
       executor.shutdownNow();
@@ -830,7 +896,7 @@ class DesiredOwnershipReconcilerTest {
   }
 
   private static DesiredSocketSource desired(SocketDataSource source) {
-    return new DesiredSocketSource(source, Optional.empty());
+    return new DesiredSocketSource(source, Optional.empty(), List.of());
   }
 
   private record OrderedDesiredSocketSourceRepository(List<SocketDataSource> sources)

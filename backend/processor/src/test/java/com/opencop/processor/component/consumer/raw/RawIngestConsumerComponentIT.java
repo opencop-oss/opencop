@@ -20,11 +20,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.opencop.core.sdk.business.policy.event.EventPartitionKeyPolicy;
 import com.opencop.core.sdk.model.mapper.MappingError;
 import com.opencop.core.sdk.model.mapper.MappingResponse;
+import com.opencop.core.sdk.ports.gateway.broker.BrokerMessage;
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
 import com.opencop.core.sdk.ports.gateway.mapping.ingress.DecodedMappingResult;
 import com.opencop.core.sdk.technical.gateway.mapping.ingress.EventDecoderRegistry;
+import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
+import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import com.opencop.processor.business.usecase.event.MapRawToGeoHandler;
 import com.opencop.processor.component.consumer.realtime.RecordingFeatureProducer;
 import com.opencop.processor.component.support.AbstractProcessorKafkaComponentIT;
@@ -36,6 +40,7 @@ import com.opencop.processor.technical.spring.dlt.DeadLetterHeaders;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -43,9 +48,11 @@ import java.util.UUID;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.geojson.Feature;
+import org.geojson.Point;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -72,6 +79,8 @@ import org.springframework.test.annotation.DirtiesContext;
       "${opencop.messaging-broker.listeners.raw.topic}" + DLT_SUFFIX
     })
 class RawIngestConsumerComponentIT extends AbstractProcessorKafkaComponentIT {
+
+  private static final String TRACKED_OBJECT_ID = "OBJECT-1";
 
   @Autowired private KafkaTemplate<String, byte[]> kafkaTemplate;
   @Autowired private RawEventHandler<byte[]> rawEventHandler;
@@ -185,6 +194,69 @@ class RawIngestConsumerComponentIT extends AbstractProcessorKafkaComponentIT {
   }
 
   @Nested
+  class OrderingAndKeys {
+
+    @Test
+    void keysMappedObjectsBySourceAndObjectIdLikeTheValidatedTopic() throws Exception {
+      var payload = "keyed-payload".getBytes(StandardCharsets.UTF_8);
+      var sourceId = UUID.randomUUID();
+      var objectId = UUID.randomUUID();
+      var feature = trackedFeature(sourceId, TRACKED_OBJECT_ID);
+      when(eventDecoderRegistry.decodeAndMapRealTimeResult(eq(objectId), any(), eq(payload)))
+          .thenReturn(result(List.of(feature)));
+
+      kafkaTemplate.send(
+          KafkaTestRecords.byteArrayRecord(
+              topic, sourceId.toString(), payload, requiredHeaders(sourceId, objectId)));
+      kafkaTemplate.flush();
+
+      assertSame(feature, mappedProducer.awaitPublished());
+      var key = mappedProducer.publishedMessages().getFirst().key();
+      assertEquals(sourceId + ":" + TRACKED_OBJECT_ID, key);
+      assertEquals(
+          EventPartitionKeyPolicy.keyFor(OpenCopPropertiesParser.readFromFeature(feature)), key);
+    }
+
+    // Connect keys a connection's raw records by source, so they share one raw partition; this
+    // checks the other half of the guarantee: records from one partition are mapped and published
+    // in the order they were consumed, across polls, all under the object's key.
+    @Test
+    void mapsOneSourcesRecordsInConsumedOrderAcrossPolls() throws Exception {
+      var sourceId = UUID.randomUUID();
+      var trackedObjectKey = sourceId + ":" + TRACKED_OBJECT_ID;
+      var updates = List.of("first", "second", "third");
+      var features = new ArrayList<Feature>();
+      var records = new ArrayList<ProducerRecord<String, byte[]>>();
+      for (var update : updates) {
+        var payload = update.getBytes(StandardCharsets.UTF_8);
+        var objectId = UUID.randomUUID();
+        var feature = trackedFeature(sourceId, TRACKED_OBJECT_ID);
+        feature.setId(update);
+        features.add(feature);
+        when(eventDecoderRegistry.decodeAndMapRealTimeResult(eq(objectId), any(), eq(payload)))
+            .thenReturn(result(List.of(feature)));
+        records.add(
+            KafkaTestRecords.byteArrayRecord(
+                topic, sourceId.toString(), payload, requiredHeaders(sourceId, objectId)));
+      }
+
+      // The first update is mapped before the rest are published, so it is consumed in an
+      // earlier poll than the updates that follow it.
+      kafkaTemplate.send(records.getFirst());
+      kafkaTemplate.flush();
+      assertSame(features.getFirst(), mappedProducer.awaitPublished());
+      records.subList(1, records.size()).forEach(kafkaTemplate::send);
+      kafkaTemplate.flush();
+
+      assertSame(features.get(1), mappedProducer.awaitPublished());
+      assertSame(features.get(2), mappedProducer.awaitPublished());
+      assertEquals(
+          List.of(trackedObjectKey, trackedObjectKey, trackedObjectKey),
+          mappedProducer.publishedMessages().stream().map(BrokerMessage::key).toList());
+    }
+  }
+
+  @Nested
   class HeadersAndPayloadFailures {
 
     @Test
@@ -272,9 +344,9 @@ class RawIngestConsumerComponentIT extends AbstractProcessorKafkaComponentIT {
       long deadlineNanos = System.nanoTime() + Duration.ofSeconds(10).toNanos();
       while (System.nanoTime() < deadlineNanos) {
         var records = consumer.poll(Duration.ofMillis(250));
-        for (var record : records) {
-          if (expectedKey.equals(record.key())) {
-            return record;
+        for (var consumerRecord : records) {
+          if (expectedKey.equals(consumerRecord.key())) {
+            return consumerRecord;
           }
         }
       }
@@ -293,6 +365,17 @@ class RawIngestConsumerComponentIT extends AbstractProcessorKafkaComponentIT {
     var feature = new Feature();
     feature.setId(id);
     return feature;
+  }
+
+  private static Feature trackedFeature(UUID sourceId, String objectId) {
+    return OpenCopPropertiesParser.writeToFeature(
+        new OpenCopProperties.Builder()
+            .id(UUID.randomUUID())
+            .objectId(objectId)
+            .source(sourceId)
+            .kind("track")
+            .build(),
+        new Point(-100.0, 40.0));
   }
 
   private static DecodedMappingResult result(List<Feature> features) {

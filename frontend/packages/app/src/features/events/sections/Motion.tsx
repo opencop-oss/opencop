@@ -1,8 +1,8 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { HStack, Text } from "@chakra-ui/react";
-import { Card } from "../detail/Card";
+import { Text } from "@chakra-ui/react";
+import { DetailTable, type DetailTableRow } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
 
 export interface MotionProps {
@@ -15,21 +15,25 @@ export function Motion({ speed, course, heading }: MotionProps) {
     const { t } = useTranslation();
     const notApplicable = t("events.notApplicable");
     const deg = t("events.degreesUnit");
-    return (
-        <HStack>
-            <Card label={t("events.speed")}>
-                <Text>
-                    {speed != null
-                        ? `${speed.toFixed(2)} ${t("events.metersPerSecondUnit")}`
-                        : notApplicable}
-                </Text>
-            </Card>
-            <Card label={t("events.course")}>
-                <Text>{course != null ? `${course.toFixed(2)}${deg}` : notApplicable}</Text>
-            </Card>
-            <Card label={t("events.heading")}>
-                <Text>{heading != null ? `${heading.toFixed(2)}${deg}` : notApplicable}</Text>
-            </Card>
-        </HStack>
-    );
+    const format = (value: number | null | undefined, unit: string) =>
+        value != null ? `${value.toFixed(2)}${unit}` : notApplicable;
+
+    const rows: DetailTableRow[] = [
+        {
+            key: "speed",
+            label: t("events.speed"),
+            value: format(speed, ` ${t("events.metersPerSecondUnit")}`),
+        },
+        { key: "course", label: t("events.course"), value: format(course, deg) },
+        { key: "heading", label: t("events.heading"), value: format(heading, deg) },
+    ].map((row) => ({
+        ...row,
+        value: (
+            <Text color="bg.contrast" textStyle="xs">
+                {row.value}
+            </Text>
+        ),
+    }));
+
+    return <DetailTable rows={rows} dense />;
 }

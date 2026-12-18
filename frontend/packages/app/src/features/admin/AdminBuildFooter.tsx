@@ -4,6 +4,7 @@
 import { Flex, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { LicenseStatusLine } from "~/features/license/LicenseStatusLine";
 import { appMetadataQueries } from "./app-metadata.queries";
 import { formatBuildIdentity, getBuildFooterDisplayState } from "./app-metadata-state";
 
@@ -38,11 +39,17 @@ export function AdminBuildFooter() {
     } else if (isPending) {
         footerText = t("adminPanel.webBuildSummary", { webBuild });
     } else if (displayState.status === "match") {
-        footerText = t("adminPanel.versionSummary", {
-            version: displayState.version,
-            webRevision: displayState.webRevision ?? unknownLabel,
-            serverRevision: displayState.serverRevision ?? unknownLabel,
-        });
+        // Omit missing revisions on a match. Reserve "unknown" for a build with neither version nor revision.
+        const { version, webRevision, serverRevision } = displayState;
+        if (webRevision && serverRevision) {
+            footerText = t("adminPanel.versionSummary", { version, webRevision, serverRevision });
+        } else if (webRevision) {
+            footerText = t("adminPanel.versionSummaryWebOnly", { version, webRevision });
+        } else if (serverRevision) {
+            footerText = t("adminPanel.versionSummaryServerOnly", { version, serverRevision });
+        } else {
+            footerText = version;
+        }
     } else if (displayState.status === "mismatch") {
         footerText = t("adminPanel.versionMismatchSummary", {
             webBuild,
@@ -67,9 +74,11 @@ export function AdminBuildFooter() {
             rowGap={1}
             color="fg.muted"
             fontSize="xs"
-            opacity={0.6}
         >
-            <Text fontFamily="mono">{footerText}</Text>
+            <Text fontFamily="mono" opacity={0.6}>
+                {footerText}
+            </Text>
+            <LicenseStatusLine />
         </Flex>
     );
 }

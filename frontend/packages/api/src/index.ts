@@ -9,7 +9,7 @@ export type {
     JsonResponseOptions,
 } from "./client.ts";
 export { ApiError, getErrorMessage, isNonRetryableAuthError } from "./error.ts";
-export type { ApiErrorBody } from "./error.ts";
+export type { ApiErrorBody, ApiErrorDetail } from "./error.ts";
 
 export { getAppMetadata } from "./app-metadata/app-metadata.ts";
 export type {
@@ -17,6 +17,8 @@ export type {
     RuntimeFeature,
     RuntimeFeatureAudience,
     RuntimeFeatureAvailability,
+    SystemLicense,
+    SystemLicenseReason,
 } from "./app-metadata/app-metadata.ts";
 
 export { getAuditHistory } from "./audit/audit.ts";
@@ -60,8 +62,11 @@ export {
     updateRemark,
     deleteRemark,
     retrieveRemarks,
-    pushEvent,
-    uploadEventAttachment,
+    pushEvents,
+    startEventAttachmentUpload,
+    completeEventAttachmentUpload,
+    putToUploadUrl,
+    isPendingFileAttachment,
     registerEventAttachmentUrl,
     listEventAttachments,
     deleteEventAttachment,
@@ -86,6 +91,11 @@ export type {
     CreateRemarkRequest,
     UpdateRemarkRequest,
     FileAttachment,
+    PendingFileAttachment,
+    ReadyAttachment,
+    MediaStatus,
+    PlannedFile,
+    AttachmentUploadTicket,
     UrlAttachment,
     UrlAttachmentRecord,
     StreamKind,
@@ -158,6 +168,7 @@ export {
     DataSourceRoles,
     addLayersToDataSource,
     addUsersToDataSource,
+    configureConnection,
     deleteDataSource,
     deleteLayerFromDataSource,
     deleteUserFromDataSource,
@@ -175,8 +186,12 @@ export {
 } from "./data-sources/data-sources.ts";
 export type {
     AccessMode,
+    ConnectionAccessChange,
     ConnectionCreatedV2Response,
     ConnectionIntegrationRef,
+    ConnectionSettingsChange,
+    ConnectionSettingsStatus,
+    ConnectionSettingsValues,
     ConnectionSetup,
     ConnectionState,
     ConnectionStateReason,
@@ -214,7 +229,11 @@ export type {
     MapperProfileRequest,
 } from "./data-sources/profiles.ts";
 
-export { getIntegrationConnectionSetup, getIntegrations } from "./data-sources/integrations.ts";
+export {
+    getIntegrationConnectionSettings,
+    getIntegrationConnectionSetup,
+    getIntegrations,
+} from "./data-sources/integrations.ts";
 export type {
     ConnectionExtractor,
     EgressRule,
@@ -222,14 +241,27 @@ export type {
     ExtractorFieldKind,
     FramingMode,
     IntegrationCatalogEntry,
+    IntegrationConnectionSettings,
     IntegrationConnectionSetup,
     IntegrationFraming,
     MapperIngressRule,
     ProtocolSetup,
+    SettingsField,
+    SettingsFieldKind,
+    SettingsSection,
     StandardExtractorField,
     TcpIngressRule,
 } from "./data-sources/integrations.ts";
 
+export {
+    getConnectionExtensions,
+    invokeConnectionExtension,
+} from "./data-sources/connection-extensions.ts";
+export type {
+    ConnectionExtension,
+    ConnectionExtensionMethod,
+    ConnectionExtensionOperation,
+} from "./data-sources/connection-extensions.ts";
 export { TARGET_FIELD_META } from "./data-sources/mapper.model.ts";
 export type {
     CsvFormatConfig,

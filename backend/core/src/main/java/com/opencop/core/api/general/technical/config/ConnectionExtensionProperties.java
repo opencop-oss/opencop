@@ -3,12 +3,12 @@
 
 package com.opencop.core.api.general.technical.config;
 
-import com.opencop.core.api.general.business.model.connection.extension.RecordLimits;
+import com.opencop.core.sdk.business.model.integration.connection.extension.RecordLimits;
 import java.time.Duration;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** Deployment-wide bounds on what connection extensions may store. */
+/** Deployment-wide bounds on what connection extensions may store and create. */
 @ConfigurationProperties(prefix = ConnectionExtensionProperties.PREFIX)
 public class ConnectionExtensionProperties implements InitializingBean {
 
@@ -18,6 +18,8 @@ public class ConnectionExtensionProperties implements InitializingBean {
 
   private Records records = new Records();
 
+  private ObjectGroups objectGroups = new ObjectGroups();
+
   /** How long one extension's delete hook may run before the host stops waiting for it. */
   private Duration deleteHookTimeout = DEFAULT_DELETE_HOOK_TIMEOUT;
 
@@ -26,6 +28,7 @@ public class ConnectionExtensionProperties implements InitializingBean {
   public void afterPropertiesSet() {
     requirePositive(records.getMaxDocumentBytes(), "records.max-document-bytes");
     requirePositive(records.getMaxPerExtension(), "records.max-per-extension");
+    requirePositive(objectGroups.getMaxPerConnection(), "object-groups.max-per-connection");
     requirePositive(deleteHookTimeout.toMillis(), "delete-hook-timeout");
   }
 
@@ -47,6 +50,14 @@ public class ConnectionExtensionProperties implements InitializingBean {
     this.deleteHookTimeout = deleteHookTimeout;
   }
 
+  public ObjectGroups getObjectGroups() {
+    return objectGroups;
+  }
+
+  public void setObjectGroups(ObjectGroups objectGroups) {
+    this.objectGroups = objectGroups;
+  }
+
   public Records getRecords() {
     return records;
   }
@@ -58,11 +69,8 @@ public class ConnectionExtensionProperties implements InitializingBean {
   /** What one extension may store on one connection. */
   public static class Records {
 
-    private static final long DEFAULT_MAX_DOCUMENT_BYTES = 64L * 1024;
-    private static final int DEFAULT_MAX_PER_EXTENSION = 1_000;
-
-    private long maxDocumentBytes = DEFAULT_MAX_DOCUMENT_BYTES;
-    private int maxPerExtension = DEFAULT_MAX_PER_EXTENSION;
+    private long maxDocumentBytes = RecordLimits.DEFAULT.maxDocumentBytes();
+    private int maxPerExtension = RecordLimits.DEFAULT.maxRecords();
 
     public long getMaxDocumentBytes() {
       return maxDocumentBytes;
@@ -78,6 +86,22 @@ public class ConnectionExtensionProperties implements InitializingBean {
 
     public void setMaxPerExtension(int maxPerExtension) {
       this.maxPerExtension = maxPerExtension;
+    }
+  }
+
+  /** How many Object Groups one connection may have. */
+  public static class ObjectGroups {
+
+    private static final int DEFAULT_MAX_PER_CONNECTION = 1_000;
+
+    private int maxPerConnection = DEFAULT_MAX_PER_CONNECTION;
+
+    public int getMaxPerConnection() {
+      return maxPerConnection;
+    }
+
+    public void setMaxPerConnection(int maxPerConnection) {
+      this.maxPerConnection = maxPerConnection;
     }
   }
 }

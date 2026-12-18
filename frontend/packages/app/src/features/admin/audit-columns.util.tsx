@@ -4,7 +4,7 @@
 import { HStack, Text } from "@chakra-ui/react";
 import type { ColumnDef, ColumnMeta } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
-import { formatDateMilitary } from "~/date.util";
+import { formatDateMilitary } from "@opencop/utils";
 import { LastEventInfoTooltip } from "~/features/drawers/LastEventInfoTooltip";
 import type { LastEventSubject } from "~/features/drawers/LastEventInfoTooltip";
 import { sortByIsoTimestamp } from "./sort-by-iso-timestamp.util";
@@ -18,7 +18,7 @@ export interface AuditRow {
 
 type AuditColumn<T> = ColumnDef<T, string | null | undefined>;
 
-type AuditLabelKey = "common.createdAt" | "common.updatedAt" | "common.lastEventAt";
+type AuditLabelKey = "common:createdAt" | "common:updatedAt" | "common:lastEventAt";
 
 /**
  * The Created At / Last Updated / Last Event columns shared by the resource tables, in display
@@ -60,11 +60,11 @@ export function auditColumns<T extends AuditRow>(
         }) satisfies AuditColumn<T>;
 
     return [
-        timestampColumn("createdAt", "common.createdAt", undefined, createdAtFilterDef),
-        timestampColumn("updatedAt", "common.updatedAt"),
-        timestampColumn("lastEventAt", "common.lastEventAt", () => (
+        timestampColumn("createdAt", "common:createdAt", undefined, createdAtFilterDef),
+        timestampColumn("updatedAt", "common:updatedAt"),
+        timestampColumn("lastEventAt", "common:lastEventAt", () => (
             <HStack gap={1}>
-                <Text color="fg.muted">{t("common.lastEventAt")}</Text>
+                <Text color="fg.muted">{t("common:lastEventAt")}</Text>
                 <LastEventInfoTooltip subject={lastEventSubject} />
             </HStack>
         )),

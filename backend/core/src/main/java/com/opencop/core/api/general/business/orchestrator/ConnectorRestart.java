@@ -3,10 +3,11 @@
 
 package com.opencop.core.api.general.business.orchestrator;
 
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.sdk.model.datasource.RuntimeStatus;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.gateway.api.SourceRestartEpochWriter;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationReader;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
 import jakarta.annotation.Nullable;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,14 +34,14 @@ public class ConnectorRestart {
   private static final Duration DEFAULT_OBSERVATION_POLL = Duration.ofMillis(200);
 
   private final SourceRestartEpochWriter restartEpochWriter;
-  private final SocketReconciliationNudgePublisher nudgePublisher;
+  private final NudgePublisher nudgePublisher;
   @Nullable private final SourceRuntimeObservationReader sourceRuntimeObservationReader;
   private final Duration observationWait;
   private final Duration observationPoll;
 
   public ConnectorRestart(
       SourceRestartEpochWriter restartEpochWriter,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       @Nullable SourceRuntimeObservationReader sourceRuntimeObservationReader) {
     this(
         restartEpochWriter,
@@ -52,7 +53,7 @@ public class ConnectorRestart {
 
   public ConnectorRestart(
       SourceRestartEpochWriter restartEpochWriter,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       @Nullable SourceRuntimeObservationReader sourceRuntimeObservationReader,
       Duration observationWait,
       Duration observationPoll) {
@@ -109,7 +110,7 @@ public class ConnectorRestart {
    */
   public void applyAndObserve(PendingRestart restart) {
     try {
-      nudgePublisher.requestReconciliation();
+      nudgePublisher.publish(SocketReconciliationNudge.current());
     } catch (Exception e) {
       log.warn(
           "Restart epoch {} for source {} was persisted, but Postgres reconciliation nudge failed: {}",

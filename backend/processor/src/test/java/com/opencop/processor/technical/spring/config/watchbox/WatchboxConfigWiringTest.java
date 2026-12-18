@@ -6,12 +6,14 @@ package com.opencop.processor.technical.spring.config.watchbox;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.SOURCE_ID;
 import static com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport.WATCHBOX_ID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 import com.opencop.core.sdk.model.watchbox.WatchboxAlertEvent;
 import com.opencop.core.sdk.ports.gateway.api.WatchboxDetectionHeartbeatWriter;
 import com.opencop.core.sdk.ports.gateway.cache.CachePublisher;
 import com.opencop.core.sdk.technical.gateway.api.PostgresWatchboxDetectionHeartbeatRepository;
+import com.opencop.core.sdk.technical.leadership.LeadershipAutoConfiguration;
+import com.opencop.core.sdk.technical.leadership.LeadershipCoordinator;
+import com.opencop.core.sdk.technical.leadership.StaticLeadership;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
@@ -24,6 +26,7 @@ import com.opencop.processor.technical.gateway.db.watchbox.WatchboxAlertOutboxDr
 import com.opencop.processor.technical.gateway.db.watchbox.WatchboxPostgresTestSupport;
 import com.opencop.processor.technical.gateway.db.watchbox.WatchboxRetentionCleanupScheduler;
 import com.opencop.processor.technical.observability.ProcessorMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.nio.charset.StandardCharsets;
@@ -41,9 +44,10 @@ import org.geojson.Point;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -121,15 +125,24 @@ class WatchboxConfigWiringTest {
     var published = new CopyOnWriteArrayList<WatchboxAlertEvent>();
 
     new ApplicationContextRunner()
+        .withInitializer(
+            context -> {
+              // Hermetic: only the shipped application.yml and this test's values; no leadership or
+              // other setting from the developer's shell or JVM system properties leaks in.
+              var sources = context.getEnvironment().getPropertySources();
+              sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+              sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+            })
         .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withConfiguration(AutoConfigurations.of(LeadershipAutoConfiguration.class))
         .withUserConfiguration(WatchboxStateConfig.class, WatchboxPipelineConfig.class)
         .withBean(JdbcTemplate.class, () -> jdbc)
         .withBean(NamedParameterJdbcTemplate.class, () -> new NamedParameterJdbcTemplate(jdbc))
         .withBean(
             PlatformTransactionManager.class, () -> new DataSourceTransactionManager(dataSource))
         .withBean(ProcessorMetrics.class, () -> new ProcessorMetrics(new SimpleMeterRegistry()))
+        .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
         .withBean(Clock.class, Clock::systemUTC)
-        .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
         .withBean(CachePublisher.class, () -> (CachePublisher<WatchboxAlertEvent>) published::add)
         .withBean(ObjectMapper.class, ObjectMapper::new)
         .withPropertyValues(
@@ -160,6 +173,13 @@ class WatchboxConfigWiringTest {
               assertThat(alertProperties.getDrain().getBatchSize()).isEqualTo(128);
               assertThat(alertProperties.getDrain().getPollInterval())
                   .isEqualTo(Duration.ofSeconds(30));
+
+              // Leadership comes from the shipped application.yml: role processor in the default
+              // static mode, granted during startup, so the GC arms below are admitted.
+              var leadership = context.getBean(LeadershipCoordinator.class);
+              assertThat(leadership).isInstanceOf(StaticLeadership.class);
+              assertThat(leadership.role().name()).isEqualTo("processor");
+              assertThat(leadership.isLeader()).isTrue();
 
               // The production heartbeat writer, not a test double.
               assertThat(context.getBean(WatchboxDetectionHeartbeatWriter.class))

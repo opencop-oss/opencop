@@ -47,7 +47,7 @@ export function DataSourceAccessModeStatus({
             )}
             {capability?.retryable && onRetryCapability && (
                 <Button type="button" size="xs" variant="ghost" onClick={onRetryCapability}>
-                    {t("common.retry")}
+                    {t("common:retry")}
                 </Button>
             )}
         </HStack>

@@ -3,11 +3,13 @@
 
 package com.opencop.core.api.general.business.policy.connection;
 
+import com.opencop.core.api.general.business.model.connection.ConnectionMetadata;
 import com.opencop.core.api.general.business.model.integrationcatalog.IntegrationIdentity;
 import com.opencop.core.api.general.ports.usecase.connection.ConnectionExceptionCodes;
 import com.opencop.core.api.general.ports.usecase.connection.ConnectionManagementException;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.business.model.integration.connection.mapping.ConnectionMappingDeclaration;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,21 +60,16 @@ public final class ConnectionIntegrationReferencePolicy {
   }
 
   /**
-   * Requires the connection to still bind to the integration an extension was invoked for. One
-   * moved to another integration since no longer offers that integration's extensions, so it is
-   * answered as that integration being unavailable to it; a newer schema version of the same
-   * integration still is.
-   *
-   * @param current the integration the connection binds to now, or null for none
+   * How a write is refused once the connection no longer binds to the integration an extension was
+   * invoked for: a connection moved to another integration no longer offers that integration's
+   * extensions, so it is answered as that integration being unavailable to it.
    */
-  public static void assertStillBound(
-      IntegrationConnectionSchemaReference current, IntegrationConnectionSchemaReference invoked) {
-    if (!bindsTo(current, invoked.integrationId())) {
-      throw new ConnectionManagementException(
-          ConnectionExceptionCodes.INTEGRATION_UNAVAILABLE,
-          invoked.integrationId(),
-          invoked.schemaVersion());
-    }
+  public static ConnectionManagementException unavailableTo(
+      IntegrationConnectionSchemaReference invoked) {
+    return new ConnectionManagementException(
+        ConnectionExceptionCodes.INTEGRATION_UNAVAILABLE,
+        invoked.integrationId(),
+        invoked.schemaVersion());
   }
 
   /**
@@ -82,6 +79,15 @@ public final class ConnectionIntegrationReferencePolicy {
    */
   public static boolean bindsTo(IntegrationConnectionSchemaReference current, UUID integrationId) {
     return current != null && current.integrationId().equals(integrationId);
+  }
+
+  /**
+   * The integration a stored connection binds to. Startup binds every connection stored without one
+   * to Native, so one always does.
+   */
+  public static IntegrationConnectionSchemaReference requireBound(ConnectionMetadata connection) {
+    return Objects.requireNonNull(
+        connection.integration(), () -> "Connection " + connection.id() + " names no integration");
   }
 
   /** Requires the schema version to declare a mapping for the connection's transport. */

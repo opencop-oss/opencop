@@ -15,14 +15,17 @@ import {
     deleteBroadcastEvent,
     patchSourceBroadcastEvent,
     deleteSourceBroadcastEvent,
-    pushEvent,
+    pushEvents,
     type HistoryParams,
     retrieveRemarks,
     updateRemark,
     addRemark,
     deleteRemark,
     listEventAttachments,
-    uploadEventAttachment,
+    startEventAttachmentUpload,
+    completeEventAttachmentUpload,
+    putToUploadUrl,
+    isPendingFileAttachment,
     registerEventAttachmentUrl,
     deleteEventAttachment,
     type FileAttachment,
@@ -34,9 +37,16 @@ import {
 } from "@opencop/api";
 import type { ElementRef, PartialOCFeature } from "@opencop/elements";
 import { createThumbnail } from "@opencop/ui";
-import { sortBy } from "lodash";
+import { noop, sortBy } from "lodash";
 
 const DETAIL_REFRESH_MS = 10_000;
+// Nothing pushes attachment changes, so polling surfaces other users' uploads and auto-attached
+// streams. Own uploads/deletes invalidate immediately, so this only bounds cross-user staleness.
+const ATTACHMENTS_REFRESH_MS = 60_000;
+// Uploads in flight change to ready within seconds, so other viewers poll faster until they do.
+const PENDING_REFRESH_MS = 5_000;
+/** Server cap for browser-made thumbnails; a larger one is skipped rather than failing the upload. */
+const THUMBNAIL_MAX_BYTES = 1024 * 1024;
 
 export const RTSP_KLV_EVENT_KIND = "rtsp.klv.v1" as const;
 
@@ -125,8 +135,11 @@ export const eventQueries = {
             queryFn: ({ signal }) => listEventAttachments(sourceId, objectId, { signal }),
             enabled:
                 !!sourceId && !!objectId && sourceId !== "local" && !objectId.startsWith("local:"),
-            staleTime: DETAIL_REFRESH_MS,
-            refetchInterval: DETAIL_REFRESH_MS,
+            staleTime: ATTACHMENTS_REFRESH_MS,
+            refetchInterval: (query) =>
+                query.state.data?.some(isPendingFileAttachment)
+                    ? PENDING_REFRESH_MS
+                    : ATTACHMENTS_REFRESH_MS,
         }),
 };
 
@@ -225,11 +238,16 @@ export const eventMutations = {
                 },
             }),
     },
-    push: () =>
+    pushBatch: () =>
         mutationOptions({
-            mutationKey: [...eventQueries.all, "push"],
-            mutationFn: ({ sourceId, feature }: { sourceId: string; feature: PartialOCFeature }) =>
-                pushEvent(sourceId, feature),
+            mutationKey: [...eventQueries.all, "pushBatch"],
+            mutationFn: ({
+                sourceId,
+                features,
+            }: {
+                sourceId: string;
+                features: readonly PartialOCFeature[];
+            }) => pushEvents(sourceId, features),
         }),
     attachments: {
         upload: (queryClient: QueryClient) =>
@@ -244,18 +262,60 @@ export const eventMutations = {
                     objectId: string;
                     file: File;
                 }): Promise<FileAttachment> => {
-                    const thumbnail = await createThumbnail(file);
-                    return uploadEventAttachment(
-                        sourceId,
-                        objectId,
-                        file,
-                        thumbnail ? [thumbnail] : [],
-                    );
+                    const canThumbnail =
+                        file.type.startsWith("image/") || file.type.startsWith("video/");
+                    const created = canThumbnail ? await createThumbnail(file) : null;
+                    const thumbnail =
+                        created && created.size <= THUMBNAIL_MAX_BYTES ? created : null;
+
+                    const ticket = await startEventAttachmentUpload(sourceId, objectId, {
+                        filename: file.name,
+                        sizeBytes: file.size,
+                        thumbnail: thumbnail
+                            ? { filename: thumbnail.name, sizeBytes: thumbnail.size }
+                            : undefined,
+                    });
+                    // Show it as processing while the bytes go to storage.
+                    void queryClient.invalidateQueries({
+                        queryKey: eventQueries.allAttachments(sourceId, objectId).queryKey,
+                    });
+
+                    // One failed PUT cancels the other, so nothing is still uploading once the
+                    // attachment is deleted below.
+                    const abort = new AbortController();
+                    const put = (url: string, body: Blob, contentType: string) =>
+                        putToUploadUrl(url, body, contentType, { signal: abort.signal }).catch(
+                            (error: unknown) => {
+                                abort.abort();
+                                throw error;
+                            },
+                        );
+                    const outcomes = await Promise.allSettled([
+                        put(ticket.uploadUrl, file, ticket.contentType),
+                        ticket.thumbnail && thumbnail
+                            ? put(
+                                  ticket.thumbnail.uploadUrl,
+                                  thumbnail,
+                                  ticket.thumbnail.contentType,
+                              )
+                            : undefined,
+                    ]);
+                    const failed = outcomes.find((outcome) => outcome.status === "rejected");
+                    if (failed) {
+                        // Don't leave a "Processing…" card behind for an upload that never arrived.
+                        await deleteEventAttachment(sourceId, objectId, ticket.id).catch(noop);
+                        throw failed.reason;
+                    }
+                    // A failure here leaves the row UPLOADING for the server's abandoned-upload sweep.
+                    return completeEventAttachmentUpload(sourceId, objectId, ticket.id);
                 },
                 onSuccess: (data, { sourceId, objectId }) => {
                     queryClient.setQueryData<EventAttachment[]>(
                         [...eventQueries.resource({ sourceId, objectId }), "attachments"],
-                        (old) => (old ? [...old, data] : [data]),
+                        (old) => [
+                            ...(old ?? []).filter((a) => a.record.id !== data.record.id),
+                            data,
+                        ],
                     );
                 },
                 onSettled: (_data, _error, { sourceId, objectId }) => {

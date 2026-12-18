@@ -4,6 +4,7 @@
 package com.opencop.processor.simulation;
 
 import com.opencop.core.sdk.ports.gateway.broker.MessageBrokerProducer;
+import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaNaming;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.KafkaProducer;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
@@ -39,7 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 @ContextConfiguration(classes = SimulationConfig.class)
 class HistoricalSimulationTest {
 
-  private static final String TOPIC = "opencop.event.external.raw";
+  private static final String TOPIC = KafkaNaming.RAW_TOPIC;
   private static final UUID DEFAULT_SOURCE_ID =
       UUID.fromString("00000000-0000-0000-0000-000000000000");
   private static final int ROUND_SCALE = 6;

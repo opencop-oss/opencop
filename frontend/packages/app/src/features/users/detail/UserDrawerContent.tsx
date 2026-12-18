@@ -1,11 +1,11 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Badge, Box, Flex } from "@chakra-ui/react";
+import { Box, Flex, Status } from "@chakra-ui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { User } from "@opencop/api";
-import { DetailTable, DrawerSideNavLayout } from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
+import { DrawerSideNavLayout, FieldGroups } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaLayerGroup, FaServer } from "react-icons/fa";
@@ -30,26 +30,34 @@ export function UserDrawerContent({ user }: UserDrawerContentProps): ReactElemen
 
     const { mutate: toggleAdmin, isPending } = useMutation(userMutations.updateAdmin(queryClient));
 
-    const statusBadge = user.active ? (
-        <Badge colorPalette="green">{t("adminUsers.active")}</Badge>
-    ) : (
-        <Badge colorPalette="gray" variant="subtle">
-            {t("adminUsers.inactive")}
-        </Badge>
+    const status = (
+        <Status.Root colorPalette={user.active ? "green" : "gray"}>
+            <Status.Indicator />
+            {user.active ? t("adminUsers.active") : t("adminUsers.inactive")}
+        </Status.Root>
     );
 
-    const rows = [
-        { key: "username", label: t("adminUsers.username"), value: user.username },
-        { key: "email", label: t("adminUsers.email"), value: user.email },
-        { key: "status", label: t("adminUsers.status"), value: statusBadge },
+    const details: DetailTableRow[] = [
+        { key: "username", label: t("admin.username"), value: user.username },
+        { key: "email", label: t("adminUsers.drawer.email"), value: user.email },
+        { key: "status", label: t("common:status"), value: status },
+    ];
+    const activity: DetailTableRow[] = [
         {
             key: "createdAt",
-            label: t("adminUsers.createdAt"),
+            label: t("common:createdAt"),
             value: user.createdAt ? formatDateOnly(user.createdAt, timezone) : "-",
         },
     ];
 
-    const essentials = <DetailTable rows={rows} compact />;
+    const essentials = (
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows: details },
+                { key: "activity", title: t("drawerSections.group.activity"), rows: activity },
+            ]}
+        />
+    );
 
     const sections: DrawerSideNavSection[] = [
         createOverviewSection(t, essentials, t("drawerSections.entity.user")),

@@ -3,7 +3,7 @@
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { ApiError, getGeocoders, searchGeocoder, type GeocodedPlace } from "@opencop/api";
-import { TRADITIONAL_CHINESE_TAG } from "~/i18n/locale.util";
+import { TRADITIONAL_CHINESE_TAG } from "@opencop/utils";
 import { toTraditionalDisplay } from "./chinese-script.util";
 
 /** Shorter than this and the results are just noise. */

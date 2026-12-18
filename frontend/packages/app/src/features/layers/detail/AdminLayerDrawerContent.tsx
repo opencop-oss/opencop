@@ -2,25 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { LayerInfo } from "@opencop/api";
+import { Status } from "@chakra-ui/react";
 import { startCase } from "lodash";
-import { DetailTable, DrawerSideNavLayout, useDefaultVisibleRow } from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { DrawerSideNavLayout, FieldGroups } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import { useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaArchive, FaCopy, FaDownload, FaPencilAlt, FaServer, FaUpload } from "react-icons/fa";
 import { TbUserFilled, TbUsers } from "react-icons/tb";
-import { formatDateMilitary } from "~/date.util";
+import { formatDateMilitary } from "@opencop/utils";
 import { useUserTimezone } from "~/features/preferences/use-user-timezone.hook";
 import { DrawerToolbarButton } from "~/features/drawers/DrawerToolbarButton";
 import { createOverviewSection } from "~/features/drawers/relation-section.util";
 import { useAuditHistorySection } from "~/features/drawers/use-audit-history-section.hook";
 import { useAuditRows } from "~/features/drawers/use-audit-rows.hook";
 import { useViewMode } from "~/features/drawers/use-view-mode.hook";
+import { useMapVisibilityRow } from "~/features/drawers/use-map-visibility-row.hook";
 import type { AdminLayerModalState } from "../AdminLayerDrawer";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { TypeIndicator } from "~/features/layers/TypeIndicator";
-import { layerMutations } from "../layers.queries";
 import { useUserLabel } from "~/features/users/use-user-label.hook";
 import { AdminLayerEditContent } from "./AdminLayerEditContent";
 import { LayerMembersSection } from "./LayerMembersSection";
@@ -42,13 +42,21 @@ const LAYER_STATUS_KEYS = {
     ARCHIVED: "adminLayers.statusArchived",
 } as const;
 
+/** The status square's colour per lifecycle state; an unmapped state reads as gray. */
+const LAYER_STATUS_PALETTES = {
+    ACTIVE: "green",
+    PENDING_MERGE: "orange",
+    MERGE_SOURCE_LOCKED: "orange",
+    MERGE_FAILED: "red",
+    ARCHIVED: "gray",
+} as const satisfies Record<keyof typeof LAYER_STATUS_KEYS, string>;
+
 export function AdminLayerDrawerContent({
     layer,
     onOpenModal,
 }: AdminLayerDrawerContentProps): ReactElement {
     const { t } = useTranslation();
     const timezone = useUserTimezone();
-    const queryClient = useQueryClient();
     const { mode, toView, toEdit } = useViewMode();
     const editing = mode === "edit";
     // Locked while the members section's bulk change-role panel is open.
@@ -56,7 +64,6 @@ export function AdminLayerDrawerContent({
     const isArchived = layer.archivedAt != null;
     // The admin list populates lifecycleState (e.g. "ACTIVE"); status is the fallback.
     const layerStatus = layer.lifecycleState ?? layer.status;
-    const { mutate: patchLayer } = useMutation(layerMutations.patch(queryClient));
 
     // Localize the status value; unmapped/unexpected states fall back to a humanized string.
     const statusLabel = useMemo(() => {
@@ -70,14 +77,9 @@ export function AdminLayerDrawerContent({
 
     const auditRows = useAuditRows(layer, timezone, "layer");
 
-    // No role check needed — this drawer is reachable only via the admin-guarded route.
-    const defaultVisibleRow = useDefaultVisibleRow({
-        checked: layer.defaultVisible,
-        disabled: isArchived,
-        onCheckedChange: (checked) => patchLayer({ id: layer.id, defaultVisible: checked }),
-    });
+    const mapVisibilityRow = useMapVisibilityRow(layer.defaultVisible);
 
-    const rows = [
+    const details: DetailTableRow[] = [
         {
             key: "name",
             label: t("adminLayers.name"),
@@ -91,8 +93,28 @@ export function AdminLayerDrawerContent({
         {
             key: "status",
             label: t("adminLayers.status"),
-            value: statusLabel,
+            value: layerStatus ? (
+                <Status.Root
+                    colorPalette={
+                        Object.hasOwn(LAYER_STATUS_PALETTES, layerStatus)
+                            ? LAYER_STATUS_PALETTES[
+                                  layerStatus as keyof typeof LAYER_STATUS_PALETTES
+                              ]
+                            : "gray"
+                    }
+                >
+                    <Status.Indicator />
+                    {statusLabel}
+                </Status.Root>
+            ) : (
+                statusLabel
+            ),
         },
+        ...(layer.description
+            ? [{ key: "description", label: t("common:description"), value: layer.description }]
+            : []),
+    ];
+    const activity: DetailTableRow[] = [
         ...auditRows,
         ...(isArchived
             ? [
@@ -110,13 +132,21 @@ export function AdminLayerDrawerContent({
                   },
               ]
             : []),
-        defaultVisibleRow,
-        ...(layer.description
-            ? [{ key: "description", label: t("common.description"), value: layer.description }]
-            : []),
     ];
 
-    const essentials = <DetailTable rows={rows} compact />;
+    const essentials = (
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows: details },
+                {
+                    key: "configuration",
+                    title: t("drawerSections.group.configuration"),
+                    rows: [mapVisibilityRow],
+                },
+                { key: "activity", title: t("drawerSections.group.activity"), rows: activity },
+            ]}
+        />
+    );
 
     const auditSection = useAuditHistorySection("LAYER", layer.id);
 
@@ -188,7 +218,7 @@ export function AdminLayerDrawerContent({
                             onClick={() => onOpenModal({ type: "duplicateLayer", layer })}
                         />
                         <DrawerToolbarButton
-                            label={t("common.export")}
+                            label={t("common:export")}
                             icon={<FaDownload />}
                             onClick={() =>
                                 onOpenModal({
@@ -198,7 +228,7 @@ export function AdminLayerDrawerContent({
                             }
                         />
                         <DrawerToolbarButton
-                            label={t("common.archive")}
+                            label={t("common:archive")}
                             icon={<FaArchive />}
                             onClick={() => onOpenModal({ type: "deleteLayer", layer })}
                         />

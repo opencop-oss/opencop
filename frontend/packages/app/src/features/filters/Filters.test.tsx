@@ -10,6 +10,7 @@ import { layerQueries } from "~/features/layers/layers.queries";
 import { defaultMapSettings, useMapSettingsStore } from "~/features/map/map-settings.store";
 import { Filters } from "./Filters";
 import { useFilterPanelStore } from "./filter-panel.store";
+import { usePanelSectionsStore } from "~/features/mapbar/panel-sections.store";
 
 const LAYER_ID = "layer-a";
 const DATA_SOURCE_ID = "source-a";
@@ -97,14 +98,17 @@ function renderWithGroup() {
 }
 
 function getSectionVisibilityOptions(sectionName: string) {
-    const sortButton = screen.getByRole("button", { name: `Sort by ${sectionName}` });
-    const sectionActions = sortButton.parentElement;
-    if (!sectionActions) throw new Error(`Missing actions for ${sectionName}`);
-    return within(sectionActions).getByRole("button", { name: "Visibility options" });
+    const toggle = screen.getByRole("button", {
+        name: new RegExp(`toggle ${sectionName} section`, "i"),
+    });
+    const header = toggle.closest<HTMLElement>("[data-section-header]");
+    if (!header) throw new Error(`Missing header for ${sectionName}`);
+    return within(header).getByRole("button", { name: "Visibility options" });
 }
 
 beforeEach(() => {
     useFilterPanelStore.setState(useFilterPanelStore.getInitialState(), true);
+    usePanelSectionsStore.setState({ open: {} });
     useMapSettingsStore.setState({ ...defaultMapSettings });
 });
 
@@ -232,8 +236,8 @@ describe("Filters — pinned", () => {
         useFilterPanelStore.setState({
             pinnedSources: [LAYER_ID, DATA_SOURCE_ID],
             visibilityFilter: "pinned",
-            expandedSections: { "data-sources": true },
         });
+        usePanelSectionsStore.setState({ open: { "filters:data-sources": true } });
         renderWithMore();
 
         expect(screen.getByRole("group", { name: "Layer A" })).toBeInTheDocument();
@@ -246,8 +250,8 @@ describe("Filters — pinned", () => {
         useFilterPanelStore.setState({
             pinnedSources: [DATA_SOURCE_B_ID],
             dataSourceSortOrder: "name-asc",
-            expandedSections: { "data-sources": true },
         });
+        usePanelSectionsStore.setState({ open: { "filters:data-sources": true } });
         renderWithMore();
 
         const names = screen
@@ -282,7 +286,7 @@ describe("Filters — pinned", () => {
         renderFilters();
 
         expect(screen.getAllByText(/nothing pinned yet/i).length).toBeGreaterThan(0);
-        expect(screen.getByRole("button", { name: "Sort by Layers" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Sort Layers: unsorted" })).toBeDisabled();
     });
 
     it("reorders a pinned layer instead of duplicating it", async () => {

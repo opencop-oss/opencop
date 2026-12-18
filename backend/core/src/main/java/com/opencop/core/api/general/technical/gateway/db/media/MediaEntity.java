@@ -5,6 +5,7 @@ package com.opencop.core.api.general.technical.gateway.db.media;
 
 import com.opencop.core.sdk.model.media.MediaAttributes;
 import com.opencop.core.sdk.model.media.MediaContentType;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.technical.gateway.db.media.MediaAttachmentEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -66,6 +67,10 @@ public class MediaEntity implements Persistable<UUID> {
 
   @Column(name = "thumbnail_of")
   private UUID thumbnailOf;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private MediaStatus status;
 
   public MediaEntity() {}
 
@@ -151,5 +156,13 @@ public class MediaEntity implements Persistable<UUID> {
 
   public void setThumbnailOf(UUID thumbnailOf) {
     this.thumbnailOf = thumbnailOf;
+  }
+
+  public MediaStatus getStatus() {
+    return status;
+  }
+
+  public void setStatus(MediaStatus status) {
+    this.status = status;
   }
 }

@@ -12,7 +12,7 @@ import type { LayerRole, LayerUser, User } from "@opencop/api";
 import {
     BaseDialog,
     DialogActions,
-    DialogHeader,
+    OcDialogHeader,
     OcSelect,
     clickableRoleColumn,
     roleColumn,
@@ -287,7 +287,7 @@ export function LayerMembersSection({
             />
             {roleEdit && (
                 <BaseDialog open onClose={() => setRoleEdit(null)} size="sm">
-                    <DialogHeader
+                    <OcDialogHeader
                         title={t("adminDialogs.changeRoleTitle", {
                             entity: t("drawerSections.entity.layer"),
                         })}
@@ -319,8 +319,8 @@ export function LayerMembersSection({
                     </Box>
                     <DialogActions
                         actionType="button"
-                        actionLabel={t("common.apply")}
-                        cancelLabel={t("common.cancel")}
+                        actionLabel={t("common:apply")}
+                        cancelLabel={t("common:cancel")}
                         disabled={
                             pendingRole === "" ||
                             pendingRole === roleEdit.current ||

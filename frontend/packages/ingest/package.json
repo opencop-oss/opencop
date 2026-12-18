@@ -1,0 +1,11 @@
+{
+    "name": "@opencop/ingest",
+    "version": "0.7.0-dev",
+    "private": true,
+    "license": "Apache-2.0",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./provider": "./src/provider.ts"
+    }
+}

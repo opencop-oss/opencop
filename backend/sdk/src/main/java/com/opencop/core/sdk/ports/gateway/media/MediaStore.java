@@ -3,6 +3,8 @@
 
 package com.opencop.core.sdk.ports.gateway.media;
 
+import com.opencop.core.sdk.model.media.MediaDelivery;
+
 /**
  * Abstracts media storage operations: upload, resolve (generate client-accessible URLs), and
  * delete.
@@ -30,10 +32,22 @@ public interface MediaStore {
   /**
    * Generates a read-only pre-signed URL for the given blob key.
    *
+   * <p>Repeated calls within half the URL's lifetime return the identical URL.
+   *
    * @param blobKey the full blob storage path (e.g., "media/2026/03/12/{uuid}/icon.png")
+   * @param delivery whether the browser renders or downloads the file, and how long the URL lives
    * @return a pre-signed URL string with time-limited read access
    */
-  String resolve(String blobKey);
+  String resolve(String blobKey, MediaDelivery delivery);
+
+  /**
+   * Generates a short-lived URL a browser can {@code PUT} the blob's bytes to. It can create the
+   * blob once; it can't read it, overwrite it, or reach any other blob.
+   *
+   * @param blobKey the full blob storage path
+   * @return a pre-signed URL string with time-limited create access
+   */
+  String signUpload(String blobKey);
 
   /**
    * Uploads a file to blob storage in the media container.

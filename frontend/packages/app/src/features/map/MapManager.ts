@@ -7,6 +7,7 @@ import type { ElementActions, ElementStore } from "@opencop/ingest";
 import { WebMercatorViewport, type MapViewState, type PickingInfo } from "@deck.gl/core";
 import {
     Element,
+    ELEMENT_STORE_ID,
     type ElementRef,
     parseElementKey,
     toElementRef,
@@ -30,10 +31,14 @@ import type {
     InteractionRuntime,
 } from "./interaction-runtime/contract";
 import { useMapStore } from "./core/map.store";
-import { useWatchboxPanelStore } from "../watchbox/watchbox-panel.store";
-import { primitiveId } from "@opencop/scene";
-import { codec, type PrimitiveRef } from "./scene-binding/ref-codec";
-import { WATCHBOX_DRAFT_KEY, WATCHBOX_STORE_ID } from "../watchbox/watchbox.store";
+import {
+    isHiddenByGroup,
+    NO_HIDDEN_OBJECTS,
+    type HiddenObjectGroups,
+} from "~/features/filters/HiddenObjectGroups";
+import type { PickedRef } from "@opencop/contributions";
+import { hoveringPickable, subscribeHover } from "./hover-responses";
+import { codec, primitiveId, type PrimitiveRef } from "@opencop/scene";
 
 export type DeckMetrics = {
     fps: number;
@@ -127,6 +132,7 @@ export class MapManager {
     private static readonly logger = Logger.get("map");
 
     private readonly elementStore: ElementStore;
+    private readonly hidden: HiddenObjectGroups | undefined;
     /** Element mutations, routed through the sources that own them (local elements through `LocalSource`). */
     private readonly actions: ElementActions;
 
@@ -146,9 +152,14 @@ export class MapManager {
         listener: (ev: MapEventType[keyof MapEventType]) => void;
     }[] = [];
 
-    constructor(elementStore: ElementStore, actions: ElementActions) {
+    /**
+     * @param hidden The objects the user hid by hiding an Object Group. A pick that does not go
+     *   through the map's GPU filter skips them.
+     */
+    constructor(elementStore: ElementStore, actions: ElementActions, hidden?: HiddenObjectGroups) {
         this.elementStore = elementStore;
         this.actions = actions;
+        this.hidden = hidden;
         this.deckListeners = {
             onHover: new Set(),
             onClick: new Set(),
@@ -171,15 +182,16 @@ export class MapManager {
         this.mapListenerCleanups.forEach((cleanup) => cleanup());
         this.mapListenerCleanups.length = 0;
         // Reset stores so overlay components clear on unmount.
-        const { resetSelection, resetHover, resetTerrain } = useMapStore.getState();
+        const { selected, resetSelection, resetHover, resetTerrain } = useMapStore.getState();
+        const hadSelection = selected !== null;
         resetSelection();
         resetHover();
         resetTerrain();
         this.hoverClearPending = false;
         useStackedObjectSelectionStore.getState().dismiss();
         clearAreaSelection();
-        useWatchboxPanelStore.getState().select(null);
-        useWatchboxPanelStore.getState().hover(null);
+        // A teardown is a dismissal even with nothing selected.
+        if (!hadSelection) useMapStore.getState().recordSelectionAct({ kind: "dismissed" });
 
         // Drop the bound instances so a disposed manager can't touch a dead map.
         this.map = undefined;
@@ -455,12 +467,16 @@ export class MapManager {
 
     /**
      * Returns all elements that have at least one vertex inside the given
-     * closed polygon, expressed as lng/lat vertex pairs.
+     * closed polygon, expressed as lng/lat vertex pairs. An object an Object Group
+     * the user hid holds is not returned: this walks the store rather than the
+     * drawn scene, so the map's own filtering does not reach it.
      */
     pickInsidePolygon(lngLatVertices: readonly [number, number][]): Element[] {
         const polygon = turf.polygon([[...lngLatVertices, lngLatVertices[0]]]);
+        const hidden = this.hidden?.get() ?? NO_HIDDEN_OBJECTS;
         const results: Element[] = [];
         for (const el of this.elementStore.getAll()) {
+            if (isHiddenByGroup(el, hidden)) continue;
             try {
                 const allPos = el.geometry.getAllPos();
                 const dim = el.geometry.dim;
@@ -481,11 +497,14 @@ export class MapManager {
     /**
      * Geometric fallback pick: test if a lng/lat point falls inside any
      * polygon/multipolygon element. Catches clicks on non-pickable labels
-     * sitting on top of features where deck.gl picking misses.
+     * sitting on top of features where deck.gl picking misses. Skips an object an
+     * Object Group the user hid holds, for the reason `pickInsidePolygon` does.
      */
     pickAtLngLat(lng: number, lat: number): Element | undefined {
         const pt = turf.point([lng, lat]);
+        const hidden = this.hidden?.get() ?? NO_HIDDEN_OBJECTS;
         for (const el of this.elementStore.getAll()) {
+            if (isHiddenByGroup(el, hidden)) continue;
             try {
                 const geo = el.geometry.toGeoJSONGeometry();
                 if (
@@ -515,8 +534,11 @@ export class MapManager {
         // interaction runtime's diffed appliers, which derive them from the
         // session snapshot + hover state. No cursor writes here.
         this.onDeck("onHover", (info, element) => {
-            this.setHover(element ?? null);
-            useWatchboxPanelStore.getState().hover(this.watchboxKeyFromInfo(info.picking) ?? null);
+            if (element) this.setHover(element);
+            else
+                this.setHoverObject(
+                    info.ref && info.ref.type !== ELEMENT_STORE_ID ? info.ref : null,
+                );
         });
 
         return this;
@@ -543,25 +565,13 @@ export class MapManager {
                 onMap: (event, listener) => this.bindMapEvent(event, listener),
                 onDeck: (event, listener) => this.onDeck(event, listener),
                 onDocument: (event, listener) => this.onDocument(event, listener),
-                // A saved watchbox is pickable, so it gets the idle pointer cursor,
-                // but only an element suppresses double-click zoom. The runtime
-                // reads both host facts and never learns what they are made of.
-                hoveringPickable: () =>
-                    useMapStore.getState().hovered !== null ||
-                    useWatchboxPanelStore.getState().hovered !== null,
+                // A store's object with a pick response is pickable, so it gets the
+                // idle pointer cursor, but only an element suppresses double-click
+                // zoom. The runtime reads both host facts and never learns what
+                // they are made of.
+                hoveringPickable: () => hoveringPickable(environment.pickResponses),
                 hoveringElement: () => useMapStore.getState().hovered !== null,
-                subscribeHover: (listener) => {
-                    const unsubMap = useMapStore.subscribe((state, previous) => {
-                        if (state.hovered !== previous.hovered) listener();
-                    });
-                    const unsubWatchbox = useWatchboxPanelStore.subscribe((state, previous) => {
-                        if (state.hovered !== previous.hovered) listener();
-                    });
-                    return () => {
-                        unsubMap();
-                        unsubWatchbox();
-                    };
-                },
+                subscribeHover: (listener) => subscribeHover(environment.pickResponses, listener),
             },
             actions: {
                 selectElement: (element) => this.selectElement(element),
@@ -570,8 +580,10 @@ export class MapManager {
                     useStackedObjectSelectionStore.getState().open(candidates, screen, truncated),
                 dismissDisambiguation: () => useStackedObjectSelectionStore.getState().dismiss(),
                 selectArea: (elements, boundary) => {
-                    if (elements.length === 0) clearAreaSelection();
-                    else useAreaSelectionStore.getState().select([...elements], boundary);
+                    const hidden = this.hidden?.get() ?? NO_HIDDEN_OBJECTS;
+                    const shown = elements.filter((el) => !isHiddenByGroup(el, hidden));
+                    if (shown.length === 0) clearAreaSelection();
+                    else useAreaSelectionStore.getState().select(shown, boundary);
                 },
                 pickInsidePolygon: (vertices) => this.pickInsidePolygon(vertices),
                 projectToScreen: (lngLat) => this.projectToScreen(lngLat),
@@ -712,12 +724,17 @@ export class MapManager {
     // Selection
     // -----------------------------------------------------------------------
 
+    /** Apply a selection the URL or a remount holds: an act only if it changes it. */
     restoreSelection(selection: ElementRef): void {
         useMapStore.getState().select(getElementKey(selection));
     }
 
+    /** Select an element: always an act, even re-selecting the one already selected. */
     selectElement(element: Element): void {
-        this.restoreSelection(resolveElementRef(element));
+        const key = getElementKey(resolveElementRef(element));
+        const { selected, select, recordSelectionAct } = useMapStore.getState();
+        if (selected === key) recordSelectionAct({ kind: "selected" });
+        else select(key);
     }
 
     clearSelection(): void {
@@ -735,14 +752,24 @@ export class MapManager {
     /** A clear arrived while withheld and is owed on release — unless a real hover target superseded it. */
     private hoverClearPending = false;
 
-    /**
-     * Update hover state. Called from the deck `onHover` handler.
-     */
+    /** Hover an element, or clear the hover. Called from the deck `onHover` handler. */
     setHover(element: Element | null): void {
-        const { hovered, hover, resetHover } = useMapStore.getState();
-        const reqHovered = element?.key;
-        if (reqHovered === hovered) return;
-        if (!reqHovered) {
+        this.applyHover(element ? { element: element.key } : null);
+    }
+
+    /**
+     * Hover an object a store drew that is not an element, or clear the hover. Called from
+     * the deck `onHover` handler; the hover reaches the store's pick response through the
+     * hover dispatcher.
+     */
+    setHoverObject(ref: PickedRef | null): void {
+        this.applyHover(ref ? { object: ref } : null);
+    }
+
+    private applyHover(target: { element: string } | { object: PickedRef } | null): void {
+        const { hovered, hoveredObject, hover, hoverObject, resetHover } = useMapStore.getState();
+        if (!target) {
+            if (hovered === null && hoveredObject === null) return;
             // A map surface over the canvas intercepts the mouse, so deck
             // reports hover-on-nothing beneath its DOM; the runtime withholds
             // that clear while the surface owns the pointer, and it is applied
@@ -752,9 +779,13 @@ export class MapManager {
                 return;
             }
             resetHover();
-        } else {
-            this.hoverClearPending = false;
-            hover(reqHovered);
+            return;
+        }
+        this.hoverClearPending = false;
+        if ("element" in target) {
+            if (target.element !== hovered) hover(target.element);
+        } else if (!sameRef(target.object, hoveredObject)) {
+            hoverObject({ type: target.object.type, key: target.object.key });
         }
     }
 
@@ -776,10 +807,40 @@ export class MapManager {
         this.setHover(null);
     }
 
+    /**
+     * Drops what an Object Group the user hid holds from the selections already made: the area
+     * selection (so a bulk copy, delete or send cannot reach it), the stacked-object picker, and
+     * the selected and the hovered object. Hiding a group does not remove its objects from the
+     * store, so nothing else would clear them.
+     */
+    dropHiddenObjects(): void {
+        const hidden = this.hidden?.get() ?? NO_HIDDEN_OBJECTS;
+        if (hidden.size === 0) return;
+        const hiddenKeys = (elements: readonly Element[] | null) =>
+            new Set((elements ?? []).filter((e) => isHiddenByGroup(e, hidden)).map((e) => e.key));
+
+        const area = hiddenKeys(useAreaSelectionStore.getState().elements);
+        if (area.size > 0) useAreaSelectionStore.getState().removeDeleted(area);
+        const stacked = hiddenKeys(useStackedObjectSelectionStore.getState().elements);
+        if (stacked.size > 0) useStackedObjectSelectionStore.getState().removeDeleted(stacked);
+
+        const { selected, hovered } = useMapStore.getState();
+        const isHidden = (key: string | null) => {
+            const element = key ? this.elementStore.get(key) : undefined;
+            return element !== undefined && isHiddenByGroup(element, hidden);
+        };
+        if (isHidden(selected)) this.handleEmptyClick();
+        if (isHidden(hovered)) this.setHover(null);
+    }
+
     /** Handle an empty-space click: clear selection + notify dismiss listeners. */
     handleEmptyClick(): void {
-        this.clearSelection();
-        useMapStore.getState().bumpDismiss();
+        const { selected, resetSelection, bumpDismiss, recordSelectionAct } =
+            useMapStore.getState();
+        // A dismissal even with nothing selected: `resetSelection` records one only if it clears.
+        if (selected) resetSelection();
+        else recordSelectionAct({ kind: "dismissed" });
+        bumpDismiss();
     }
 
     /**
@@ -810,17 +871,13 @@ export class MapManager {
 
     private elementFromInfo(info: PickingInfo): Element | undefined {
         const ref = refFromInfo(info);
-        if (!ref || ref.object.type !== "element") return;
+        if (!ref || ref.object.type !== ELEMENT_STORE_ID) return;
         return this.actions.get(ref.object.key);
     }
+}
 
-    private watchboxKeyFromInfo(info: PickingInfo): string | undefined {
-        const ref = refFromInfo(info);
-        // The watchbox being drawn is not a saved one: it has nothing to open or hover.
-        if (!ref || ref.object.type !== WATCHBOX_STORE_ID || ref.object.key === WATCHBOX_DRAFT_KEY)
-            return;
-        return ref.object.key;
-    }
+function sameRef(a: PickedRef, b: PickedRef | null): boolean {
+    return b !== null && a.type === b.type && a.key === b.key;
 }
 
 function refFromInfo(info: PickingInfo): PrimitiveRef | undefined {

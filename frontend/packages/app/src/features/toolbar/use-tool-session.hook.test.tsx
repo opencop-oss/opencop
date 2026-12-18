@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { act, renderHook } from "~/test";
+import { act, renderHook, testRuntime } from "~/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Point, PolylineGeometry } from "@opencop/elements";
 import { type Session } from "~/features/map/interaction-runtime/session/interaction.store";
@@ -122,7 +122,7 @@ describe("useScopedToolSession", () => {
 
         act(() => result.current.setParams({ sidc: "abc" }));
 
-        expect(setParams).toHaveBeenCalledWith({ sidc: "abc" });
+        expect(setParams).toHaveBeenCalledWith(testRuntime(), { sidc: "abc" });
         // A stable setter is what lets an editor put it in a dep array without
         // re-creating every callback on each store change.
         act(() => setSessionForTest(drawSession({ params: { sidc: "abc" } })));
@@ -141,13 +141,15 @@ describe("useScopedToolSession", () => {
     });
 
     it("arms its own tool, with params when given", () => {
-        const { result } = renderHook(() => useScopedToolSession("graphicTool"));
+        const { result } = renderHook(() => useScopedToolSession("exampleTool"));
 
         act(() => result.current.activate());
-        expect(activate).toHaveBeenLastCalledWith("graphicTool", {});
+        expect(activate).toHaveBeenLastCalledWith(testRuntime(), "exampleTool", {});
 
         act(() => result.current.activate({ sidc: "abc" }));
-        expect(activate).toHaveBeenLastCalledWith("graphicTool", { params: { sidc: "abc" } });
+        expect(activate).toHaveBeenLastCalledWith(testRuntime(), "exampleTool", {
+            params: { sidc: "abc" },
+        });
     });
 
     it("cancels its own edit, and leaves its own draw", () => {
@@ -208,12 +210,14 @@ describe("useScopedToolSession", () => {
     });
 
     it("re-arms its own tool while it owns the session", () => {
-        act(() => setSessionForTest(drawSession({ descriptorId: "graphicTool" })));
-        const { result } = renderHook(() => useScopedToolSession("graphicTool"));
+        act(() => setSessionForTest(drawSession({ descriptorId: "exampleTool" })));
+        const { result } = renderHook(() => useScopedToolSession("exampleTool"));
 
         act(() => result.current.activate({ sidc: "abc" }));
 
-        expect(activate).toHaveBeenCalledWith("graphicTool", { params: { sidc: "abc" } });
+        expect(activate).toHaveBeenCalledWith(testRuntime(), "exampleTool", {
+            params: { sidc: "abc" },
+        });
     });
 
     it("checks ownership when a command runs, not when it was read", () => {

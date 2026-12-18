@@ -10,6 +10,7 @@ import type { MyLayerGroup } from "~/features/layer-groups/layer-groups.queries"
 import { layerQueries } from "~/features/layers/layers.queries";
 import { Filters } from "./Filters";
 import { useFilterPanelStore } from "./filter-panel.store";
+import { usePanelSectionsStore } from "~/features/mapbar/panel-sections.store";
 
 function makeLayer(id: string, name: string): MyLayerInfo {
     return {
@@ -81,10 +82,8 @@ function renderFilters(groups: MyLayerGroup[], layers: MyLayerInfo[]) {
 describe("Filters — panel exclusion", () => {
     beforeEach(() => {
         useFilterPanelStore.setState(useFilterPanelStore.getInitialState(), true);
-        useFilterPanelStore.setState({
-            excludedIds: [],
-            expandedSections: { "data-sources": true },
-        });
+        useFilterPanelStore.setState({ excludedIds: [] });
+        usePanelSectionsStore.setState({ open: { "filters:data-sources": true } });
     });
 
     it("omits excluded layers and data sources", () => {

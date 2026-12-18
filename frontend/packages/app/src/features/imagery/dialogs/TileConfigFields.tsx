@@ -116,8 +116,8 @@ function WmsFields({ config, onConfigChange }: WmsFieldsProps) {
                     defaultValue={config.transparent ? "true" : "false"}
                     value={config.transparent ? "true" : "false"}
                     options={[
-                        { label: t("common.yes"), value: "true" },
-                        { label: t("common.no"), value: "false" },
+                        { label: t("common:yes"), value: "true" },
+                        { label: t("common:no"), value: "false" },
                     ]}
                     onChange={(value) =>
                         onConfigChange({ ...config, transparent: value === "true" })

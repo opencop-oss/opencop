@@ -8,6 +8,7 @@ import { useFilterPanelStore } from "./filter-panel.store";
 import { SourceFilter } from "./SourceFilter";
 
 vi.mock("@opencop/ingest", () => ({
+    useObjectGroups: () => ({ status: "waiting", groups: [] }),
     useSourceState: vi.fn().mockReturnValue("idle"),
     useSourceCount: vi.fn().mockReturnValue(3),
     useElementActions: vi.fn().mockReturnValue({

@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { shallow } from "zustand/shallow";
 import { createTestPreferences } from "~/test/fixtures/preferences";
@@ -9,6 +9,7 @@ import { useFilterPanelStore } from "~/features/filters/filter-panel.store";
 import { TruthyExpression } from "~/features/map-filter/compiled-filter.model";
 import { useMapFilterStore } from "~/features/map-filter/map-filter.store";
 import { preferencesQueries } from "~/features/preferences/preferences.queries";
+import type { ObjectGroup } from "@opencop/ingest";
 import { useHistoricalStore } from "~/features/historical/data-plane/historical.store";
 import type { HistoricalDataManager } from "~/features/historical/data-plane/HistoricalDataManager";
 import { resetInteractionForTest, setSessionForTest } from "~/test/interaction";
@@ -17,6 +18,15 @@ import type { TerrainConfig } from "../core/slices/terrain/terrain.slice";
 import type { Session } from "../interaction-runtime/session/interaction.store";
 import { defaultMapSettings, useMapSettingsStore } from "../map-settings.store";
 import { RenderSink, type Selector } from "./RenderSink";
+import { HiddenObjectGroups, type ObjectGroupSource } from "~/features/filters/HiddenObjectGroups";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 const selection: Selector<string | null> = { select: (state) => state.emphasis.selected };
 
@@ -72,14 +82,18 @@ describe("RenderSink.get", () => {
         useFilterPanelStore.setState({ knownSources: ["a", "b"], textVisibleSources: ["a"] });
         useMapFilterStore.setState({ active: [filter] });
 
-        expect(new RenderSink(new QueryClient()).get()).toEqual({
+        expect(new RenderSink(new QueryClient(), rt).get()).toEqual({
             emphasis: {
                 selected: "s",
                 hovered: "h",
                 outlineColor: "#ff0000ff",
                 custodyEdit: false,
             },
-            inclusion: { filters: [filter], historical: false, playheadRange: null },
+            inclusion: {
+                filters: [filter],
+                historical: false,
+                playheadRange: null,
+            },
             text: {
                 enabledTypes: textEnabled,
                 managedSources: ["a", "b"],
@@ -97,25 +111,30 @@ describe("RenderSink.get", () => {
     it("bounds the view to the world until the map reports bounds", () => {
         useMapStore.setState({ bounds: undefined });
 
-        expect(new RenderSink(new QueryClient()).get().view.bounds).toEqual([-180, -90, 180, 90]);
+        expect(new RenderSink(new QueryClient(), rt).get().view.bounds).toEqual([
+            -180, -90, 180, 90,
+        ]);
     });
 
     it("reads the measurement system from the user's preferences, IMPERIAL until they load", () => {
         const client = new QueryClient();
-        expect(new RenderSink(client).get().units.measurement).toBe("IMPERIAL");
+        expect(new RenderSink(client, rt).get().units.measurement).toBe("IMPERIAL");
 
         client.setQueryData(
             preferencesQueries.current().queryKey,
             createTestPreferences({ measurementSystem: "METRIC" }),
         );
 
-        expect(new RenderSink(client).get().units.measurement).toBe("METRIC");
+        expect(new RenderSink(client, rt).get().units.measurement).toBe("METRIC");
     });
 
     it("notifies a units subscriber when the measurement preference changes", () => {
         const client = new QueryClient();
         const listener = vi.fn();
-        new RenderSink(client).subscribe({ select: (state) => state.units.measurement }, listener);
+        new RenderSink(client, rt).subscribe(
+            { select: (state) => state.units.measurement },
+            listener,
+        );
 
         client.setQueryData(
             preferencesQueries.current().queryKey,
@@ -128,7 +147,7 @@ describe("RenderSink.get", () => {
 
 describe("RenderSink.subscribe", () => {
     it("calls the listener only when its selection changes, with the next and previous values", () => {
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         const listener = vi.fn();
         sink.subscribe(selection, listener);
 
@@ -141,7 +160,7 @@ describe("RenderSink.subscribe", () => {
     });
 
     it("compares selections with the selector's equality function", () => {
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         const select = (state: ReturnType<RenderSink["get"]>) => [state.emphasis.selected];
         const byIdentity = vi.fn();
         const byShallow = vi.fn();
@@ -156,7 +175,7 @@ describe("RenderSink.subscribe", () => {
 
     it("debounces the listener by the selector's debounce, calling it with the last change", () => {
         vi.useFakeTimers();
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         const listener = vi.fn();
         sink.subscribe({ ...selection, debounce: 100 }, listener);
 
@@ -170,7 +189,7 @@ describe("RenderSink.subscribe", () => {
     });
 
     it("serves its cached state while subscribed, kept current by every store change", () => {
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         sink.subscribe(selection, vi.fn());
         const before = sink.get();
         expect(sink.get()).toBe(before);
@@ -182,7 +201,7 @@ describe("RenderSink.subscribe", () => {
     });
 
     it("stops calling the listener once unsubscribed", () => {
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         const listener = vi.fn();
         const unsubscribe = sink.subscribe(selection, listener);
 
@@ -194,7 +213,7 @@ describe("RenderSink.subscribe", () => {
 
     it("hears every store it reads", () => {
         const historical = fakeHistorical([0, 0]);
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         sink.setHistorical(historical.manager);
         const listener = vi.fn();
         sink.subscribe({ select: (state) => state }, listener);
@@ -229,7 +248,7 @@ describe("RenderSink.subscribe", () => {
     it("follows the historical manager it is pointed at, and only that one", () => {
         const first = fakeHistorical([1, 2]);
         const second = fakeHistorical([3, 4]);
-        const sink = new RenderSink(new QueryClient());
+        const sink = new RenderSink(new QueryClient(), rt);
         const listener = vi.fn();
         sink.subscribe({ select: (state) => state.inclusion.playheadRange }, listener);
 
@@ -240,5 +259,73 @@ describe("RenderSink.subscribe", () => {
         sink.setHistorical(null);
 
         expect(listener.mock.calls.map(([next]) => next)).toEqual([[1, 2], [3, 4], [7, 8], null]);
+    });
+});
+
+const group = (key: string, ...members: string[]): ObjectGroup => ({
+    id: `id-${key}`,
+    key,
+    name: key,
+    locked: false,
+    retired: false,
+    members: new Set(members),
+});
+
+describe("RenderSink hidden object groups", () => {
+    function sinkWithGroup() {
+        const client = new QueryClient();
+        const held = new Map([["s1", [group("alpha", "a")]]]);
+        const source: ObjectGroupSource = {
+            get: (sourceId) => {
+                const groups = held.get(sourceId);
+                return groups && { groups };
+            },
+            getStatus: () => "live",
+            subscribe: () => () => undefined,
+        };
+        return new RenderSink(client, rt, new HiddenObjectGroups(source));
+    }
+    const element = (objectId: string, source = "s1") => ({
+        element: { objectId, source } as never,
+    });
+
+    it("adds one filter that rejects a hidden group's objects, after the map filters the user turned on", () => {
+        const sink = sinkWithGroup();
+        const turnedOn = new TruthyExpression("everything");
+        useMapFilterStore.setState({ active: [turnedOn] });
+        expect(sink.get().inclusion.filters).toEqual([turnedOn]);
+
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "id-alpha");
+
+        const { filters } = sink.get().inclusion;
+        expect(filters).toHaveLength(2);
+        expect(filters[0]).toBe(turnedOn);
+        expect(filters[1].execute(element("a"))).toBe(false);
+        expect(filters[1].execute(element("b"))).toBe(true);
+        expect(filters[1].execute(element("a", "s2"))).toBe(true);
+    });
+
+    it("keeps the same filter list until a hide or a map filter changes, and tells subscribers when one does", () => {
+        const sink = sinkWithGroup();
+        const listener = vi.fn();
+        sink.subscribe({ select: (state) => state.inclusion.filters }, listener);
+
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "id-alpha");
+        expect(listener).toHaveBeenCalledTimes(1);
+        const first = sink.get().inclusion.filters;
+
+        useMapStore.setState({ zoom: 3 });
+        expect(sink.get().inclusion.filters).toBe(first);
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "id-alpha");
+        expect(sink.get().inclusion.filters).toEqual([]);
+        expect(listener).toHaveBeenCalledTimes(2);
+    });
+
+    it("adds no filter without a hidden-objects source", () => {
+        useFilterPanelStore.getState().toggleHiddenObjectGroup("s1", "id-alpha");
+
+        expect(new RenderSink(new QueryClient(), rt).get().inclusion.filters).toEqual([]);
     });
 });

@@ -4,37 +4,32 @@
 import type { PluginInstallContext } from "./context.ts";
 import type { PluginManifest } from "./manifest.ts";
 
-/**
- * The SDK contract version. A plugin's `manifest.apiVersion` is validated against
- * this at load time; a mismatch marks the plugin `version-mismatch` and registers
- * nothing.
- *
- * While every plugin is statically imported and compiled with the host, TypeScript
- * rejects breaking source-contract changes before runtime, so this value remains
- * stable. Once plugins are independently built and dynamically loaded, increment it
- * for every breaking SDK contract change so the runtime gate rejects incompatible
- * bundles.
- */
-export const SDK_API_VERSION = 1;
-
 /** The default export shape a plugin module produces via {@link definePlugin}. */
 export interface PluginModule {
     manifest: PluginManifest;
     /**
-     * Register everything this plugin contributes, and do any setup it needs.
-     * Called once per load with a {@link PluginInstallContext} — the plugin's
-     * scoped capabilities (element reads, durable storage) plus the register
-     * methods. Because registration is a call rather than static data, a plugin
-     * can decide what to contribute from what it finds at install time.
+     * Register everything this plugin contributes, and make the state its registrations use.
+     * Called once per load with a {@link PluginInstallContext}: the register methods.
      *
-     * Registrations are buffered and validated as a set: if this throws or
-     * contributes something malformed, nothing is registered.
+     * Registrations are recorded and validated as a set: if this throws or contributes
+     * something malformed, nothing is registered. A register call made after this returns
+     * is refused. May return a disposer that releases what this call made; the host
+     * removes the registrations themselves.
+     *
+     * The disposer runs on unload, after the host has removed this version's
+     * registrations; and when the host refuses this version after `install` returned. On
+     * a reload the new version's `install` runs, and its contributions commit, before the
+     * old version's disposer runs, so release only what this call made, never state under
+     * a fixed global name the next version may have set up again.
      */
-    install(ctx: PluginInstallContext): void;
+    install(ctx: PluginInstallContext): void | (() => void);
     /**
-     * Called on unload to release resources the plugin itself allocated. The host
-     * unregisters the plugin's contributions on its own, so this is only for
-     * things the plugin owns (timers, subscriptions, caches).
+     * Called on unload, after the disposer `install` returned, to release resources the
+     * plugin itself allocated.
+     *
+     * @deprecated Return a disposer from {@link install} instead. This hook takes no
+     * version: on a reload it runs after the new version's `install`, so it can only
+     * release state the new version may already hold.
      */
     uninstall?(): void;
 }

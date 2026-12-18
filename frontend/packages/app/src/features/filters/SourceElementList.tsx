@@ -26,7 +26,7 @@ function ElementAuthor({ element }: { element: Element }) {
     const { t } = useTranslation();
     const isLocal = element.source === localEventSource;
     // Every detail read also records the layer's "Last Event" time, so expanding a source advances
-    // it. Carrying the author on the live element would avoid the read.
+    // it. The read stays until the backend carries the author on the live element.
     const { data } = useQuery({
         ...eventQueries.detail(element.source, element.objectId),
         enabled: !isLocal,
@@ -141,13 +141,13 @@ export function SourceElementList({ sourceId }: SourceElementListProps) {
                     value={searchTerm}
                     onChange={setSearchTerm}
                     size="sm"
-                    placeholder={t("common.search")}
+                    placeholder={t("common:search")}
                 />
             </Flex>
             {visibleElements.length === 0 ? (
                 <Flex px={3} py={2} justify="center">
                     <TacticalText fontSize="xs" color="fg.muted" fontStyle="italic">
-                        {t("common.noResults")}
+                        {t("common:noResults")}
                     </TacticalText>
                 </Flex>
             ) : (

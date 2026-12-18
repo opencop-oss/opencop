@@ -7,7 +7,6 @@ import { screen } from "@testing-library/react";
 import { CircleInput } from "./CircleInput";
 import type { ReactElement } from "react";
 import { createTestHost } from "@opencop/plugin-sdk/testing";
-import { HOST_TRANSLATIONS } from "~/test/host-translations";
 import { installShapes } from "../install-shapes";
 
 /** Shapes installed in a test host; `ui` rendered under METRIC display preferences. */
@@ -15,7 +14,6 @@ function renderInHost(ui: ReactElement) {
     const host = createTestHost({
         id: "opencop.shapes",
         install: installShapes,
-        translations: [HOST_TRANSLATIONS],
     });
     return host.render(ui, {
         capabilities: { displayPreferences: { measurementSystem: "METRIC" } },

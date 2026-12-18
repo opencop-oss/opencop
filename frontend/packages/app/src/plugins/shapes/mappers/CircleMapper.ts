@@ -3,7 +3,8 @@
 
 import { BBOX_STEPS, type CircleElement } from "@opencop/elements";
 import type { ElementMapper } from "@opencop/contributions";
-import { formatLength, type MeasurementSystem } from "@opencop/layers";
+import { formatLength } from "@opencop/layers";
+import type { MeasurementSystem } from "@opencop/utils";
 import { hexaToRgba, interleave, measurement, path, polygon, type Primitive } from "@opencop/scene";
 import * as turf from "@turf/turf";
 import { nameLabel } from "./mapper.util";

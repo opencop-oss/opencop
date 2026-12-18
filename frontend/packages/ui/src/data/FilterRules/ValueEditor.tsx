@@ -17,6 +17,8 @@ import {
     isRawPredicate,
     type InPredicateDraft,
     type InValueError,
+    type MatchesMaskPredicateDraft,
+    type MatchesMaskValueError,
     type SubstringInPredicateDraft,
     type SubstringInValueError,
     type PredicateDraft,
@@ -66,6 +68,14 @@ export function ValueEditor({ predicate, setPredicate, error, field }: ValueEdit
                     error={error === "empty" ? error : undefined}
                 />
             );
+        case "MATCHES_MASK":
+            return (
+                <MatchesMaskValueEditor
+                    predicate={predicate}
+                    setPredicate={setPredicate}
+                    error={error === "empty" || error === "wildcards-only" ? error : undefined}
+                />
+            );
         case "EXISTS":
             return <Box />;
         case "EQUALS":
@@ -74,7 +84,7 @@ export function ValueEditor({ predicate, setPredicate, error, field }: ValueEdit
                     <Input
                         size="xs"
                         variant="flushed"
-                        placeholder={t("filter.valuePlaceholder")}
+                        placeholder={t("ui:filter.valuePlaceholder")}
                         value={predicate.value}
                         boxShadow="none"
                         onChange={(e) => setPredicate({ ...predicate, value: e.target.value })}
@@ -89,9 +99,10 @@ export function ValueEditor({ predicate, setPredicate, error, field }: ValueEdit
 type TagsInputsProps = {
     value: string[];
     onChange: (value: string[]) => void;
+    placeholder?: string;
 } & Omit<Partial<TagsInputRootProps>, "onChange">;
 
-function TagsInput({ value, onChange, ...rest }: TagsInputsProps) {
+function TagsInput({ value, onChange, placeholder, ...rest }: TagsInputsProps) {
     const { t } = useTranslation();
     return (
         <ChakraTagsInput.Root
@@ -108,7 +119,9 @@ function TagsInput({ value, onChange, ...rest }: TagsInputsProps) {
         >
             <ChakraTagsInput.Control>
                 <ChakraTagsInput.Items />
-                <ChakraTagsInput.Input placeholder={t("filter.valuesPlaceholder")} />
+                <ChakraTagsInput.Input
+                    placeholder={placeholder ?? t("ui:filter.valuesPlaceholder")}
+                />
                 <ChakraTagsInput.ClearTrigger />
             </ChakraTagsInput.Control>
         </ChakraTagsInput.Root>
@@ -135,7 +148,7 @@ function SubstringInValueEditor({ predicate, setPredicate, error }: SubstringInV
                     onChange={(v) => setPredicate({ ...predicate, value: { ...value, value: v } })}
                 />
             </PredicateField>
-            <Text>{t("filter.from")}</Text>
+            <Text>{t("ui:filter.from")}</Text>
             <HStack w="full" align="start">
                 <PredicateField slot="start" error={error?.start}>
                     <NumberInput.Root
@@ -154,7 +167,7 @@ function SubstringInValueEditor({ predicate, setPredicate, error }: SubstringInV
                         <NumberInput.Input focusRing="none" boxShadow="none" placeholder="--" />
                     </NumberInput.Root>
                 </PredicateField>
-                <Text>{t("filter.to")}</Text>
+                <Text>{t("ui:filter.to")}</Text>
                 <PredicateField slot="end" error={error?.end}>
                     <NumberInput.Root
                         value={value.end}
@@ -185,6 +198,25 @@ function InValueEditor({ predicate, setPredicate, error }: InValueEditorProps) {
     return (
         <PredicateField slot="value" error={error}>
             <TagsInput value={value} onChange={(value) => setPredicate({ ...predicate, value })} />
+        </PredicateField>
+    );
+}
+
+type MatchesMaskValueEditorProps = {
+    predicate: MatchesMaskPredicateDraft;
+    setPredicate: (predicate: PredicateDraft) => void;
+    error?: MatchesMaskValueError;
+};
+
+function MatchesMaskValueEditor({ predicate, setPredicate, error }: MatchesMaskValueEditorProps) {
+    const { t } = useTranslation();
+    return (
+        <PredicateField slot="value" error={error}>
+            <TagsInput
+                value={predicate.value}
+                placeholder={t("ui:filter.masksPlaceholder")}
+                onChange={(value) => setPredicate({ ...predicate, value })}
+            />
         </PredicateField>
     );
 }

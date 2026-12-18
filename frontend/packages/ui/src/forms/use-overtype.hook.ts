@@ -12,7 +12,7 @@ function str(replacement: string, num: number): string {
     return str;
 }
 
-/** TODO: Dead code — no consumers in the repo; delete or justify in MR 1.3 (package hygiene). */
+/** TODO: Dead code — no consumers in the repo; delete or justify (package hygiene). */
 export function useOvertype(value: string, onChange: (v: string) => void, replacement?: string) {
     const [, forceUpdate] = useReducer((x) => x + 1, 0);
     const ref = useRef<HTMLInputElement>(null);

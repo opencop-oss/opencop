@@ -1,0 +1,26 @@
+{
+    "browser": {
+        "matchDirectories": "匹配目錄",
+        "matchLeaves": "匹配葉節點"
+    },
+    "editorPanel": {
+        "collapse": "收合面板",
+        "expand": "展開面板",
+        "pin": "固定面板",
+        "unpin": "取消固定面板"
+    },
+    "history": {
+        "addToFavorites": "加入我的最愛",
+        "favorites": "我的最愛",
+        "labelOptional": "標籤（選填）",
+        "recent": "最近使用",
+        "removeFavorite": "從我的最愛中移除",
+        "saveFavorite": "加入我的最愛",
+        "searchFavorites": "搜尋我的最愛",
+        "searchRecents": "搜尋最近使用"
+    },
+    "preview": {
+        "enlarge": "顯示放大預覽",
+        "title": "預覽"
+    }
+}

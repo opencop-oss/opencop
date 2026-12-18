@@ -66,23 +66,23 @@ class TcpMapperFramingPolicyTest {
   void reportsWhyAnExistingPairNoLongerMatchesItsDeclaration() {
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.empty(), FIRST.mapperId(), framing(FIRST)))
+                Optional.empty(), FIRST.mapperId(), Optional.of(framing(FIRST))))
         .hasToString("INTEGRATION_DECLARATION_NOT_FOUND");
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.of(DECLARATION), SECOND.mapperId(), framing(SECOND)))
+                Optional.of(DECLARATION), SECOND.mapperId(), Optional.of(framing(SECOND))))
         .hasToString("PAIR_NOT_ALLOWED");
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.of(DECLARATION), FIRST.mapperId(), CUSTOM))
+                Optional.of(DECLARATION), FIRST.mapperId(), Optional.of(CUSTOM)))
         .hasToString("PAIR_NOT_ALLOWED");
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.of(DECLARATION), FIRST.mapperId(), null))
+                Optional.of(DECLARATION), FIRST.mapperId(), Optional.empty()))
         .hasToString("PAIR_NOT_ALLOWED");
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.of(DECLARATION), FIRST.mapperId(), framing(FIRST)))
+                Optional.of(DECLARATION), FIRST.mapperId(), Optional.of(framing(FIRST))))
         .isNull();
   }
 
@@ -94,7 +94,7 @@ class TcpMapperFramingPolicyTest {
     TcpMapperFramingPolicy.assertPermits(customFraming, SECOND.mapperId(), RESOLVED_CUSTOM);
     assertThat(
             TcpMapperFramingPolicy.existingMismatch(
-                Optional.of(customFraming), SECOND.mapperId(), CUSTOM))
+                Optional.of(customFraming), SECOND.mapperId(), Optional.of(CUSTOM)))
         .isNull();
     assertReason(
         "PAIR_NOT_ALLOWED",

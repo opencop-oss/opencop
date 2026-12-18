@@ -49,6 +49,7 @@ import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -97,9 +98,7 @@ class ExportEndpointsIT extends AbstractWebIT {
     jdbcTemplate.execute("DELETE FROM app.export_artifact");
     jdbcTemplate.execute("DELETE FROM iam.server_layer_access");
     jdbcTemplate.execute("DELETE FROM iam.layer");
-    jdbcTemplate.execute("DELETE FROM profiles.data_source");
-    jdbcTemplate.execute("DELETE FROM profiles.data_mapper");
-    jdbcTemplate.execute("DELETE FROM profiles.mapper");
+    deleteConnections();
     insertExportTestMapper();
     reset(
         lifecycleGuard,
@@ -116,6 +115,14 @@ class ExportEndpointsIT extends AbstractWebIT {
     when(azureBlobClient.getBlobUrl()).thenReturn(INTERNAL_BLOB_URL);
     when(layerManager.get(LAYER_ID))
         .thenReturn(new Layer.Builder().withId(LAYER_ID).withName("Operations Map").build());
+  }
+
+  @AfterEach
+  void deleteConnections() {
+    // Other component suites share this database without resetting connection fixtures.
+    jdbcTemplate.execute("DELETE FROM profiles.data_source");
+    jdbcTemplate.execute("DELETE FROM profiles.data_mapper");
+    jdbcTemplate.execute("DELETE FROM profiles.mapper");
   }
 
   @Test

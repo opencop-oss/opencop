@@ -22,7 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 
 /**
- * The Java enums and V61's CHECK constraints have to name the same values.
+ * The Java enums and the CHECK constraints V61 created and later migrations widened have to name
+ * the same values.
  *
  * <p>They are two copies of one vocabulary with nothing linking them. A value the database accepts
  * but the enum does not is the worse direction: the reader calls {@code valueOf} on what it reads,

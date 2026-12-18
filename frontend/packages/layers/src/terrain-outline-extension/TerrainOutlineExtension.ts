@@ -12,7 +12,7 @@ import type {
     LayerContext,
     UpdateParameters,
 } from "@deck.gl/core";
-import { TerrainOutlineEffect } from "./TerrainOutlineEffect";
+import { terrainOutlineEffectClass } from "./TerrainOutlineEffect";
 
 export type TerrainOutlineExtensionProps<DataT = unknown> = TerrainExtensionProps & {
     getOutline: AccessorFunction<DataT, boolean>;
@@ -59,7 +59,7 @@ export class TerrainOutlineExtension extends TerrainExtension {
         context?: LayerContext,
         extension?: TerrainOutlineExtension,
     ): void {
-        context?.deck?._addDefaultEffect(new TerrainOutlineEffect());
+        context?.deck?._addDefaultEffect(new (terrainOutlineEffectClass())());
         extension?.updateOutline.bind(this)(extension?.opts.outline);
         this.setState({
             terrainOutline: extension?.opts.outline,

@@ -118,7 +118,7 @@ public class ServerAccessManager<S> implements ServerManager<S> {
    * this seems better for handling recovering orphaned / permission-less data sources.
    */
   private void requireDataSourceExists(UUID serverId) {
-    if (dataSourceRepository.findById(serverId).isEmpty()) {
+    if (!dataSourceRepository.exists(serverId)) {
       throw new ServerManagerException(SERVER_DOES_NOT_EXISTS, HttpStatus.BAD_REQUEST);
     }
   }

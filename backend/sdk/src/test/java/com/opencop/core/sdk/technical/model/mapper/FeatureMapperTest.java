@@ -10,14 +10,19 @@ import com.google.protobuf.ByteString;
 import com.opencop.core.sdk.technical.model.opencop.OpenCopProperties;
 import com.opencop.core.sdk.technical.model.opencop.Timestampz;
 import com.opencop.core.sdk.technical.model.opencop.elements.ElementTypes;
+import com.opencop.core.sdk.technical.model.opencop.elements.GraphicElement;
 import com.opencop.core.sdk.technical.model.opencop.elements.PointElement;
 import com.opencop.core.sdk.technical.model.opencop.parser.OpenCopPropertiesParser;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.UUID;
 import opencop.core.proto.deckgl.ElementProtos.ElementMessage;
 import org.geojson.Feature;
+import org.geojson.LineString;
+import org.geojson.LngLatAlt;
 import org.geojson.Point;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class FeatureMapperTest {
 
@@ -51,6 +56,34 @@ class FeatureMapperTest {
     assertEquals(2, message.getPositionsCount());
     assertEquals(-75.1652D, message.getPositions(0));
     assertEquals(39.9526D, message.getPositions(1));
+  }
+
+  @Test
+  void toMessage_carriesAStoredGraphicsOutlineAsDoublesAndAFlag() {
+    OpenCopProperties properties = new OpenCopProperties();
+    properties.setId(UUID.randomUUID());
+    properties.setObjectId("block");
+    properties.setSource(UUID.randomUUID());
+    properties.setTimestampz(new Timestampz(2000L, 1000L, 3000L));
+    properties.setElement(
+        new GraphicElement.Builder()
+            .symbol("G*M*OEB---****X")
+            .outline(List.of(new LngLatAlt(-98.02, 39.01), new LngLatAlt(-97.98, 39.0)), true)
+            .build());
+    Feature built =
+        OpenCopPropertiesParser.writeToFeature(
+            properties, new LineString(new LngLatAlt(-98.0, 39.0), new LngLatAlt(-98.0, 39.1)));
+    // As the websocket reads it: from the stored JSON.
+    ObjectMapper json = new ObjectMapper();
+    Feature stored = json.readValue(json.writeValueAsString(built), Feature.class);
+
+    ElementMessage message = new FeatureMapper().toMessage(stored);
+
+    assertNotNull(message);
+    assertEquals(
+        List.of(-98.02, 39.01, -97.98, 39.0),
+        message.getValuesOrThrow("outline").getDoubleArr().getNumbersList());
+    assertEquals(true, message.getValuesOrThrow("outlineClosed").getBool());
   }
 
   private static byte[] uuidBytes(UUID value) {

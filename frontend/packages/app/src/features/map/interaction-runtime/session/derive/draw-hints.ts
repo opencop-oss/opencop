@@ -13,16 +13,16 @@
  * holds for an element edit whether or not a tool produces its type.
  */
 import {
-    resolveGrammar,
     resolveDrawHints,
     type DrawGrammar,
     type DrawHint,
     type DrawHintState,
     type ToolDescriptor,
 } from "@opencop/tools";
-import { editModelOf } from "../grammar-resolution";
+import { editModelOf, grammarOf } from "../grammar-resolution";
 import type { DescriptorResolver } from "../../contract";
 import type { Session } from "../session";
+import type { RuntimeState } from "../../state";
 
 /** The hint state for a live session; `null` when idle. */
 export function drawHintState(
@@ -44,35 +44,31 @@ export function drawHintState(
 }
 
 /**
- * The grammar for the session's params, or undefined. A grammar factory that
- * throws is left undefined here: activation has already refused or reported
- * it, and nothing derived at render time may report it a second time.
+ * The grammar for the session's params, or undefined: the epoch's one resolution, which
+ * activation already made and reported (see `grammar-resolution.ts`).
  */
 export function grammarFor(
+    rt: RuntimeState,
     descriptor: ToolDescriptor | undefined,
     session: Session,
 ): DrawGrammar | undefined {
-    if (!descriptor || session.kind === "idle") return undefined;
-    try {
-        return resolveGrammar(descriptor, session.params);
-    } catch {
-        return undefined;
-    }
+    return session.kind === "idle" ? undefined : grammarOf(rt, descriptor, session.params);
 }
 
 /**
  * The lines to show for the session. An edit of an existing element whose
  * type no tool produces has no descriptor and gets the host's edit defaults.
- * Calls the descriptor's kit's `hints`, which is contributed code — the caller
- * contains it.
+ * Calls the descriptor's kit's `hints` and its grammar's, which arrive contained
+ * from the tool registry.
  */
 export function sessionDrawHints(
+    rt: RuntimeState,
     session: Session,
     resolve: DescriptorResolver,
 ): readonly DrawHint[] {
     if (session.kind === "idle") return [];
     const descriptor = session.descriptorId === null ? undefined : resolve(session.descriptorId);
-    const grammar = grammarFor(descriptor, session);
+    const grammar = grammarFor(rt, descriptor, session);
     const state = drawHintState(session, grammar, editModelOf(descriptor).translate !== false);
     if (!state) return [];
     return resolveDrawHints(descriptor?.draw?.hints, grammar, state, { savable: session.custody });

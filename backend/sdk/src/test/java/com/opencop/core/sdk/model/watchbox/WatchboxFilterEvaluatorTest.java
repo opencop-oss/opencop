@@ -169,6 +169,80 @@ class WatchboxFilterEvaluatorTest {
   }
 
   @Test
+  void matchesMaskComparesOnlyFixedPositions() {
+    WatchboxFilterPredicate infantry = mask(false, false, "???610????1211??????");
+
+    assertThat(evaluate(infantry, featureWithSymbol("10061000001211040000")).matches()).isTrue();
+    assertThat(evaluate(infantry, featureWithSymbol("10031000001211040000")).matches()).isFalse();
+    assertThat(evaluate(infantry, featureWithSymbol("SHGPUCI--------")).matches()).isFalse();
+  }
+
+  @Test
+  void matchesMaskTreatsTrailingWildcardsAsOptional() {
+    WatchboxFilterPredicate infantry = mask(false, false, "???610????1211??????");
+
+    // A 30-digit SIDC carries the 20-digit code first.
+    assertThat(evaluate(infantry, featureWithSymbol("100610000012110400000000000840")).matches())
+        .isTrue();
+    // Shorter than 20 but still past the last fixed character.
+    assertThat(evaluate(infantry, featureWithSymbol("10061000001211")).matches()).isTrue();
+    // Cut short before the last fixed character.
+    assertThat(evaluate(infantry, featureWithSymbol("1006100000121")).matches()).isFalse();
+  }
+
+  @Test
+  void matchesMaskOrsMasksOfDifferentLengths() {
+    WatchboxFilterPredicate infantry =
+        mask(false, false, "???610????1211??????", "?H?????????????", "S?G?UCI????????");
+
+    assertThat(evaluate(infantry, featureWithSymbol("10061000001211000000")).matches()).isTrue();
+    assertThat(evaluate(infantry, featureWithSymbol("SFGPUCI--------")).matches()).isTrue();
+    assertThat(evaluate(infantry, featureWithSymbol("SFGPUCR--------")).matches()).isFalse();
+  }
+
+  @Test
+  void matchesMaskHonoursNegateAndCaseInsensitive() {
+    assertThat(
+            evaluate(mask(true, false, "S?G?UCI????????"), featureWithSymbol("SFGPUCI--------"))
+                .matches())
+        .isFalse();
+    assertThat(
+            evaluate(mask(false, true, "s?g?uci????????"), featureWithSymbol("SFGPUCI--------"))
+                .matches())
+        .isTrue();
+    assertThat(
+            evaluate(mask(false, false, "s?g?uci????????"), featureWithSymbol("SFGPUCI--------"))
+                .matches())
+        .isFalse();
+  }
+
+  @Test
+  void matchesMaskDoesNotMatchAMissingOrNonStringSymbol() {
+    WatchboxFilterPredicate hostile = mask(false, false, "???6");
+
+    assertThat(evaluate(hostile, mediaIconFeature("icon")).matches()).isFalse();
+    assertThat(evaluate(hostile, featureWithRawSymbol("10061000")).matches()).isFalse();
+    assertThat(evaluate(hostile, featureWithRawSymbol("null")).matches()).isFalse();
+  }
+
+  @Test
+  void matchesMaskReadsAFixedLastCharacter() {
+    // Every other mask here ends in `?`; this one pins the loop's end on a fixed character.
+    WatchboxFilterPredicate pen = mask(false, false, "P?N");
+
+    assertThat(evaluate(pen, featureWithSymbol("PEN")).matches()).isTrue();
+    assertThat(evaluate(pen, featureWithSymbol("PET")).matches()).isFalse();
+    assertThat(evaluate(pen, featureWithSymbol("PE")).matches()).isFalse();
+  }
+
+  @Test
+  void matchesMaskIgnoresCaseOfAsciiWhenAsked() {
+    // The guaranteed case: ASCII mask, ASCII input, the same result as the web client.
+    assertThat(evaluate(mask(false, true, "?X"), featureWithSymbol("ix")).matches()).isTrue();
+    assertThat(evaluate(mask(false, false, "?X"), featureWithSymbol("ix")).matches()).isFalse();
+  }
+
+  @Test
   void emptyPredicateListMatchesEverything() {
     assertThat(
             WatchboxFilterEvaluator.evaluate(
@@ -195,6 +269,17 @@ class WatchboxFilterEvaluatorTest {
   private WatchboxFilterMatch evaluate(WatchboxFilterPredicate predicate, JsonNode feature) {
     return WatchboxFilterEvaluator.evaluate(
         new WatchboxFilter(WatchboxCombine.ALL, List.of(predicate)), feature);
+  }
+
+  private WatchboxFilterPredicate mask(boolean negate, boolean caseInsensitive, String... masks) {
+    return new WatchboxFilterPredicate(
+        "properties.opencop.element.symbol",
+        WatchboxFilterOperation.MATCHES_MASK,
+        List.of(masks),
+        negate,
+        null,
+        null,
+        caseInsensitive);
   }
 
   private WatchboxFilterPredicate exists(String path) {
@@ -230,6 +315,30 @@ class WatchboxFilterEvaluatorTest {
         }
         """
             .formatted(displayName == null ? "null" : "\"" + displayName + "\"", symbol));
+  }
+
+  /** A feature whose symbol is the given JSON value, unquoted: a number or {@code null}. */
+  private JsonNode featureWithRawSymbol(String symbolJson) {
+    return readTree(
+        """
+        {
+          "type": "Feature",
+          "properties": {
+            "opencop": {
+              "displayName": "Track",
+              "element": {
+                "type": "symbol",
+                "symbol": %s
+              }
+            }
+          },
+          "geometry": {
+            "type": "Point",
+            "coordinates": [-100.0, 40.0]
+          }
+        }
+        """
+            .formatted(symbolJson));
   }
 
   private JsonNode mediaIconFeature(String href) {

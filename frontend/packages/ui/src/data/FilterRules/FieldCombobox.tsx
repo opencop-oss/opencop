@@ -51,13 +51,19 @@ export function FieldCombobox({
         itemToString: (field) => fieldLabel(field, t),
         itemToValue: (field) => field.id,
         openOnClick,
+        // The combobox is built here, above `PredicateField`'s `Field.Root`, so it can't read the
+        // field's invalid state from context.
+        invalid: error !== undefined,
     });
 
     return (
         <PredicateField slot="field" error={error}>
             <Combobox.RootProvider {...rest} value={combobox}>
                 <Combobox.Control>
-                    <Combobox.Input placeholder={t("filter.fieldPlaceholder")} boxShadow="none" />
+                    <Combobox.Input
+                        placeholder={t("ui:filter.fieldPlaceholder")}
+                        boxShadow="none"
+                    />
                     <Combobox.IndicatorGroup>
                         <Combobox.ClearTrigger />
                         <Combobox.Trigger />
@@ -66,7 +72,7 @@ export function FieldCombobox({
                 <Portal>
                     <Combobox.Positioner data-oc-combobox-portal>
                         <Combobox.Content>
-                            <Combobox.Empty>{t("filter.noFieldsFound")}</Combobox.Empty>
+                            <Combobox.Empty>{t("ui:filter.noFieldsFound")}</Combobox.Empty>
                             {combobox.collection.items.map((field) => (
                                 <Combobox.Item
                                     item={field}
@@ -74,7 +80,7 @@ export function FieldCombobox({
                                 >
                                     {isTentative(field) ? (
                                         <Text>
-                                            {t("filter.createAttribute", { name: field.label })}
+                                            {t("ui:filter.createAttribute", { name: field.label })}
                                         </Text>
                                     ) : (
                                         fieldLabel(field, t)
@@ -89,7 +95,7 @@ export function FieldCombobox({
                                                     removeField(field.id);
                                                     setField(undefined);
                                                 }}
-                                                aria-label={t("filter.removeAttribute", {
+                                                aria-label={t("ui:filter.removeAttribute", {
                                                     name: fieldLabel(field, t),
                                                 })}
                                                 size="2xs"

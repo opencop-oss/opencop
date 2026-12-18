@@ -25,7 +25,7 @@ type LayerCtor = new (...args: any[]) => Layer;
  * attribute; ours is an external buffer, so `Attribute.buffer` is null and they
  * throw.
  */
-export function pickable<T extends LayerCtor>(Base: T) {
+export function pickable<T extends LayerCtor>(Base: T): T {
     return class extends Base {
         declare props: {
             pickingIndex: PickingIndex;
@@ -58,11 +58,15 @@ const PickablePathLayer = pickable(PathLayer);
 const PickableSolidPolygonLayer = pickable(SolidPolygonLayer);
 
 export type PickableProps = { pickable: true; pickingIndex: PickingIndex };
-export const pickableIcon = (props: IconLayerProps & PickableProps) => new PickableIconLayer(props);
-export const pickableScatterplot = (props: ScatterplotLayerProps & PickableProps) =>
+// Typed as `Layer`: a mixin's class cannot be named in a declaration file, and callers only
+// hand the result to deck.gl.
+export const pickableIcon = (props: IconLayerProps & PickableProps): Layer =>
+    new PickableIconLayer(props);
+export const pickableScatterplot = (props: ScatterplotLayerProps & PickableProps): Layer =>
     new PickableScatterplotLayer(props);
-export const pickablePath = (props: PathLayerProps & PickableProps) => new PickablePathLayer(props);
-export const pickableSolidPolygon = (props: SolidPolygonLayerProps & PickableProps) =>
+export const pickablePath = (props: PathLayerProps & PickableProps): Layer =>
+    new PickablePathLayer(props);
+export const pickableSolidPolygon = (props: SolidPolygonLayerProps & PickableProps): Layer =>
     new PickableSolidPolygonLayer(props);
 
 export function primitiveId(info: PickingInfo): string | undefined {

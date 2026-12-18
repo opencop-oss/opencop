@@ -13,7 +13,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import { globalIgnores } from "eslint/config";
 import globals from "globals";
 import tseslint from "typescript-eslint";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
 
 /**
  * `@tanstack/react-virtual` is stubbed globally for tests (`resolve.alias` in
@@ -46,8 +47,8 @@ const E2E_ISVISIBLE_IGNORES_TIMEOUT = {
  * The accessible names of the map toolbar's tools and the mapbar's panel
  * toggles, read from the English locales so a new tool or panel is covered the
  * moment it gets a label: the app's `mapbar.*` (less its overflow trigger), its
- * `toolbar.*Tool` plus the interact / lasso / measure modes, and every plugin's
- * `toolbar.*`.
+ * `toolbar.*Tool` plus the interact mode, and the `toolbar.*` of every plugin under
+ * `packages/app/src/plugins/` and `plugins/`.
  */
 const OVERFLOW_BAR_LABELS = (() => {
     const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -56,11 +57,12 @@ const OVERFLOW_BAR_LABELS = (() => {
         .filter(([key]) => key !== "morePanels")
         .map(([, label]) => label);
     const tools = Object.entries(app.toolbar)
-        .filter(([key]) => key.endsWith("Tool") || ["interact", "lasso", "measure"].includes(key))
+        .filter(([key]) => key.endsWith("Tool") || key === "interact")
         .map(([, label]) => label);
-    const pluginTools = globSync("packages/*-plugin/src/locales/en.json", {
-        cwd: new URL(".", import.meta.url),
-    }).flatMap((path) => Object.values(readJson(`./${path}`).toolbar ?? {}));
+    const pluginTools = globSync(
+        ["plugins/*/src/locales/en/*.json", "packages/app/src/plugins/*/locales/en/*.json"],
+        { cwd: new URL(".", import.meta.url) },
+    ).flatMap((path) => Object.values(readJson(`./${path}`).toolbar ?? {}));
     return [...new Set([...mapbar, ...tools, ...pluginTools])];
 })();
 
@@ -93,7 +95,20 @@ const INTERACTION_WRITERS_ARE_COMMANDS_ONLY = {
         "ImportDeclaration[source.value=/interaction\\.store$/] > ImportSpecifier[imported.name=/^(setSession|bumpRev)$/]",
     message:
         "Only features/map/interaction-runtime/session/commands.ts writes the interaction session (tests: ~/test/interaction). " +
-        "Read it through useInteraction / getInteractionState / subscribeInteraction.",
+        "Read it through features/map/interaction-runtime/session/selectors.",
+};
+
+/**
+ * Outside the interaction runtime, the session is read through one file,
+ * `session/selectors.ts`, never the store itself, so the session's shape can change
+ * behind it. Applies to app code outside the runtime and its tests; pinned by
+ * eslint.boundaries.test.ts.
+ */
+const INTERACTION_READS_GO_THROUGH_SELECTORS = {
+    selector:
+        "ImportDeclaration[source.value=/interaction-runtime\\/session\\/interaction\\.store$/]",
+    message:
+        "Read the interaction session through features/map/interaction-runtime/session/selectors, not its store.",
 };
 
 /**
@@ -146,41 +161,145 @@ const NO_CONTENDED_POINTER_SUBSCRIPTION_OUTSIDE_RUNTIME = [
 ];
 
 /**
- * Reach the MIL-STD stack only through the `@opencop/symbology` barrel.
+ * Reach the MIL-STD stack only through a MIL-STD core: the shared `@opencop/mil-std-core`
+ * (seams `src/mil-sym-ts` and `src/milsymbol`) or a MIL-STD plugin's own `src/core` (seam
+ * `src/core/mil-sym-ts`). milsymbol has one seam only, in the open core, so both plugins draw
+ * through the same calls.
  *
  * Shared between config blocks because ESLint flat config replaces a rule's
  * options **wholesale** rather than merging them: a later block that re-declares
  * `no-restricted-imports` silently drops every restriction it does not restate.
  */
+const MILSYMBOL_ONLY_IN_ITS_SEAM = {
+    name: "milsymbol",
+    message:
+        "Reach milsymbol only through @opencop/mil-std-core (whose seam is src/milsymbol). " +
+        "Don't import the library directly.",
+};
 const MIL_STD_WRAPPER_ONLY = [
     {
         name: "@armyc2.c5isr.renderer/mil-sym-ts-web",
         message:
-            "Reach mil-sym-ts-web only through the @opencop/symbology barrel, " +
-            "or (inside the symbology package) packages/symbology/src/mil-sym-ts-wrapper. " +
-            "Don't import the library directly.",
+            "Reach mil-sym-ts-web only through a MIL-STD core: @opencop/mil-std-core, or inside a " +
+            "MIL-STD plugin its src/core (whose seam is src/core/mil-sym-ts). Don't import the library directly.",
     },
+    MILSYMBOL_ONLY_IN_ITS_SEAM,
+];
+
+/** The folders that may import milsymbol: the core's milsymbol seam and its library contract tests. */
+const MILSYMBOL_SEAMS = [
+    "packages/mil-std-core/src/milsymbol/**",
+    "packages/mil-std-core/src/__contract__/**",
+];
+
+/**
+ * Every folder that may import a MIL-STD rendering library: the shared MIL-STD core's library
+ * seams, each MIL-STD plugin's own, and the library contract tests beside each. Only
+ * {@link MILSYMBOL_SEAMS} may import milsymbol; the seam blocks below restate that.
+ */
+const MIL_STD_LIBRARY_SEAMS = [
+    "packages/mil-std-core/src/mil-sym-ts/**",
+    "packages/mil-std-core/src/milsymbol/**",
+    "packages/mil-std-core/src/__contract__/**",
+    // Each MIL-STD plugin (a `plugins/mil-*` folder) has its own seam and contract tests.
+    "plugins/mil-*/src/core/mil-sym-ts/**",
+    "plugins/mil-*/src/core/__contract__/**",
+];
+
+/**
+ * What the open `@opencop/mil-std-core` may take from the library: its single-point API and the
+ * 2525C → 2525D code table (`C2DLookup`), by name. Everything else — the multipoint renderers (`WebRenderer`, `clsRenderer`), their draw
+ * rules and units — is rejected, so multipoint rendering cannot move into the open package.
+ * Grow the list when the core needs another single-point name. Shared because flat config
+ * replaces a rule's options wholesale.
+ */
+const MIL_STD_CORE_SINGLE_POINT_ONLY = {
+    name: "@armyc2.c5isr.renderer/mil-sym-ts-web",
+    allowImportNames: [
+        "C2DLookup",
+        "GENCLookup",
+        "isReady",
+        "MilStdAttributes",
+        "MilStdIconRenderer",
+        "Modifiers",
+        "MSLookup",
+        "SVGLookup",
+        "SymbolID",
+        "SymbolUtilities",
+    ],
+    message:
+        "@opencop/mil-std-core takes only the library's single-point API: multipoint rendering belongs to another plugin.",
+};
+
+/**
+ * `@opencop/ui` imports no plugin package and no MIL-STD code, tests included: a subject's
+ * data reaches a component as props. Shared because flat config replaces a rule's options wholesale.
+ */
+const UI_KNOWS_NO_SUBJECT = {
+    regex: "^@opencop/(.+-plugin|mil-std-core)(/|$)",
+    message:
+        "@opencop/ui knows no subject: take the subject's data as props, or keep the component in its plugin.",
+};
+
+/**
+ * `packages/ui/src/theme/` imports only its own files and npm packages. `docker/Dockerfile` copies
+ * the folder alone before `npm ci`, whose postinstall runs Chakra typegen on `theme.ts`, so an
+ * import of another folder or workspace package fails the image build while lint, typecheck and
+ * the MR pipeline pass.
+ */
+const THEME_IS_SELF_CONTAINED = {
+    regex: "^(\\.\\./|~/|@opencop/)",
+    message:
+        "theme/ is copied alone for Chakra typegen in docker/Dockerfile: keep what it needs inside theme/.",
+};
+
+/**
+ * Plugin boundary (hard error): host and shared code must never statically import a plugin
+ * package — plugins load at runtime through the plugin manager, which is what keeps every
+ * plugin's code out of the host bundle. The ban matches by name, so every `plugins/<name>` package is
+ * named `@opencop/<name>-plugin` (pinned by `eslint.boundaries.test.ts`). It has no
+ * exception: the loader imports each plugin by its URL in the plugin index. Reaching into a
+ * plugin's source by path is the `opencop/no-plugin-source-reach` rule's, which leaves out
+ * {@link PLUGIN_FOLDERS_TEST}. That rule also holds this ban for `import()`, which
+ * `no-restricted-imports` does not see.
+ */
+const NO_STATIC_PLUGIN_IMPORTS = [
     {
-        name: "milsymbol",
+        group: ["@opencop/*-plugin"],
         message:
-            "Reach milsymbol only through the @opencop/symbology barrel, " +
-            "or (inside the symbology package) packages/symbology/src/milsymbol-wrapper. " +
-            "Don't import the library directly.",
+            "Do not statically import plugin packages — they load at runtime " +
+            "via the plugin manager (this is what keeps plugin code out of the host bundle).",
     },
 ];
 
 /**
- * Plugin/premium boundary (hard error): host and shared code must never statically
- * import a plugin or premium package — they load at runtime through the plugin
- * manager, which is what keeps premium code out of the OSS bundle. The one exception is
- * the app's temporary static plugin table ({@link STATIC_PLUGIN_TABLE}).
+ * A plugin never imports host source (`~`), by alias or by a relative escape into
+ * `packages/app`. Shared by every block that re-declares `no-restricted-imports` for
+ * plugin files. `opencop/no-plugin-source-reach` holds the `~` ban for `import()`.
  */
-const NO_STATIC_PLUGIN_IMPORTS = [
+const NO_PLUGIN_HOST_SOURCE = [
     {
-        group: ["@opencop/*-plugin", "@opencop/premium-*"],
+        // `group` is matched gitignore-style, not minimatch, so a bare `~` already
+        // covers every path beneath it and the second entry is belt-and-braces.
+        // `~/**` over `~/*` states the intent explicitly; both behave identically
+        // here (see eslint.boundaries.test.ts).
+        group: ["~", "~/**"],
         message:
-            "Do not statically import plugin/premium packages — they load at runtime " +
-            "via the plugin manager (this is what keeps premium code out of the OSS bundle).",
+            "Plugins must not import host source (~). Depend only on " +
+            "@opencop/contributions and shared @opencop/* packages.",
+    },
+    {
+        // A relative path escapes the plugin into host source without ever
+        // spelling `~`. Matching the specifier TEXT catches every spelling.
+        // `boundaries/dependencies` also errors on the escape, but only from a
+        // non-test file into a file it resolves that belongs to an element or file
+        // category: not from a test, and not into `plugins/`, `i18n/`, `locales/`
+        // or `test/`. Pinned by eslint.boundaries.test.ts.
+        group: ["**/app/src/**"],
+        message:
+            "Plugins must not import host source (relative escape " +
+            "into packages/app). Depend only on @opencop/contributions " +
+            "and shared @opencop/* packages.",
     },
 ];
 
@@ -234,12 +353,18 @@ const NO_APP_BARRELS = [
  * which over-flags rather than lets an escape through.
  */
 const COMPOSITION_ROOT = "packages/app/src/features/contributions/install-built-in-subjects.ts";
+/**
+ * The host's list of the backend features native plugins read. It may import a native
+ * plugin's `*.feature.ts` declaration and nothing else of it: the admin pages and the
+ * feature id's type need the declarations whether or not any plugin is installed.
+ */
+const CONSUMED_FEATURES_ROOT = "packages/app/src/features/contributions/consumed-features.ts";
 const HOST_MAY_NOT_IMPORT_A_NATIVE_PLUGIN = [
     {
         regex: "(^|/)plugins(/|$)",
         message:
             "The host may not import a native plugin: it contributes through its install(ctx). " +
-            "Only the composition root names native plugins.",
+            "Only the composition root names native plugins (and the consumed-features list, a plugin's *.feature.ts only).",
     },
 ];
 const NATIVE_PLUGIN_MAY_NOT_IMPORT_THE_HOST = [
@@ -252,15 +377,57 @@ const NATIVE_PLUGIN_MAY_NOT_IMPORT_THE_HOST = [
 const NATIVE_PLUGIN_EXACT_DEPTH = 4;
 const NATIVE_PLUGIN_TESTS = "packages/app/src/plugins/**/*.test.{ts,tsx}";
 
-/** The app test helper allowed to import a plugin, to install it through the real manager. */
-const TEST_PLUGIN_INSTALLER = "packages/app/src/test/plugins.ts";
+/**
+ * Every workspace package's entry files, as paths from the web root: the files its
+ * `package.json` `exports` map names (`src/index.ts`, plus subpath entries such as
+ * `@opencop/contributions/plugin`). The workspaces are the folders the root `workspaces`
+ * globs match.
+ */
+const PACKAGE_ENTRY_FILES = (() => {
+    const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+    const { workspaces } = readJson("./package.json");
+    return globSync(
+        workspaces.map((folder) => `${folder}/package.json`),
+        { cwd: new URL(".", import.meta.url) },
+    ).flatMap((manifest) => {
+        const folder = manifest.replace(/\/package\.json$/, "");
+        return Object.values(readJson(`./${manifest}`).exports ?? {}).map(
+            (target) => `${folder}/${target.replace(/^\.\//, "")}`,
+        );
+    });
+})();
+
+/** What every shared and leaf package may not import: host source, the SDK, a static plugin. */
+const LEAF_PACKAGE_PATTERNS = [
+    {
+        group: ["~", "~/**"],
+        message:
+            "Shared and leaf packages must not import host source (~). " +
+            "The host and every plugin depend on this package; a host " +
+            "import here would make that dependency circular.",
+    },
+    ...NO_SDK_IN_PRODUCTION,
+    ...NO_STATIC_PLUGIN_IMPORTS,
+];
+
+/** The leaf packages below `@opencop/elements` in the layering, which never import it. */
+const LEAVES_BELOW_ELEMENTS = ["scene", "utils", "proto", "binary", "vec"];
+
+/** The `boundaries` element types that are packages other than the app; list every one. */
+const PACKAGE_ELEMENT_TYPES = ["plugin-sdk", "plugin", "packages"];
+
+/** A `boundaries/dependencies` policy: an element of type `from` may import elements of the `to` types. */
+const elementPolicy = (from, to) => ({
+    from: { element: { type: from } },
+    allow: { to: { element: { type: to } } },
+});
 
 /**
- * The one production file allowed to import a plugin: the temporary id → module table the
- * plugin loader resolves an enablement through, until plugins load at run time from their
- * `entryUrl`. Delete it, and its exceptions here, then.
+ * `boundaries` selector for the files directly under `packages/app/src` (the composition
+ * root). A file category, not an element: an element is a folder, so a single file can only
+ * be described as a file.
  */
-const STATIC_PLUGIN_TABLE = "packages/app/src/features/plugin-manager/static-plugins.ts";
+const APP_ROOT_FILE = { file: { categories: "app-root" } };
 
 /**
  * The patterns for a native-plugin file `depth` folders below its plugin's root
@@ -311,7 +478,7 @@ const ELEMENT_TYPE_GUARDS = new Set([
     "Ellipse",
     "MediaIcon",
 ]);
-const SUBJECT_TOOL_IDS = new Set([
+const SHAPE_TOOL_IDS = [
     "pointTool",
     "lineTool",
     "arrowTool",
@@ -319,7 +486,13 @@ const SUBJECT_TOOL_IDS = new Set([
     "polygonTool",
     "circleTool",
     "rectangleTool",
+];
+// Each as a subject writes it and as the host stores it (`<ownerId>:<id>`).
+const SUBJECT_TOOL_IDS = new Set([
+    ...SHAPE_TOOL_IDS,
+    ...SHAPE_TOOL_IDS.map((id) => `opencop.shapes:${id}`),
     "symbolTool",
+    "opencop.mil-symbols:symbolTool",
 ]);
 const isTypeLiteral = (node) => node?.type === "Literal" && ELEMENT_TYPES.has(node.value);
 const noElementTypeBranch = {
@@ -386,14 +559,473 @@ const noElementTypeBranch = {
         };
     },
 };
-const opencopPlugin = { rules: { "no-element-type-branch": noElementTypeBranch } };
+
+/** The MIL-STD rendering libraries, each reached only through its seams. */
+const MIL_STD_LIBRARIES = ["@armyc2.c5isr.renderer/mil-sym-ts-web", "milsymbol"];
+
+/**
+ * The specifier literal of a type written as `import("…")`. Newer typescript-estree puts it in
+ * `source`; the parser this config loads (8.46) still holds it in `argument.literal`. Drop the
+ * `argument` branch once every installed `@typescript-eslint/parser` is 8.5x or later.
+ */
+const typeImportSource = (node) => node.source ?? node.argument?.literal;
+
+/** A module specifier written as a string or a backtick string with no `${}`; otherwise `null`. */
+const specifierOf = (source) =>
+    source?.type === "Literal" && typeof source.value === "string"
+        ? source.value
+        : source?.type === "TemplateLiteral" && source.expressions.length === 0
+          ? source.quasis[0].value.cooked
+          : null;
+
+/**
+ * A MIL-STD rendering library is imported by its package name only, and only statically. The
+ * `no-restricted-imports` rules that keep it in its seams and hold the open code to its
+ * single-point names match the package name, so a file path inside the package, an `import()`
+ * or a type written as `import("…")` would pass them. A rule of its own, because flat config
+ * replaces those rules' options wholesale.
+ */
+const milStdLibraryEntryOnly = {
+    meta: {
+        type: "problem",
+        messages: {
+            subpath:
+                "Import {{library}} by its package name, not a file inside it, so the MIL-STD import rules can see it.",
+            dynamic: "Import {{library}} statically, so the MIL-STD import rules can see it.",
+            typeImport:
+                'Import types from {{library}} with an `import type` declaration, not `import("…")`, so the MIL-STD import rules can see it.',
+        },
+        schema: [],
+    },
+    create(context) {
+        const libraryOf = (specifier) =>
+            MIL_STD_LIBRARIES.find(
+                (library) => specifier === library || specifier?.startsWith(`${library}/`),
+            );
+        const checkStatic = (node) => {
+            const specifier = specifierOf(node.source);
+            const library = libraryOf(specifier);
+            if (library && specifier !== library)
+                context.report({ node, messageId: "subpath", data: { library } });
+        };
+        const checkDynamic = (node, source) => {
+            const library = libraryOf(specifierOf(source));
+            if (library) context.report({ node, messageId: "dynamic", data: { library } });
+        };
+        return {
+            ImportDeclaration: checkStatic,
+            ExportNamedDeclaration: checkStatic,
+            ExportAllDeclaration: checkStatic,
+            ImportExpression(node) {
+                checkDynamic(node, node.source);
+            },
+            CallExpression(node) {
+                if (node.callee.type === "Identifier" && node.callee.name === "require")
+                    checkDynamic(node, node.arguments[0]);
+            },
+            TSImportType(node) {
+                const library = libraryOf(specifierOf(typeImportSource(node)));
+                if (library) context.report({ node, messageId: "typeImport", data: { library } });
+            },
+        };
+    },
+};
+
+const MIL_STD_CORE = "@opencop/mil-std-core";
+
+/**
+ * The MIL-STD packages: the shared core and the plugins built on it, every `plugins/mil-*`
+ * folder, so a new MIL-STD plugin joins by its folder name and no list names a plugin.
+ */
+const MIL_STD_PACKAGES = ["packages/mil-std-core/**", "plugins/mil-*/**"];
+
+/** A relative or `~`-rooted path into the core's folder, which never spells its package name. */
+const MIL_STD_CORE_BY_PATH = /^(\.{1,2}|~)\/(.*\/)?mil-std-core\//;
+
+/**
+ * `@opencop/mil-std-core` is the MIL-STD plugins' shared leaf: outside the MIL-STD packages,
+ * code imports only its `/translations` subpath, which the host registers, and never reaches
+ * its folder by path. A rule of its own, because flat config replaces the
+ * `no-restricted-imports` rules' options wholesale.
+ */
+const milStdCoreTranslationsOnly = {
+    meta: {
+        type: "problem",
+        messages: {
+            core: `Only the MIL-STD plugins import ${MIL_STD_CORE}; elsewhere import ${MIL_STD_CORE}/translations only.`,
+            path: `Do not reach into ${MIL_STD_CORE} by path; import ${MIL_STD_CORE}/translations by name.`,
+        },
+        schema: [],
+    },
+    create(context) {
+        const check = (node, source) => {
+            const specifier = specifierOf(source);
+            if (specifier === null) return;
+            if (MIL_STD_CORE_BY_PATH.test(specifier)) {
+                context.report({ node, messageId: "path" });
+                return;
+            }
+            if (
+                (specifier === MIL_STD_CORE || specifier.startsWith(`${MIL_STD_CORE}/`)) &&
+                specifier !== `${MIL_STD_CORE}/translations`
+            )
+                context.report({ node, messageId: "core" });
+        };
+        return {
+            ImportDeclaration: (node) => check(node, node.source),
+            ExportNamedDeclaration: (node) => check(node, node.source),
+            ExportAllDeclaration: (node) => check(node, node.source),
+            ImportExpression: (node) => check(node, node.source),
+            TSImportType: (node) => check(node, typeImportSource(node)),
+        };
+    },
+};
+
+/**
+ * The file this config leaves out of `opencop/no-plugin-source-reach` (an `ignores` entry): it
+ * globs every plugin folder to hold each folder's `package.json` to its entry module (pinned by
+ * `eslint.boundaries.test.ts`). Any other file that reaches a plugin folder on purpose says so
+ * with a disable comment on that line.
+ */
+const PLUGIN_FOLDERS_TEST = "packages/app/src/features/plugin-manager/plugin-packages.test.ts";
+
+/** The web root, which the plugin folders (`plugins/<name>/`) sit directly under. */
+const WEB_ROOT = import.meta.dirname;
+/** Where the host's `~` specifiers point. */
+const APP_SOURCE = path.join(WEB_ROOT, "packages/app/src");
+
+/** The web root with every symlink resolved, as every path below is compared in that form. */
+const REAL_WEB_ROOT = realpathSync(WEB_ROOT);
+
+/** Real locations of existing folders, so each is resolved once per lint run. */
+const REAL_PATHS = new Map();
+
+/**
+ * `absolutePath` with every symlink resolved: its deepest existing folder is resolved to its
+ * real location and the rest of the path, which need not exist, is kept as written. So a path
+ * through a workspace link (`node_modules/@opencop/textbox-plugin` → `plugins/textbox`) or a checkout
+ * opened through a symlinked folder (`/tmp` → `/private/tmp`) lands where the file really is.
+ */
+const realPathOf = (absolutePath) => {
+    let existing = absolutePath;
+    while (!existsSync(existing) && path.dirname(existing) !== existing)
+        existing = path.dirname(existing);
+    if (!REAL_PATHS.has(existing)) REAL_PATHS.set(existing, realpathSync(existing));
+    return path.join(REAL_PATHS.get(existing), path.relative(existing, absolutePath));
+};
+
+/** An absolute path as a `/`-separated path from the web root, with every symlink resolved. */
+const fromWebRoot = (absolutePath) =>
+    path.relative(REAL_WEB_ROOT, realPathOf(absolutePath)).split(path.sep).join("/");
+
+/** The plugin folder (`plugins/<name>`) an absolute path is really in, or `null`. */
+const pluginFolderOf = (absolutePath) => {
+    const [top, name] = fromWebRoot(absolutePath).split("/");
+    return top === "plugins" && name ? `plugins/${name}` : null;
+};
+
+/** A plugin package's name, or a path inside it: what `NO_STATIC_PLUGIN_IMPORTS` bans. */
+const PLUGIN_PACKAGE_NAME = /^@opencop\/[^/]+-plugin(\/|$)/;
+
+/** Host source, from the web root: what a plugin may never import. */
+const APP_SOURCE_FROM_ROOT = path.relative(WEB_ROOT, APP_SOURCE).split(path.sep).join("/");
+
+/**
+ * Nothing reaches into a plugin's source by path: not another plugin, not the host, not the
+ * files allowed to import a plugin's entry, tests included. Plugins never share source. A
+ * relative or `~` specifier never spells a package name, so the package-name ban cannot see
+ * it; this rule resolves the specifier against the importing file instead, so it does not
+ * depend on how plugin folders are named, and it needs no file to exist. Static imports,
+ * re-exports, `import()`, `import("…")` types and `import.meta.glob` patterns alike (a glob
+ * over `plugins/*` lands in no single plugin, so it is always another plugin's folder; a glob
+ * pattern that starts with `/` is read from the web root, as Vite reads it). It reads no other
+ * string: `vi.mock`, `vi.importActual` and `new URL(…)` paths pass it. It leaves out
+ * {@link PLUGIN_FOLDERS_TEST}.
+ *
+ * It also holds the `no-restricted-imports` bans for `import()`, which that rule does not see:
+ * a plugin file never imports host source with `import()`, by `~` or by a relative or
+ * root-absolute path that resolves into `packages/app/src`, and no file imports a plugin
+ * package (`@opencop/<name>-plugin`) with `import()`. The loader
+ * imports plugins by their URL in the plugin index, never by name.
+ */
+const noPluginSourceReach = {
+    meta: {
+        type: "problem",
+        messages: {
+            reach:
+                "Do not reach into {{plugin}} by path — plugins never share source. " +
+                "Generic code may move to a shared @opencop/* package; subject-specific code is " +
+                "copied into each plugin.",
+            hostSource:
+                "Plugins must not import host source (~ or a path into packages/app), import() " +
+                "included. Depend only on " +
+                "@opencop/contributions and shared @opencop/* packages.",
+            pluginByName:
+                "Do not import a plugin package by name, import() included — plugins load at " +
+                "runtime by URL from the plugin index.",
+        },
+        schema: [],
+    },
+    create(context) {
+        const own = pluginFolderOf(context.filename);
+        // A root-absolute specifier resolves from the web root, which is Vite's root.
+        const isHostSource = (specifier) => {
+            if (specifier === "~" || specifier.startsWith("~/")) return true;
+            const target = /^\.{1,2}(\/|$)/.test(specifier)
+                ? path.resolve(path.dirname(context.filename), specifier)
+                : specifier.startsWith("/")
+                  ? path.join(WEB_ROOT, specifier)
+                  : null;
+            if (target === null) return false;
+            const relative = fromWebRoot(target);
+            return (
+                relative === APP_SOURCE_FROM_ROOT || relative.startsWith(`${APP_SOURCE_FROM_ROOT}/`)
+            );
+        };
+        const check = (node, source, isGlob = false) => {
+            const specifier = specifierOf(source);
+            if (specifier === null) return;
+            const target = /^\.{1,2}(\/|$)/.test(specifier)
+                ? path.resolve(path.dirname(context.filename), specifier)
+                : specifier === "~" || specifier.startsWith("~/")
+                  ? path.resolve(APP_SOURCE, specifier.slice(2))
+                  : isGlob && specifier.startsWith("/")
+                    ? path.join(WEB_ROOT, specifier)
+                    : null;
+            const plugin = target && pluginFolderOf(target);
+            if (plugin && plugin !== own)
+                context.report({ node, messageId: "reach", data: { plugin } });
+        };
+        return {
+            ImportDeclaration: (node) => check(node, node.source),
+            ExportNamedDeclaration: (node) => check(node, node.source),
+            ExportAllDeclaration: (node) => check(node, node.source),
+            ImportExpression: (node) => {
+                check(node, node.source);
+                const specifier = specifierOf(node.source);
+                if (specifier === null) return;
+                if (own && isHostSource(specifier))
+                    context.report({ node, messageId: "hostSource" });
+                else if (PLUGIN_PACKAGE_NAME.test(specifier))
+                    context.report({ node, messageId: "pluginByName" });
+            },
+            TSImportType: (node) => check(node, typeImportSource(node)),
+            // import.meta.glob(pattern | [patterns], options); a `!` pattern only excludes.
+            CallExpression: (node) => {
+                const { callee } = node;
+                if (
+                    callee.type !== "MemberExpression" ||
+                    callee.object.type !== "MetaProperty" ||
+                    callee.object.property.name !== "meta" ||
+                    callee.property.name !== "glob"
+                )
+                    return;
+                const [first] = node.arguments;
+                for (const pattern of first?.type === "ArrayExpression" ? first.elements : [first])
+                    if (!specifierOf(pattern)?.startsWith("!")) check(node, pattern, true);
+            },
+        };
+    },
+};
+
+/** The methods that change a collection or an array in place. */
+const MUTATING_METHODS = new Set([
+    "push",
+    "pop",
+    "shift",
+    "unshift",
+    "splice",
+    "sort",
+    "reverse",
+    "fill",
+    "copyWithin",
+    "set",
+    "add",
+    "delete",
+    "clear",
+]);
+
+/** A store factory: zustand's `create`, `createStore`, or any `create…Store`. */
+const STORE_FACTORY = /^create(\w*Store)?$/;
+
+/**
+ * Whether `init` makes a store, which holds state whoever writes it: `createFooStore(…)`, and
+ * the curried `create<S>()(…)` / `createStore<S>()(…)`.
+ */
+function isStore(init) {
+    if (init?.type !== "CallExpression") return false;
+    const callee = init.callee.type === "CallExpression" ? init.callee.callee : init.callee;
+    return callee.type === "Identifier" && STORE_FACTORY.test(callee.name);
+}
+
+/**
+ * Whether `init` makes a value the module could write to: an array, an object, or any
+ * instance (`new …`). Only a write reports, so a constant the module only reads passes.
+ */
+const isWritable = (init) =>
+    init?.type === "ArrayExpression" ||
+    init?.type === "ObjectExpression" ||
+    init?.type === "NewExpression";
+
+/**
+ * Whether the reference `identifier` writes through, at any depth of member access:
+ * `x.a = …`, `x.a.b[k]++`, `delete x.a`, `x.set(…)`, `x.a.b.add(…)`, `Object.assign(x, …)`.
+ */
+function writesThrough(identifier) {
+    let member = identifier;
+    while (member.parent.type === "MemberExpression" && member.parent.object === member)
+        member = member.parent;
+    if (member !== identifier) {
+        const outer = member.parent;
+        if (outer.type === "AssignmentExpression" && outer.left === member) return true;
+        if (outer.type === "UpdateExpression") return true;
+        if (outer.type === "UnaryExpression" && outer.operator === "delete") return true;
+        if (
+            outer.type === "CallExpression" &&
+            outer.callee === member &&
+            !member.computed &&
+            MUTATING_METHODS.has(member.property.name)
+        )
+            return true;
+    }
+    const parent = identifier.parent;
+    return (
+        parent.type === "CallExpression" &&
+        parent.arguments[0] === identifier &&
+        parent.callee.type === "MemberExpression" &&
+        parent.callee.object.type === "Identifier" &&
+        parent.callee.object.name === "Object" &&
+        parent.callee.property.name === "assign"
+    );
+}
+
+/**
+ * A plugin, or the interaction runtime, keeps no mutable state at module scope: its state is
+ * made where its owner is made — a plugin's `install` (or a gate's `install`), the runtime's
+ * `createRuntimeState` — and handed to what reads it, so removing the owner takes it along
+ * and a second owner (a reload, a second host or runtime in one test run) starts clean.
+ * Refuses a module-level `let` or `var`, a module-level store (`create…Store(…)`, zustand's
+ * `create` or `createStore`, curried or not), and a module-level array, object or instance the
+ * module writes to at any depth (`set`, `add`, `push`, an assignment). A constant lookup table
+ * the module only reads passes. The option names the
+ * owner and where its state is made, for the message.
+ */
+const noModuleState = {
+    meta: {
+        type: "problem",
+        messages: {
+            binding:
+                "{{owner}} keeps no state at module scope: make '{{name}}' {{made}} and hand it to what reads it.",
+            store: "{{owner}} keeps no store at module scope: make '{{name}}' {{made}} and hand it to what reads it.",
+            written:
+                "{{owner}} does not write to a module-level value: '{{name}}' is written here. Make it {{made}} and hand it to what reads it.",
+        },
+        schema: [
+            {
+                type: "object",
+                properties: { owner: { type: "string" }, made: { type: "string" } },
+                additionalProperties: false,
+            },
+        ],
+    },
+    create(context) {
+        const { owner = "A plugin", made = "in install (or a gate's install)" } =
+            context.options[0] ?? {};
+        return {
+            "Program:exit"(program) {
+                const scope = context.sourceCode.getScope(program);
+                const moduleScope =
+                    scope.type === "module" ? scope : (scope.childScopes[0] ?? scope);
+                for (const variable of moduleScope.variables) {
+                    const [definition] = variable.defs;
+                    if (definition?.type !== "Variable") continue;
+                    const { name } = variable;
+                    if (definition.parent.kind !== "const") {
+                        context.report({
+                            node: definition.name,
+                            messageId: "binding",
+                            data: { name, owner, made },
+                        });
+                        continue;
+                    }
+                    const init = definition.node.init;
+                    if (isStore(init)) {
+                        context.report({
+                            node: definition.name,
+                            messageId: "store",
+                            data: { name, owner, made },
+                        });
+                        continue;
+                    }
+                    if (!isWritable(init)) continue;
+                    for (const reference of variable.references)
+                        if (!reference.init && writesThrough(reference.identifier))
+                            context.report({
+                                node: reference.identifier,
+                                messageId: "written",
+                                data: { name, owner, made },
+                            });
+                }
+            },
+        };
+    },
+};
+
+/**
+ * Only the composition root reaches the app's host by import: it builds the host and hands it
+ * to what it constructs, as an argument or through `HostProvider`, so nothing else reaches
+ * shared host state by importing a module. The root is the router (which hands the host to
+ * `HostProviders`) and the i18n bootstrap (which builds it before the first render); tests
+ * build their own host. Matches the module by its resolved path, so a relative, `~` or
+ * re-exported specifier cannot slip past.
+ */
+const APP_HOST_MODULE = path.join(APP_SOURCE, "features/contributions/app-host");
+const APP_HOST_IMPORTERS = new Set(
+    ["router.tsx", "i18n/config.ts"].map((file) => path.join(APP_SOURCE, file)),
+);
+const noAppHostImport = {
+    meta: {
+        type: "problem",
+        messages: {
+            root: "Only the composition root imports the app host. Take the host as an argument, or read it with useAppHost().",
+        },
+        schema: [],
+    },
+    create(context) {
+        if (APP_HOST_IMPORTERS.has(context.filename)) return {};
+        const check = (node, source) => {
+            const specifier = specifierOf(source);
+            if (specifier === null) return;
+            const target = /^\.{1,2}(\/|$)/.test(specifier)
+                ? path.resolve(path.dirname(context.filename), specifier)
+                : specifier === "~" || specifier.startsWith("~/")
+                  ? path.resolve(APP_SOURCE, specifier.slice(2))
+                  : null;
+            if (target && target.replace(/\.tsx?$/, "") === APP_HOST_MODULE)
+                context.report({ node, messageId: "root" });
+        };
+        return {
+            ImportDeclaration: (node) => check(node, node.source),
+            ExportNamedDeclaration: (node) => check(node, node.source),
+            ExportAllDeclaration: (node) => check(node, node.source),
+            ImportExpression: (node) => check(node, node.source),
+        };
+    },
+};
+
+const opencopPlugin = {
+    rules: {
+        "no-app-host-import": noAppHostImport,
+        "no-module-state": noModuleState,
+        "no-plugin-source-reach": noPluginSourceReach,
+        "no-element-type-branch": noElementTypeBranch,
+        "mil-std-library-entry-only": milStdLibraryEntryOnly,
+        "mil-std-core-translations-only": milStdCoreTranslationsOnly,
+    },
+};
 
 export default tseslint.config([
-    // sidc.generated.ts is a 500KB+ static SIDC data table with no React/hooks. The React
-    // Compiler pass bundled into eslint-plugin-react-hooks parses it anyway and, at
-    // >500KB, trips Babel's "deoptimised styling" note. tsc covers the meaningful
-    // checks (unused locals/params, types), so skip ESLint on it.
-    globalIgnores(["dist", "packages/proto/src/ts", "packages/symbology/src/sidc.generated.ts"]),
+    globalIgnores(["dist", "dist-plugins", "packages/proto/src/ts"]),
     {
         files: ["**/*.{ts,tsx}"],
         extends: [
@@ -506,87 +1138,113 @@ export default tseslint.config([
     },
     // Package boundary enforcement
     {
-        files: ["packages/**/*.{ts,tsx}"],
+        files: ["packages/**/*.{ts,tsx}", "plugins/**/*.{ts,tsx}"],
         plugins: { boundaries },
         settings: {
             "boundaries/elements": [
-                { type: "app-root", pattern: "packages/app/src/*", mode: "file" },
                 { type: "views", pattern: "packages/app/src/views/**" },
                 { type: "layouts", pattern: "packages/app/src/layouts/**" },
-                // The static plugin table, which alone may import a plugin package.
-                { type: "plugin-loader", pattern: STATIC_PLUGIN_TABLE, mode: "file" },
                 { type: "features", pattern: "packages/app/src/features/**" },
                 // Plugin architecture element types — MUST precede the packages
-                // catch-all (first match wins). `plugin` and `premium` are
-                // runtime-loaded and unimportable by the host.
+                // catch-all (first match wins). A `plugin` is runtime-loaded and
+                // unimportable by the host. Each `plugins/<name>` folder is its own
+                // element, matched from the web root: `plugins/**` would make the whole
+                // folder one element, so a plugin could import another's source, and a
+                // suffix match would also take the native plugins in packages/app/src/plugins.
                 { type: "plugin-sdk", pattern: "packages/plugin-sdk/**" },
-                { type: "plugin", pattern: "packages/*-plugin/**" },
-                { type: "premium", pattern: "packages/premium-*/**" },
+                { type: "plugin", pattern: "plugins/*", partialMatch: false },
                 { type: "packages", pattern: "packages/!(app)/**" },
             ],
+            "boundaries/files": [{ category: "app-root", pattern: "packages/app/src/*" }],
             "boundaries/ignore": ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
+            // Patterns and file paths are relative to this root. Without it they are relative
+            // to the linter's cwd, and an editor started in the parent folder misreads them.
+            "boundaries/root-path": import.meta.dirname,
+            // `boundaries` checks only the imports it can resolve to a file. The node resolver's
+            // default extensions are JavaScript ones, so a relative `.ts` import resolved only when
+            // it spelled its extension; with `.ts`/`.tsx` added it also resolves an extensionless
+            // specifier and a folder's `index`. The list replaces the defaults, so it restates them
+            // after the TypeScript ones: an extensionless import of a generated `.js` file still
+            // resolves. It knows no `~` alias and reads no package `exports`, so a `~` or
+            // `@opencop/*` import is still skipped. Keep `main` out of the workspace `package.json`
+            // files: with it, the resolver would land in `node_modules` and call the import external.
+            "import/resolver": {
+                node: { extensions: [".ts", ".tsx", ".mjs", ".js", ".json", ".node"] },
+            },
         },
         rules: {
-            "boundaries/entry-point": [
-                "warn",
-                {
-                    default: "allow",
-                    rules: [{ target: "packages", allow: "index.ts" }],
-                },
-            ],
-            "boundaries/element-types": [
+            "boundaries/dependencies": [
                 "error",
                 {
                     default: "disallow",
-                    rules: [
+                    // The last policy that matches decides: the internal allow stays first
+                    // and the entry-file policy stays last.
+                    policies: [
+                        { allow: { dependency: { relationship: { to: "internal" } } } },
                         // Packages cannot import from app
-                        { from: "packages", allow: ["packages"] },
+                        elementPolicy("packages", ["packages"]),
                         // Features describe their own behaviour with the **leaf**
                         // contracts (`@opencop/tools`, `@opencop/layers`), never with
                         // the plugin SDK: app code that needs the SDK to say what its
                         // own toolbar or renderers are has the dependency backwards.
-                        {
-                            from: "features",
-                            allow: ["packages", "features", "plugin-loader"],
-                        },
+                        elementPolicy("features", ["packages", "features"]),
                         // Layouts can import from features and packages
-                        { from: "layouts", allow: ["features", "packages"] },
+                        elementPolicy("layouts", ["features", "packages"]),
                         // Views can import from packages
-                        { from: "views", allow: ["packages"] },
+                        elementPolicy("views", ["packages"]),
                         // App root can import from everything EXCEPT the SDK — it
                         // mounts the plugin runtime, it does not describe plugins.
                         {
-                            from: "app-root",
-                            allow: ["app-root", "views", "layouts", "features", "packages"],
+                            from: APP_ROOT_FILE,
+                            allow: {
+                                to: [
+                                    APP_ROOT_FILE,
+                                    {
+                                        element: {
+                                            type: ["views", "layouts", "features", "packages"],
+                                        },
+                                    },
+                                ],
+                            },
                         },
                         // SDK is standalone contracts; it may lean on shared packages.
-                        { from: "plugin-sdk", allow: ["packages"] },
-                        // The static table may import a plugin, until plugins load at run
-                        // time; the import rule confines the exception to that file.
-                        { from: "plugin-loader", allow: ["packages", "plugin", "premium"] },
+                        elementPolicy("plugin-sdk", ["packages"]),
                         // Plugins depend on shared packages only — never host source,
                         // features, or the SDK (test tooling, imported by tests alone).
-                        { from: "plugin", allow: ["packages"] },
-                        { from: "premium", allow: ["packages"] },
+                        elementPolicy("plugin", ["packages"]),
+                        // A package is imported only through its entry files. The path template
+                        // keeps a package's imports of its own files out of this policy; for an
+                        // importer with no element it renders "!", which matches every package.
+                        // It assumes package folder names hold no glob or HTML-escaped characters.
+                        {
+                            disallow: {
+                                to: {
+                                    element: {
+                                        type: PACKAGE_ELEMENT_TYPES,
+                                        path: "!{{ from.element.path }}",
+                                    },
+                                    file: { path: `!{${PACKAGE_ENTRY_FILES.join(",")}}` },
+                                },
+                            },
+                            message:
+                                "{{ to.file.path }} is internal to {{ to.element.path }}. Import the package through its @opencop/* entry instead.",
+                        },
                     ],
                 },
             ],
         },
     },
-    // Symbology library seams: enforce wrapper-only access to mil-sym-ts-web
-    // and milsymbol across ALL packages. The two wrapper folders are the only
-    // permitted importers; every other consumer goes through the
-    // @opencop/symbology barrel (SIDC / Validator / Renderer / Catalog /
-    // Defaults). Reintroducing a direct import anywhere else fails CI — do not
-    // add a per-file override; route the consumer through the wrapper (growing
-    // a wrapper export if needed) instead.
+    // MIL-STD library seams: enforce seam-only access to mil-sym-ts-web and milsymbol across
+    // ALL packages. Each MIL-STD core's seam folder and its library contract suite
+    // (`__contract__`, which tests the library itself) are the only permitted
+    // importers (MIL_STD_LIBRARY_SEAMS); every other consumer goes through a
+    // core — `@opencop/mil-std-core`, or the owning MIL-STD plugin's `src/core`.
+    // Reintroducing a direct import anywhere else fails CI — do not add a
+    // per-file override; route the consumer through the seam (growing a seam
+    // export if needed) instead.
     {
-        files: ["packages/**/*.{ts,tsx}"],
-        ignores: [
-            "packages/symbology/src/mil-sym-ts-wrapper/**",
-            "packages/symbology/src/milsymbol-wrapper/**",
-            STATIC_PLUGIN_TABLE,
-        ],
+        files: ["packages/**/*.{ts,tsx}", "plugins/**/*.{ts,tsx}"],
+        ignores: MIL_STD_LIBRARY_SEAMS,
         rules: {
             "no-restricted-imports": [
                 "error",
@@ -600,39 +1258,14 @@ export default tseslint.config([
     // Plugins must never import host source (`~`). Error-level so it is a
     // guarantee, not the advisory `boundaries` warning.
     {
-        files: ["packages/*-plugin/**/*.{ts,tsx}", "packages/premium-*/**/*.{ts,tsx}"],
-        ignores: ["**/*.test.{ts,tsx}"],
+        files: ["plugins/**/*.{ts,tsx}"],
+        ignores: ["**/*.test.{ts,tsx}", ...MIL_STD_LIBRARY_SEAMS],
         rules: {
             "no-restricted-imports": [
                 "error",
                 {
                     patterns: [
-                        {
-                            // `group` is matched gitignore-style, not minimatch, so a
-                            // bare `~` already covers every path beneath it and the
-                            // second entry is belt-and-braces. `~/**` over `~/*`
-                            // states the intent explicitly; both behave identically
-                            // here (see eslint.boundaries.test.ts).
-                            group: ["~", "~/**"],
-                            message:
-                                "Plugins must not import host source (~). Depend only on " +
-                                "@opencop/contributions and shared @opencop/* packages.",
-                        },
-                        {
-                            // A relative path escapes the plugin into host source
-                            // without ever spelling `~`. Matching the specifier TEXT
-                            // catches both spellings a violator could write: with a
-                            // `.ts` extension (which `boundaries/element-types` also
-                            // errors on) and extensionless — which NOTHING else
-                            // catches: the boundaries resolver cannot resolve it,
-                            // while the compiler accepts it under bundler
-                            // resolution. Pinned by eslint.boundaries.test.ts.
-                            group: ["**/app/src/**"],
-                            message:
-                                "Plugins must not import host source (relative escape " +
-                                "into packages/app). Depend only on @opencop/contributions " +
-                                "and shared @opencop/* packages.",
-                        },
+                        ...NO_PLUGIN_HOST_SOURCE,
                         ...NO_STATIC_PLUGIN_IMPORTS,
                         ...NO_SDK_IN_PRODUCTION,
                     ],
@@ -643,42 +1276,74 @@ export default tseslint.config([
     },
     // A plugin's tests may use the SDK's test kit; the host-source bans still apply.
     {
-        files: ["packages/*-plugin/**/*.test.{ts,tsx}", "packages/premium-*/**/*.test.{ts,tsx}"],
+        files: ["plugins/**/*.test.{ts,tsx}"],
+        ignores: MIL_STD_LIBRARY_SEAMS,
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    patterns: [...NO_PLUGIN_HOST_SOURCE, ...NO_STATIC_PLUGIN_IMPORTS],
+                    paths: MIL_STD_WRAPPER_ONLY,
+                },
+            ],
+        },
+    },
+    // A MIL-STD library seam (MIL_STD_LIBRARY_SEAMS) may import mil-sym-ts-web, and only
+    // the milsymbol seams (MILSYMBOL_SEAMS) may import milsymbol; every other plugin
+    // restriction still applies, restated because flat config replaces the rule's options
+    // wholesale. Production files first, then tests; the milsymbol seams' blocks come last
+    // so they win.
+    {
+        files: MIL_STD_LIBRARY_SEAMS,
+        ignores: ["**/*.test.{ts,tsx}"],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    paths: [MILSYMBOL_ONLY_IN_ITS_SEAM],
+                    patterns: [
+                        ...NO_PLUGIN_HOST_SOURCE,
+                        ...NO_STATIC_PLUGIN_IMPORTS,
+                        ...NO_SDK_IN_PRODUCTION,
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        files: MIL_STD_LIBRARY_SEAMS.map((seam) => `${seam}/*.test.{ts,tsx}`),
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    paths: [MILSYMBOL_ONLY_IN_ITS_SEAM],
+                    patterns: [...NO_PLUGIN_HOST_SOURCE, ...NO_STATIC_PLUGIN_IMPORTS],
+                },
+            ],
+        },
+    },
+    {
+        files: MILSYMBOL_SEAMS,
+        ignores: ["**/*.test.{ts,tsx}"],
         rules: {
             "no-restricted-imports": [
                 "error",
                 {
                     patterns: [
-                        {
-                            // `group` is matched gitignore-style, not minimatch, so a
-                            // bare `~` already covers every path beneath it and the
-                            // second entry is belt-and-braces. `~/**` over `~/*`
-                            // states the intent explicitly; both behave identically
-                            // here (see eslint.boundaries.test.ts).
-                            group: ["~", "~/**"],
-                            message:
-                                "Plugins must not import host source (~). Depend only on " +
-                                "@opencop/contributions and shared @opencop/* packages.",
-                        },
-                        {
-                            // A relative path escapes the plugin into host source
-                            // without ever spelling `~`. Matching the specifier TEXT
-                            // catches both spellings a violator could write: with a
-                            // `.ts` extension (which `boundaries/element-types` also
-                            // errors on) and extensionless — which NOTHING else
-                            // catches: the boundaries resolver cannot resolve it,
-                            // while the compiler accepts it under bundler
-                            // resolution. Pinned by eslint.boundaries.test.ts.
-                            group: ["**/app/src/**"],
-                            message:
-                                "Plugins must not import host source (relative escape " +
-                                "into packages/app). Depend only on @opencop/contributions " +
-                                "and shared @opencop/* packages.",
-                        },
+                        ...NO_PLUGIN_HOST_SOURCE,
                         ...NO_STATIC_PLUGIN_IMPORTS,
+                        ...NO_SDK_IN_PRODUCTION,
                     ],
-                    paths: MIL_STD_WRAPPER_ONLY,
                 },
+            ],
+        },
+    },
+    {
+        files: MILSYMBOL_SEAMS.map((seam) => `${seam}/*.test.{ts,tsx}`),
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                { patterns: [...NO_PLUGIN_HOST_SOURCE, ...NO_STATIC_PLUGIN_IMPORTS] },
             ],
         },
     },
@@ -689,41 +1354,46 @@ export default tseslint.config([
     // as a re-registration rather than a rewrite.
     //
     // Needed as its own specifier rule for the same reason the plugin rule above
-    // is: `boundaries/element-types` cannot resolve the `~` alias, so it is
+    // is: `boundaries/dependencies` cannot resolve the `~` alias, so it is
     // advisory here (pinned by eslint.boundaries.test.ts). Without this block a
     // leaf could import `~/features/...` and lint clean.
     // Flat config replaces a rule's options wholesale, so this block restates the
-    // MIL-STD and static-plugin restrictions the general `packages/**` block above
-    // applies — and repeats its `ignores`, or it would re-ban the two sanctioned
-    // wrapper folders.
+    // MIL-STD and static-plugin restrictions the general block above applies. It
+    // ignores the app and every MIL-STD library seam.
     //
     // Test files are exempt from the `~` rule: a leaf's tests legitimately reach
     // the app's test harness and i18n setup (`~/test`, `~/i18n/config`), which
     // is a test-only dependency and not a runtime edge.
     {
         files: ["packages/**/*.{ts,tsx}"],
-        ignores: [
-            "packages/app/**",
-            "packages/*-plugin/**",
-            "packages/premium-*/**",
-            "packages/symbology/src/mil-sym-ts-wrapper/**",
-            "packages/symbology/src/milsymbol-wrapper/**",
-            "**/*.test.{ts,tsx}",
-        ],
+        ignores: ["packages/app/**", "**/*.test.{ts,tsx}", ...MIL_STD_LIBRARY_SEAMS],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                { patterns: LEAF_PACKAGE_PATTERNS, paths: MIL_STD_WRAPPER_ONLY },
+            ],
+        },
+    },
+    // The leaves below `@opencop/elements` never import it: `@opencop/scene` draws any
+    // store's objects through `RenderSource` and owns `ObjectRef`, and the others hold no
+    // element at all, so an element import there would point the layering the wrong way.
+    // Restates the leaf block's patterns, since flat config replaces a rule's options.
+    // Pinned by eslint.boundaries.test.ts.
+    {
+        files: LEAVES_BELOW_ELEMENTS.map((leaf) => `packages/${leaf}/src/**/*.{ts,tsx}`),
+        ignores: ["**/*.test.{ts,tsx}"],
         rules: {
             "no-restricted-imports": [
                 "error",
                 {
                     patterns: [
+                        ...LEAF_PACKAGE_PATTERNS,
                         {
-                            group: ["~", "~/**"],
+                            group: ["@opencop/elements", "@opencop/elements/**"],
                             message:
-                                "Shared and leaf packages must not import host source (~). " +
-                                "The host and every plugin depend on this package; a host " +
-                                "import here would make that dependency circular.",
+                                "This leaf sits below @opencop/elements and must not import it. " +
+                                "@opencop/scene reads the objects it draws through RenderSource.",
                         },
-                        ...NO_SDK_IN_PRODUCTION,
-                        ...NO_STATIC_PLUGIN_IMPORTS,
                     ],
                     paths: MIL_STD_WRAPPER_ONLY,
                 },
@@ -734,14 +1404,13 @@ export default tseslint.config([
     // its tests and the test harness may, through the block after this one.
     //
     // Specifier-based (`no-restricted-imports`) rather than the `boundaries`
-    // element-types rule, for the same reason as the plugin `~` rule above: this is
+    // dependencies rule, for the same reason as the plugin `~` rule above: this is
     // a guarantee. `boundaries` resolves import specifiers to files and skips the
-    // ones it cannot resolve; with no `import/resolver` configured it resolves no
-    // `@opencop/*` or `~` alias at all — so for ALIASED specifiers (the dominant
-    // form) its cross-package rules are advisory. It is weak, not inert: a RELATIVE
-    // import with an explicit `.ts` extension does resolve and errors (extensionless
-    // does not — the specifier rules cover that hole). Both facts are pinned by
-    // `eslint.boundaries.test.ts`.
+    // ones it cannot resolve; its `import/resolver` is the node resolver, which
+    // reads no package `exports` and knows no `~` alias — so for `@opencop/*` and
+    // `~` specifiers (the dominant form) its cross-package rules are advisory. It is weak, not inert: a RELATIVE
+    // import, with or without its extension, does resolve and errors. Both facts
+    // are pinned by `eslint.boundaries.test.ts`.
     {
         files: ["packages/app/src/**/*.{ts,tsx}"],
         rules: {
@@ -750,7 +1419,7 @@ export default tseslint.config([
                 {
                     // Restated, not inherited: this block re-declares the rule, so
                     // omitting these would silently un-ban the MIL-STD stack and the
-                    // plugin/premium packages across the whole app.
+                    // plugin packages across the whole app.
                     paths: MIL_STD_WRAPPER_ONLY,
                     patterns: [
                         ...NO_STATIC_PLUGIN_IMPORTS,
@@ -770,35 +1439,6 @@ export default tseslint.config([
                 {
                     paths: MIL_STD_WRAPPER_ONLY,
                     patterns: [...NO_STATIC_PLUGIN_IMPORTS, ...NO_APP_BARRELS],
-                },
-            ],
-        },
-    },
-    // The static plugin table: the one production file that imports a plugin package.
-    // Restated without the plugin ban; everything else still applies.
-    {
-        files: [STATIC_PLUGIN_TABLE],
-        rules: {
-            "no-restricted-imports": [
-                "error",
-                {
-                    paths: MIL_STD_WRAPPER_ONLY,
-                    patterns: [...NO_SDK_IN_PRODUCTION, ...NO_APP_BARRELS],
-                },
-            ],
-        },
-    },
-    // The one test helper that installs a real plugin through the real manager, for app
-    // tests whose feature needs what a plugin contributes (`installPlugins`, `withPlugins`). A test-only edge:
-    // the app still may not import a plugin anywhere else, tests included.
-    {
-        files: [TEST_PLUGIN_INSTALLER],
-        rules: {
-            "no-restricted-imports": [
-                "error",
-                {
-                    paths: MIL_STD_WRAPPER_ONLY,
-                    patterns: [...NO_APP_BARRELS],
                 },
             ],
         },
@@ -879,10 +1519,10 @@ export default tseslint.config([
             ],
         },
     },
-    // Plugin/premium packages own their translations (plugin-local i18next
-    // namespace bundles), so the host's literal-string rule doesn't police them.
+    // Plugins own their translations (plugin-local i18next namespace bundles), so the
+    // host's literal-string rule doesn't police them.
     {
-        files: ["packages/*-plugin/**/*.{ts,tsx}", "packages/premium-*/**/*.{ts,tsx}"],
+        files: ["plugins/**/*.{ts,tsx}"],
         rules: {
             "i18next/no-literal-string": "off",
         },
@@ -928,7 +1568,13 @@ export default tseslint.config([
     // config and Playwright e2e specs run outside the browser app, where the
     // js-logger app logger isn't available — so don't force js-logger on them.
     {
-        files: ["**/*.config.ts", "e2e/**/*.{ts,tsx}", "scripts/**/*.{ts,js}"],
+        files: [
+            "**/*.config.ts",
+            "e2e/**/*.{ts,tsx}",
+            "scripts/**/*.{ts,js}",
+            "packages/plugin-sdk/src/check/**/*.ts",
+            "packages/plugin-sdk/src/check-plugin/**/*.ts",
+        ],
         rules: {
             "no-console": "off",
         },
@@ -973,6 +1619,7 @@ export default tseslint.config([
             "no-restricted-syntax": [
                 "error",
                 INTERACTION_WRITERS_ARE_COMMANDS_ONLY,
+                INTERACTION_READS_GO_THROUGH_SELECTORS,
                 NO_KEYDOWN_LISTENER_OUTSIDE_ARBITRATION,
                 ...NO_CONTENDED_POINTER_SUBSCRIPTION_OUTSIDE_RUNTIME,
             ],
@@ -1051,7 +1698,7 @@ export default tseslint.config([
     // and both had their own copy of the mock before it was centralised. The rest of the
     // block above stays app-only (leaf tests can't mount the app-layer render harness).
     {
-        files: ["packages/{ui,ingest,layers,elements,symbology}/**/*.test.{ts,tsx}"],
+        files: ["packages/{ui,ingest,layers,elements}/**/*.test.{ts,tsx}"],
         rules: {
             "no-restricted-syntax": ["error", RESTRICT_VIRTUALIZER_MOCK],
         },
@@ -1083,11 +1730,30 @@ export default tseslint.config([
             "packages/app/src/plugins/**",
             "packages/app/src/**/*.test.{ts,tsx}",
             COMPOSITION_ROOT,
+            CONSUMED_FEATURES_ROOT,
         ],
         rules: {
             "@typescript-eslint/no-restricted-imports": [
                 "error",
                 { patterns: HOST_MAY_NOT_IMPORT_A_NATIVE_PLUGIN },
+            ],
+        },
+    },
+    {
+        // The consumed-features list may name a native plugin's feature declaration only.
+        files: [CONSUMED_FEATURES_ROOT],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                {
+                    patterns: [
+                        {
+                            regex: "(^|/)plugins(/(?!.*\\.feature$)|$)",
+                            message:
+                                "The consumed-features list may import a native plugin's *.feature.ts declaration and nothing else of it.",
+                        },
+                    ],
+                },
             ],
         },
     },
@@ -1137,9 +1803,34 @@ export default tseslint.config([
         },
     },
     {
+        // `@opencop/ui` is what the host and every plugin render with, so it knows no
+        // subject: a subject's data reaches its components as props, never as an
+        // import of the plugin that owns it. Tests included. The filter-rules block
+        // below restates the ban.
+        files: ["packages/ui/src/**/*.{ts,tsx}"],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                { patterns: [UI_KNOWS_NO_SUBJECT] },
+            ],
+        },
+    },
+    {
+        // The theme is built alone during the image's `npm ci` (see THEME_IS_SELF_CONTAINED).
+        // Restates the package's plugin ban, which this block's options replace.
+        files: ["packages/ui/src/theme/**/*.{ts,tsx}"],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                { patterns: [UI_KNOWS_NO_SUBJECT, THEME_IS_SELF_CONTAINED] },
+            ],
+        },
+    },
+    {
         // Filter rules in `@opencop/ui` are the generic predicate language and its
         // builder. What a filter can be about — property paths, the SIDC — arrives as
-        // fields from their owners, so this code names neither.
+        // fields from their owners, so this code names neither. Restates the
+        // package's plugin ban, which this block's options replace.
         files: ["packages/ui/src/data/FilterRules/**/*.{ts,tsx}"],
         ignores: ["packages/ui/src/data/FilterRules/**/*.test.{ts,tsx}"],
         rules: {
@@ -1148,7 +1839,7 @@ export default tseslint.config([
                 {
                     patterns: [
                         {
-                            regex: "^@opencop/symbology$",
+                            ...UI_KNOWS_NO_SUBJECT,
                             message:
                                 "Filter rules know no field: a SIDC field is contributed by its owner (registerFilterField).",
                         },
@@ -1160,6 +1851,62 @@ export default tseslint.config([
                 {
                     selector: "Literal[value=/^properties\\.opencop/]",
                     message: "Filter rules know no property path: a field names its own path.",
+                },
+            ],
+        },
+    },
+    {
+        // The MIL-STD core is open source: it takes only the library's single-point API, so
+        // multipoint rendering belongs to another plugin. Tests included.
+        files: ["packages/mil-std-core/src/**/*.{ts,tsx}"],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                { paths: [MIL_STD_CORE_SINGLE_POINT_ONLY] },
+            ],
+        },
+    },
+    {
+        // The symbols plugin is open source too: its seam takes the core's single-point names
+        // plus the catalog's sector modifiers, never multipoint.
+        files: ["plugins/mil-symbols/src/**/*.{ts,tsx}"],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                {
+                    paths: [
+                        {
+                            ...MIL_STD_CORE_SINGLE_POINT_ONLY,
+                            allowImportNames: [
+                                ...MIL_STD_CORE_SINGLE_POINT_ONLY.allowImportNames,
+                                "SectorModUtils",
+                            ],
+                            message:
+                                "@opencop/mil-symbols-plugin is open source: it takes only the library's single-point API, and multipoint rendering belongs to another plugin.",
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        // The MIL-STD core's main entry is headless: the editor parts, React and the design
+        // system live in its `/editor` subpath. Flat config replaces the block above's options
+        // for these files, so the single-point allowlist is restated.
+        files: ["packages/mil-std-core/src/**/*.ts"],
+        ignores: ["packages/mil-std-core/src/editor/**", "packages/mil-std-core/src/**/*.test.ts"],
+        rules: {
+            "@typescript-eslint/no-restricted-imports": [
+                "error",
+                {
+                    paths: [MIL_STD_CORE_SINGLE_POINT_ONLY],
+                    patterns: [
+                        {
+                            regex: "^(react(-dom)?|@chakra-ui/.+|@opencop/ui)(/|$)",
+                            message:
+                                "The @opencop/mil-std-core main entry holds no React: put editor parts in its /editor subpath.",
+                        },
+                    ],
                 },
             ],
         },
@@ -1197,14 +1944,72 @@ export default tseslint.config([
         },
     },
     {
-        files: ["packages/app/src/**/*.{ts,tsx}"],
+        // The host, and ingest: since element types became a registration, ingest decodes
+        // every type through its owner's decoders and names none.
+        files: ["packages/app/src/**/*.{ts,tsx}", "packages/ingest/src/**/*.{ts,tsx}"],
         ignores: [
             "packages/app/src/plugins/**",
             "packages/app/src/test/**",
             "packages/app/src/**/*.test.{ts,tsx}",
+            "packages/ingest/src/test-support/**",
+            "packages/ingest/src/**/*.test.{ts,tsx}",
         ],
         plugins: { opencop: opencopPlugin },
         rules: { "opencop/no-element-type-branch": "error" },
+    },
+    {
+        files: ["**/*.{ts,tsx,js,mjs,cjs}"],
+        plugins: { opencop: opencopPlugin },
+        rules: { "opencop/mil-std-library-entry-only": "error" },
+    },
+    {
+        files: ["**/*.{ts,tsx,js,mjs,cjs}"],
+        ignores: MIL_STD_PACKAGES,
+        plugins: { opencop: opencopPlugin },
+        rules: { "opencop/mil-std-core-translations-only": "error" },
+    },
+    {
+        files: ["packages/**/*.{ts,tsx}", "plugins/**/*.{ts,tsx}"],
+        ignores: [PLUGIN_FOLDERS_TEST],
+        plugins: { opencop: opencopPlugin },
+        rules: { "opencop/no-plugin-source-reach": "error" },
+    },
+    {
+        files: ["packages/app/src/**/*.{ts,tsx}"],
+        ignores: [
+            "packages/app/src/**/*.test.{ts,tsx}",
+            "packages/app/src/test/**",
+            "packages/app/src/features/contributions/app-host.ts",
+        ],
+        plugins: { opencop: opencopPlugin },
+        rules: { "opencop/no-app-host-import": "error" },
+    },
+    {
+        // A plugin's state is made in install and handed to its registrations: a reload or a
+        // second host starts clean, and the host's removal takes the state along.
+        files: ["plugins/**/*.{ts,tsx}", "packages/app/src/plugins/**/*.{ts,tsx}"],
+        ignores: [
+            "**/*.test.{ts,tsx}",
+            "**/*.browser.test.{ts,tsx}",
+            "**/test-support/**",
+            "**/__contract__/**",
+            "**/*.config.{ts,js}",
+        ],
+        plugins: { opencop: opencopPlugin },
+        rules: { "opencop/no-module-state": "error" },
+    },
+    {
+        // The interaction runtime's state is made by `createRuntimeState` and handed to every
+        // function that reads it: two runtimes share nothing, and a test builds its own.
+        files: ["packages/app/src/features/map/interaction-runtime/**/*.{ts,tsx}"],
+        ignores: ["packages/app/src/features/map/interaction-runtime/**/*.test.{ts,tsx}"],
+        plugins: { opencop: opencopPlugin },
+        rules: {
+            "opencop/no-module-state": [
+                "error",
+                { owner: "The interaction runtime", made: "in createRuntimeState (state.ts)" },
+            ],
+        },
     },
     // this will turn off any formatting rules that conflict with prettier
     eslintConfigPrettier,

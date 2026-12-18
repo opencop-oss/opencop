@@ -99,7 +99,13 @@ class WatchboxSubscriptionReauthorizerTest {
   private final TestTicker ticker = new TestTicker();
   private final WatchboxSubscriptionReauthorizer reauthorizer =
       new WatchboxSubscriptionReauthorizer(
-          registry, authorizer, meterRegistry, clock, INTERVAL, ticker);
+          registry,
+          authorizer,
+          new SessionSubscriptionRevoker(registry, mock(SessionExpiryKiller.class), meterRegistry),
+          meterRegistry,
+          clock,
+          INTERVAL,
+          ticker);
 
   private final UserSession authorized = mock(UserSession.class);
   private final UserSession revoked = mock(UserSession.class);
@@ -515,7 +521,7 @@ class WatchboxSubscriptionReauthorizerTest {
   private double revocationCount() {
     var counter =
         meterRegistry
-            .find(WatchboxSubscriptionReauthorizer.REVOCATIONS_METRIC)
+            .find(SessionSubscriptionRevoker.REVOCATIONS_METRIC)
             .tag("reason", "REAUTH_DENIED")
             .counter();
     return counter == null ? 0.0 : counter.count();

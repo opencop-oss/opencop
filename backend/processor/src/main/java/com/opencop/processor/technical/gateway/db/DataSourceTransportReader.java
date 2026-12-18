@@ -7,6 +7,8 @@ import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.transport.RtspConfig;
 import com.opencop.processor.ports.gateway.db.DataSourceTransportGateway;
+import java.util.AbstractMap.SimpleImmutableEntry;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,11 +32,15 @@ public class DataSourceTransportReader implements DataSourceTransportGateway {
   /** Returns the RTSP URL for the given source, or empty if the source is not RTSP. */
   @Override
   public Optional<String> getRtspUrl(UUID sourceId) {
-    var rows =
+    List<Map.Entry<String, String>> rows =
         jdbc.query(
             "SELECT provider, connection_spec FROM profiles.data_source WHERE id = :id AND archived_at IS NULL",
             Map.of("id", sourceId),
-            (rs, _) -> Map.entry(rs.getString("provider"), rs.getString("connection_spec")));
+            // A source may have no provider: it reads as not RTSP, which callers cache, rather than
+            // failing the lookup each time it is asked.
+            (rs, _) ->
+                new SimpleImmutableEntry<>(
+                    rs.getString("provider"), rs.getString("connection_spec")));
 
     if (rows.isEmpty()) {
       return Optional.empty();

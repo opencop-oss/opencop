@@ -3,22 +3,18 @@
 
 package com.opencop.core.api.general.technical.startup;
 
-import com.opencop.core.api.general.business.usecase.profile.mapping.PluginMapperCatalogReconciliationUsecase;
-import com.opencop.core.api.general.technical.config.StartupLeader;
+import com.opencop.core.api.general.ports.usecase.profile.mapping.PluginMapperCatalogReconciliation;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.Ordered;
 
-/** Registers the mappers integrations contribute, on the startup leader only. */
+/** Registers the mappers integrations contribute during every Core's ordered startup. */
 public final class PluginMapperRegistrar implements ApplicationRunner, Ordered {
 
-  private final PluginMapperCatalogReconciliationUsecase usecase;
-  private final StartupLeader startupLeader;
+  private final PluginMapperCatalogReconciliation usecase;
 
-  public PluginMapperRegistrar(
-      PluginMapperCatalogReconciliationUsecase usecase, StartupLeader startupLeader) {
+  public PluginMapperRegistrar(PluginMapperCatalogReconciliation usecase) {
     this.usecase = usecase;
-    this.startupLeader = startupLeader;
   }
 
   @Override
@@ -28,8 +24,6 @@ public final class PluginMapperRegistrar implements ApplicationRunner, Ordered {
 
   @Override
   public void run(ApplicationArguments args) {
-    if (startupLeader.isLeader()) {
-      usecase.reconcile();
-    }
+    usecase.reconcile();
   }
 }

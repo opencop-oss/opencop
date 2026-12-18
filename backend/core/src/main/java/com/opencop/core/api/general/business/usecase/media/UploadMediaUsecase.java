@@ -5,11 +5,13 @@ package com.opencop.core.api.general.business.usecase.media;
 
 import com.opencop.core.api.general.ports.gateway.media.MediaRepository;
 import com.opencop.core.api.general.ports.usecase.media.UploadMedia;
+import com.opencop.core.sdk.helper.media.ImageDimensions;
 import com.opencop.core.sdk.model.media.MediaAccess;
 import com.opencop.core.sdk.model.media.MediaAttributes;
 import com.opencop.core.sdk.model.media.MediaBlobKey;
 import com.opencop.core.sdk.model.media.MediaContentType;
 import com.opencop.core.sdk.model.media.MediaRecord;
+import com.opencop.core.sdk.model.media.MediaStatus;
 import com.opencop.core.sdk.model.media.MediaUsage;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
 import com.opencop.core.sdk.ports.gateway.media.MediaStore;
@@ -145,7 +147,7 @@ public class UploadMediaUsecase implements UploadMedia {
         mediaStore.upload(blobKey, uploadStream, size, mimeType, mediaId);
       }
 
-      var record =
+      var mediaRecord =
           new MediaRecord(
               mediaId,
               blobKey,
@@ -159,9 +161,10 @@ public class UploadMediaUsecase implements UploadMedia {
               mimeType,
               attributes,
               thumbnailOf,
-              usage);
+              usage,
+              MediaStatus.READY);
 
-      var saved = mediaRepository.save(record);
+      var saved = mediaRepository.save(mediaRecord);
       log.info(
           "Media uploaded: id={}, filename={}, contentType={}, size={}, access={}, userId={}",
           saved.id(),
@@ -186,7 +189,7 @@ public class UploadMediaUsecase implements UploadMedia {
 
   private static long maxBytesForUsage(MediaUsage usage) {
     return switch (usage) {
-      case AVATAR, LAYER_ICON -> 10L * 1_024 * 1_024; // 10MB
+      case AVATAR, LAYER_ICON, IMPORT_ICON -> 10L * 1_024 * 1_024; // 10MB
       case EVENT_DETAIL -> 50L * 1_024 * 1_024; // 50MB
     };
   }

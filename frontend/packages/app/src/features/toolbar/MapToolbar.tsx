@@ -9,7 +9,6 @@ import { ErrorBoundaryWrapper } from "~/features/errors/ErrorBoundaryWrapper";
 import { MapSearch } from "../location-search/MapSearch";
 import { Mapbar } from "../mapbar/Mapbar";
 import { DrawingTool } from "./DrawingTool";
-import { PluginTools } from "./PluginTools";
 export function MapToolbar(): ReactElement {
     const { t } = useTranslation();
 
@@ -34,15 +33,14 @@ export function MapToolbar(): ReactElement {
                 <DrawingTool />
             </HStack>
 
-            {/* Center column: search + any topBarCenter plugin tools */}
+            {/* Center column: search */}
             <HStack gap="0" flexShrink={0}>
                 <ErrorBoundaryWrapper componentName="MapSearch">
                     <MapSearch />
                 </ErrorBoundaryWrapper>
-                <PluginTools location="topBarCenter" />
             </HStack>
 
-            {/* End-slot plugin tools + mapbar panels */}
+            {/* Mapbar panels */}
             <HStack
                 gap="0"
                 justify="flex-end"
@@ -51,7 +49,6 @@ export function MapToolbar(): ReactElement {
                 flexShrink={1}
                 flexBasis="auto"
             >
-                <PluginTools location="topBarEnd" />
                 <Divider orientation="vertical" borderWidth="1px" height="1.5em" />
                 <Mapbar />
             </HStack>

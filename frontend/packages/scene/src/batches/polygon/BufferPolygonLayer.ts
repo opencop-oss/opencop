@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import type { DefaultProps } from "@deck.gl/core";
+import type { DefaultProps, Layer } from "@deck.gl/core";
 import { SolidPolygonLayer, type SolidPolygonLayerProps } from "@deck.gl/layers";
 import type { FillStyleExtensionProps } from "@deck.gl/extensions";
 import { pickable, type PickableProps } from "../../picking/picking.util";
@@ -46,4 +46,4 @@ export const pickableBufferPolygon = (
         SolidPolygonLayerProps &
         Partial<FillStyleExtensionProps> &
         PickableProps,
-) => new BufferPolygonLayer(props);
+): Layer => new BufferPolygonLayer(props);

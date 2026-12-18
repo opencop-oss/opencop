@@ -111,9 +111,9 @@ describe("StackedElements — with only a lasso selection active", () => {
         fireEvent.keyDown(document, { key: "Escape" });
 
         // This component's Escape listener only attaches when the popover is
-        // open, and a lasso selection no longer opens it. They are separate
-        // stores, so the isolation is structural rather than a `source === "selection"`
-        // guard. The keyboard router's rung 7 owns this
+        // open, and a lasso selection no longer opens it — the two selections
+        // live in separate stores, so the isolation is structural rather than a
+        // `source === "selection"` guard. The keyboard router's rung 7 owns this
         // press instead; nothing here consumes it.
         expect(useStackedObjectSelectionStore.getState().elements).toBeNull();
         expect(useAreaSelectionStore.getState().elements).toHaveLength(1);

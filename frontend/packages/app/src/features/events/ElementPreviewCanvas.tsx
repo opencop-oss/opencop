@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, type ReactElement } from "react";
+import { useAppHost } from "~/features/contributions/HostContext";
 import type { Element } from "@opencop/elements";
 import { resolveElementPreview } from "~/features/contributions/element-mapper-registry";
 import { PreviewImage } from "./PreviewImage";
@@ -16,7 +17,8 @@ const SIZE = 40;
  */
 export function ElementPreviewCanvas({ element }: { element: Element }): ReactElement {
     // Resolved on every render: an element changes its code and geometry in place.
-    const source = resolveElementPreview(element);
+    const host = useAppHost();
+    const source = resolveElementPreview(host, element);
     return <PreviewImage source={source} size={SIZE} fallback={<PlaceholderDot />} />;
 }
 

@@ -4,11 +4,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { act, screen } from "@testing-library/react";
 import { useTranslation } from "react-i18next";
-import { useToolSession } from "@opencop/tools";
+import { ELEMENT_STORE_ID, kits, useToolSession } from "@opencop/tools";
 import { useDisplayPreferences, useFilterFields } from "@opencop/ui";
 import type { ContributionContext } from "@opencop/contributions";
+import { nativeOwner, pluginOwner } from "@opencop/contributions/containment";
 import { createTestHost, type TestHost } from "./index.ts";
-import { heldIn, unclaimedFailures } from "./test-host.tsx";
+import { createTestHostCore, heldIn, unclaimedFailures } from "./test-host.tsx";
 
 const ID = "opencop.fixture";
 const BUNDLE = {
@@ -42,12 +43,16 @@ const sectorField = (host: TestHost) =>
         .field;
 
 const installFixture = (ctx: ContributionContext) => {
-    ctx.registerTool({ id: "fixture-tool", label: "Fixture", icon: () => null, editor: Editor });
+    ctx.registerTool({
+        id: "fixture-tool",
+        produces: { store: ELEMENT_STORE_ID, type: "line" },
+        draw: kits.point,
+        editor: Editor,
+    });
     ctx.registerFilterField({
-        id: `${ID}:sector`,
+        id: "sector",
         labelKey: "fixture.label",
         path: "properties.opencop.element.symbol",
-        order: 60,
         formatValue: () => {
             throw new Error("formatValue broke");
         },
@@ -59,52 +64,66 @@ describe("createTestHost", () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
 
         expect(host.problems).toEqual([]);
-        host.render(host.contributions.tools.get("fixture-tool")!.editor!);
+        host.render(host.contributions.tools.get(`${ID}:fixture-tool`)!.editor!);
 
-        expect(screen.getByText(`Hello · idle · IMPERIAL · ${ID}:sector`)).toBeInTheDocument();
+        expect(
+            screen.getByText(`Hello · idle · IMPERIAL · kind,displayName,${ID}:sector`),
+        ).toBeInTheDocument();
     });
 
     it("hands a field registered after the first render to what is rendered", () => {
-        let registerLate: (() => void) | undefined;
         const host = createTestHost({
             id: ID,
             translations: [BUNDLE],
             install: (ctx) => {
-                registerLate = () =>
-                    void ctx.registerFilterField({
-                        id: `${ID}:late`,
+                ctx.whileAvailable("fixture-feature", (gated) => {
+                    gated.registerFilterField({
+                        id: "late",
                         labelKey: "fixture.label",
                         path: "properties.opencop.element.symbol",
-                        order: 70,
                     });
+                });
             },
         });
         const { result } = host.renderHook(() => useFilterFields().fields.map((f) => f.id));
-        expect(result.current).toEqual([]);
+        expect(result.current).toEqual(["kind", "displayName"]);
 
-        act(() => registerLate!());
+        act(() => host.features.set("fixture-feature", true));
 
-        expect(result.current).toEqual([`${ID}:late`]);
+        expect(result.current).toEqual(["kind", "displayName", `${ID}:late`]);
     });
 
     it("overrides a capability for one render", () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
-        host.render(host.contributions.tools.get("fixture-tool")!.editor!, {
+        host.render(host.contributions.tools.get(`${ID}:fixture-tool`)!.editor!, {
             capabilities: {
                 toolSession: { phase: "draw" },
                 displayPreferences: { measurementSystem: "METRIC" },
             },
         });
-        expect(screen.getByText(`Hello · draw · METRIC · ${ID}:sector`)).toBeInTheDocument();
+        expect(
+            screen.getByText(`Hello · draw · METRIC · kind,displayName,${ID}:sector`),
+        ).toBeInTheDocument();
     });
 
     it("updates capabilities under what is already rendered, as the host does", () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
-        host.render(host.contributions.tools.get("fixture-tool")!.editor!);
+        host.render(host.contributions.tools.get(`${ID}:fixture-tool`)!.editor!);
 
         host.update({ toolSession: { phase: "edit" } });
 
-        expect(screen.getByText(`Hello · edit · IMPERIAL · ${ID}:sector`)).toBeInTheDocument();
+        expect(
+            screen.getByText(`Hello · edit · IMPERIAL · kind,displayName,${ID}:sector`),
+        ).toBeInTheDocument();
+    });
+
+    it("offers the host's own fields and starts a new row on the display name, as the host does", () => {
+        const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
+        const { result } = host.renderHook(() => useFilterFields());
+
+        expect(result.current.defaultFieldId).toBe("displayName");
+        act(() => void result.current.createField?.("callsign"));
+        expect(result.current.fields.map((f) => f.id)).toContain("attribute:callsign");
     });
 
     it("keeps what a display-preference setter sets, as the host does", () => {
@@ -127,7 +146,7 @@ describe("createTestHost", () => {
     it("switches its own language", async () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
         await host.setLocale("fr");
-        host.render(host.contributions.tools.get("fixture-tool")!.editor!);
+        host.render(host.contributions.tools.get(`${ID}:fixture-tool`)!.editor!);
         expect(screen.getByText(/^Bonjour/)).toBeInTheDocument();
     });
 
@@ -136,10 +155,9 @@ describe("createTestHost", () => {
             id: ID,
             install: (ctx) =>
                 ctx.registerFilterField({
-                    id: `${ID}:sector`,
+                    id: "sector",
                     labelKey: "fixture.nowhere",
                     path: "properties.opencop.location",
-                    order: 60,
                 }),
             translations: [BUNDLE],
         });
@@ -170,17 +188,19 @@ describe("createTestHost", () => {
             install: (ctx) =>
                 ctx.registerTool({
                     id: "broken-tool",
-                    label: "Broken",
-                    icon: () => null,
+                    produces: { store: ELEMENT_STORE_ID, type: "line" },
+                    draw: kits.point,
                     editor: Broken,
                 }),
         });
-        const { container } = host.render(host.contributions.tools.get("broken-tool")!.editor!);
+        const { container } = host.render(
+            host.contributions.tools.get(`${ID}:broken-tool`)!.editor!,
+        );
 
         // Only the theme's color-mode script, which the host renders too.
         expect(container.querySelector(":scope > :not(script)")).toBeNull();
         expect(host.takeFailures().map((failure) => failure.origin)).toEqual([
-            `native:${ID}:broken-tool:editor`,
+            `native:${ID}:${ID}:broken-tool:editor`,
         ]);
     });
 
@@ -193,7 +213,7 @@ describe("createTestHost", () => {
         ).toBe(0);
     });
 
-    it("catches a disposer that leaks: what it left running registers after uninstall", () => {
+    it("catches a disposer that leaks: what it left running registers late, and nothing lands", () => {
         const listeners = new Set<() => void>();
         const flagTurnsOn = () => listeners.forEach((listener) => listener());
         const host = createTestHost({
@@ -202,9 +222,8 @@ describe("createTestHost", () => {
                 const onFlag = () =>
                     ctx.registerTool({
                         id: "late-tool",
-                        label: "Late",
-                        icon: () => null,
-                        content: () => null,
+                        produces: { store: ELEMENT_STORE_ID, type: "line" },
+                        draw: kits.point,
                     });
                 listeners.add(onFlag);
                 // Leaks: the disposer forgets to stop listening.
@@ -216,9 +235,28 @@ describe("createTestHost", () => {
         flagTurnsOn();
 
         expect(host.takeFailures().map((failure) => failure.origin)).toEqual([
-            `[native-install]: native subject "${ID}" registered after it was disposed`,
+            `[native-install]: native subject "${ID}" called registerTool after its install returned; nothing was registered`,
         ]);
         expect(host.contributions.tools.getAll().length).toBe(0);
+    });
+
+    it("catches a namespace left held after uninstall, and keeps the ones it started with", () => {
+        const leaked = { namespace: "fixture", resources: { en: { label: "Sector" } } };
+        const host = createTestHostCore({
+            id: ID,
+            translations: [BUNDLE],
+            attach: ({ host: { registries } }) => {
+                // Leaks: the registration's disposer is dropped, so nothing removes it.
+                registries.translations.register(leaked, ID);
+                return { dispose: () => [], problems: () => [] };
+            },
+        });
+
+        expect(() => host.uninstall()).toThrow(
+            expect.objectContaining({
+                errors: [new Error("left registered after uninstall — translations: fixture")],
+            }),
+        );
     });
 
     it("fails uninstall when the plugin's own disposer throws", () => {
@@ -245,14 +283,59 @@ describe("createTestHost", () => {
         expect(b.contributions.tools.getAll().length).toBe(1);
     });
 
+    it("ranks owners as the app's host does: native subjects before a plugin that sorts first by id", () => {
+        const polygonTool = (id: string) => ({
+            id,
+            produces: { store: ELEMENT_STORE_ID, type: "polygon" } as const,
+            draw: kits.polygon,
+        });
+        const host = createTestHostCore({
+            id: ID,
+            attach: ({ host: core }) => {
+                const removals = [
+                    core.contextFor(pluginOwner("acme.early")).registerTool(polygonTool("a")),
+                    core.contextFor(nativeOwner("opencop.shapes")).registerTool(polygonTool("b")),
+                ];
+                return {
+                    dispose: () => {
+                        removals.forEach((remove) => remove());
+                        return [];
+                    },
+                    problems: () => [],
+                };
+            },
+        });
+
+        expect(host.contributions.tools.toolForElementType("polygon")?.id).toBe("opencop.shapes:b");
+        host.uninstall();
+    });
+
     it("reads the registries as the host's consumers do, with nothing that writes", () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
 
-        expect(host.contributions.tools.get("fixture-tool")?.label).toBe("Fixture");
+        expect(host.contributions.tools.get(`${ID}:fixture-tool`)?.editor).toBeDefined();
         for (const registry of Object.values(host.contributions))
             expect(
                 Object.keys(registry).filter((member) => /^(register|clear)/.test(member)),
             ).toEqual([]);
+    });
+});
+
+describe("the test host's own bundles", () => {
+    it("resolves the language once they are registered", () => {
+        const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
+
+        host.render(() => <span>{useTranslation().i18n.resolvedLanguage}</span>);
+
+        expect(screen.getByText("en")).toBeInTheDocument();
+    });
+
+    it("refuses one in a namespace a shared package holds", () => {
+        const common = { namespace: "common", resources: { en: { save: "Mine" } } };
+
+        expect(() =>
+            createTestHost({ id: ID, install: installFixture, translations: [common] }),
+        ).toThrow(/translations "common" is held by @opencop\/ui/);
     });
 });
 
@@ -280,7 +363,7 @@ describe("heldIn", () => {
     it("lists what each registry holds, and nothing once uninstalled", () => {
         const host = createTestHost({ id: ID, install: installFixture, translations: [BUNDLE] });
         expect(heldIn(host.contributions)).toEqual([
-            "tools: fixture-tool",
+            `tools: ${ID}:fixture-tool`,
             `filterFields: ${ID}:sector`,
         ]);
         host.uninstall();

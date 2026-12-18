@@ -28,7 +28,7 @@ export function DrawerEditActions({
     return (
         <Flex align="center" justify="flex-end" gap={2} pt={2}>
             <Button variant="ghost" size="sm" type="button" onClick={onCancel} disabled={loading}>
-                {t("common.cancel")}
+                {t("common:cancel")}
             </Button>
             <Button
                 size="sm"
@@ -38,7 +38,7 @@ export function DrawerEditActions({
                 loading={loading}
                 disabled={loading || !canSave}
             >
-                {t("common.save")}
+                {t("common:save")}
             </Button>
         </Flex>
     );

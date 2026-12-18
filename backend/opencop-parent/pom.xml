@@ -64,6 +64,10 @@
         <httpclient5.version>5.6.3</httpclient5.version>
         <lz4-java.version>1.11.4</lz4-java.version>
         <snappy-java.version>1.1.10.12</snappy-java.version>
+        <org-json.version>20260719</org-json.version>
+        <!-- Overrides Spring Boot's managed Tomcat (11.0.27), which the vulnerability scan flags in
+             websocket. Remove once the Spring Boot baseline manages 11.0.29 or newer. -->
+        <tomcat.version>11.0.29</tomcat.version>
 
         <!--   Test Dependencies   -->
         <mockito.version>5.18.0</mockito.version>
@@ -104,6 +108,12 @@
         <dependencies>
 
             <dependency>
+                <groupId>com.opencop.core.sdk</groupId>
+                <artifactId>sdk</artifactId>
+                <version>${sdk.version}</version>
+            </dependency>
+
+            <dependency>
                 <groupId>org.mockito</groupId>
                 <artifactId>mockito-bom</artifactId>
                 <version>${mockito.version}</version>
@@ -130,6 +140,18 @@
                 <version>${snappy-java.version}</version>
             </dependency>
 
+            <!-- org.json arrives transitively through protobuf-maven-plugin (a dependency of sdk);
+                 pin it so the CVE-2026-59171 fix wins over the version that plugin brings.
+                 Remove once protobuf-maven-plugin is upgraded to a release that brings
+                 20260719 or newer (5.1.13 does, 4.x does not): delete this pin, run
+                 `./mvnw dependency:tree -Dincludes=org.json:json` in sdk, and confirm the
+                 resolved version is still at least 20260719. -->
+            <dependency>
+                <groupId>org.json</groupId>
+                <artifactId>json</artifactId>
+                <version>${org-json.version}</version>
+            </dependency>
+
             <dependency>
                 <groupId>com.azure.resourcemanager</groupId>
                 <artifactId>azure-resourcemanager-eventhubs</artifactId>
@@ -154,7 +176,7 @@
                 <version>${jmisb.version}</version>
             </dependency>
 
-            <!-- Keep JMISB's FFmpeg transitive dependencies aligned with the versions used by Connect. -->
+            <!-- FFmpeg/JavaCPP versions for Connect. jmisb also declares FFmpeg; every other module excludes it. -->
             <dependency>
                 <groupId>org.bytedeco</groupId>
                 <artifactId>javacv</artifactId>
@@ -286,6 +308,12 @@
                 <plugin>
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
+                    <configuration>
+                        <!-- The images run the app jar as is; nothing uses jarmode
+                             (java -Djarmode=tools -jar app.jar extract), so the
+                             jar does not carry spring-boot-jarmode-tools. -->
+                        <includeTools>false</includeTools>
+                    </configuration>
                     <executions>
                         <execution>
                             <goals>

@@ -34,8 +34,8 @@ export function WizardDialogActions({
     submitDisabled = false,
 }: WizardDialogActionsProps) {
     const { t } = useTranslation();
-    const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
-    const resolvedSubmitLabel = submitLabel ?? t("common.confirm");
+    const resolvedCancelLabel = cancelLabel ?? t("common:cancel");
+    const resolvedSubmitLabel = submitLabel ?? t("common:confirm");
 
     return (
         <Dialog.Footer justifyContent="space-between">
@@ -57,7 +57,7 @@ export function WizardDialogActions({
                             size="sm"
                             disabled={disabled}
                         >
-                            {t("common.previous")}
+                            {t("common:previous")}
                         </Button>
                     </Steps.PrevTrigger>
                 )}
@@ -74,12 +74,12 @@ export function WizardDialogActions({
                     </Button>
                 ) : onNext ? (
                     <Button colorPalette="brand" size="sm" onClick={onNext} disabled={disabled}>
-                        {t("common.next")}
+                        {t("common:next")}
                     </Button>
                 ) : (
                     <Steps.NextTrigger asChild>
                         <Button colorPalette="brand" size="sm" disabled={disabled}>
-                            {t("common.next")}
+                            {t("common:next")}
                         </Button>
                     </Steps.NextTrigger>
                 )}

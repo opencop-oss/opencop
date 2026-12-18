@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, use, useState, type PropsWithChildren } from "react";
-import { localEventSource } from "@opencop/elements";
+import { localEventSource, type ElementTypeSource } from "@opencop/elements";
+import { MessageProcessor } from "../MessageProcessor";
 import { ElementStore } from "../ElementStore";
+import { ObjectGroupStore } from "../ObjectGroupStore";
 import {
     createSourceControllerStore,
     type SourceControllerStore,
@@ -12,6 +14,8 @@ import { LocalSource } from "../sources/LocalSource";
 
 export interface IngestContextValue {
     store: ElementStore;
+    /** Each source's Object Groups. Written by the source that owns the topic, read by views. */
+    objectGroups: ObjectGroupStore;
     controller: SourceControllerStore;
     /**
      * The locally-drawn-element source. Exposed because it *owns* local data
@@ -19,6 +23,8 @@ export interface IngestContextValue {
      * to the store, so the store stays a pure projection of its sources.
      */
     localSource: LocalSource;
+    /** Decodes a source's wire messages with the decoders each element type's owner registered. */
+    processor: MessageProcessor;
     policy?: {
         shouldEnableOnRegister?: (sourceId: string) => boolean;
     };
@@ -27,15 +33,28 @@ const IngestContext = createContext<IngestContextValue | null>(null);
 
 export interface IngestProviderProps extends PropsWithChildren {
     policy?: IngestContextValue["policy"];
+    /**
+     * Each element type's decoders, by type: the host's element-type registry, read at each
+     * decode. Captured when the provider mounts; a different source passed later is ignored.
+     */
+    elementTypes: ElementTypeSource;
 }
 
-export function IngestProvider({ children, policy }: IngestProviderProps) {
+export function IngestProvider({ children, policy, elementTypes }: IngestProviderProps) {
+    const [types] = useState(() => elementTypes);
     const [value] = useState<IngestContextValue>(() => {
         const store = new ElementStore();
+        const objectGroups = new ObjectGroupStore();
         const controller = createSourceControllerStore({
-            purgeSource: store.deleteBySource.bind(store),
+            // A source that stops, by being hidden or leaving the source set, takes its groups
+            // with its elements: its next snapshot starts from nothing.
+            purgeSource: (sourceId) => {
+                store.deleteBySource(sourceId);
+                objectGroups.clear(sourceId);
+            },
         });
-        const localSource = new LocalSource(localEventSource).bind(store.add.bind(store));
+        const processor = new MessageProcessor(types);
+        const localSource = new LocalSource(localEventSource, types).bind(store.add.bind(store));
 
         // `localSource` is NOT registered here. Like every other source it is
         // supplied to the controller's `reconcile` as part of the desired source
@@ -66,7 +85,7 @@ export function IngestProvider({ children, policy }: IngestProviderProps) {
             }
         });
 
-        return { store, controller, localSource, policy };
+        return { store, objectGroups, controller, localSource, processor, policy };
     });
 
     return <IngestContext value={value}>{children}</IngestContext>;

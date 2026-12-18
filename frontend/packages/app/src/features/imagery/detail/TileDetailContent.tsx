@@ -9,13 +9,13 @@ import { FaPencilAlt, FaStar, FaTrash } from "react-icons/fa";
 import { TbPhoto, TbUserFilled, TbUsers } from "react-icons/tb";
 import {
     ConfirmDialog,
-    DetailTable,
+    FieldGroups,
     DrawerSideNavLayout,
     OcSwitch,
     OcTag,
-    Tooltip,
+    OcTooltip,
 } from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import { DrawerToolbarButton } from "~/features/drawers/DrawerToolbarButton";
 import { createOverviewSection } from "~/features/drawers/relation-section.util";
 import { useDrawerContext } from "~/features/drawers/DrawerContext";
@@ -32,7 +32,7 @@ import {
     getWeatherFeatures,
 } from "~/features/imagery/tile-config.util";
 import { isWeatherTile } from "~/features/weather/weather.util";
-import { ScopeIndicator } from "~/features/layers/ScopeIndicator";
+import { ScopeIndicator } from "@opencop/ui";
 import { TileMembersSection } from "./TileMembersSection";
 import { TileUserGroupsSection } from "./TileUserGroupsSection";
 
@@ -82,9 +82,23 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
         : null;
     const weatherFeatures = getWeatherFeatures(tile.config);
 
-    const detailRows = [
+    const details: DetailTableRow[] = [
         { key: "name", label: t("adminImagery.name"), value: tile.name },
         { key: "kind", label: t("adminImagery.kind"), value: kindLabel },
+        {
+            key: "tileType",
+            label: t("adminImagery.tileType"),
+            value: (
+                <Badge colorPalette={isWeatherTile(tile) ? "blue" : "gray"} variant="subtle">
+                    {isWeatherTile(tile) ? "WEATHER" : "BASEMAP"}
+                </Badge>
+            ),
+        },
+        {
+            key: "accessScope",
+            label: t("adminImagery.accessScope"),
+            value: <ScopeIndicator scope={tile.accessScope} />,
+        },
         {
             key: "description",
             label: t("adminImagery.description"),
@@ -95,6 +109,8 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
             label: t("adminImagery.attribution"),
             value: tile.attribution || "-",
         },
+    ];
+    const configuration: DetailTableRow[] = [
         { key: "url", label: t("adminImagery.url"), value: tile.url },
         {
             key: "primary",
@@ -113,7 +129,7 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
             // has to say what the ON position means. It also matches the switch's own aria-label.
             label: t("adminImagery.enabled"),
             value: (
-                <Tooltip
+                <OcTooltip
                     content={t("adminImagery.cannotDisablePrimary")}
                     disabled={!tile.primary}
                     uppercase={false}
@@ -143,21 +159,7 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
                             }
                         />
                     </span>
-                </Tooltip>
-            ),
-        },
-        {
-            key: "accessScope",
-            label: t("adminImagery.accessScope"),
-            value: <ScopeIndicator scope={tile.accessScope} />,
-        },
-        {
-            key: "tileType",
-            label: t("adminImagery.tileType"),
-            value: (
-                <Badge colorPalette={isWeatherTile(tile) ? "blue" : "gray"} variant="subtle">
-                    {isWeatherTile(tile) ? "WEATHER" : "BASEMAP"}
-                </Badge>
+                </OcTooltip>
             ),
         },
         ...(configWithZoom
@@ -206,7 +208,16 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
     const sections: DrawerSideNavSection[] = [
         createOverviewSection(
             t,
-            <DetailTable rows={detailRows} compact />,
+            <FieldGroups
+                groups={[
+                    { key: "details", title: t("drawerSections.group.details"), rows: details },
+                    {
+                        key: "configuration",
+                        title: t("drawerSections.group.configuration"),
+                        rows: configuration,
+                    },
+                ]}
+            />,
             t("drawerSections.entity.imageryTile"),
         ),
         {
@@ -243,12 +254,12 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
                                 />
                             )}
                             <DrawerToolbarButton
-                                label={t("common.edit")}
+                                label={t("common:edit")}
                                 icon={<FaPencilAlt />}
                                 onClick={toEdit}
                             />
                             <DrawerToolbarButton
-                                label={t("common.delete")}
+                                label={t("common:delete")}
                                 icon={<FaTrash />}
                                 destructive
                                 loading={deleteMutation.isPending}
@@ -283,7 +294,7 @@ export function TileDetailContent({ tileId }: TileDetailContentProps) {
                 }}
                 title={t("adminImagery.confirmDeleteTitle")}
                 message={t("adminImagery.confirmDeleteMessage")}
-                confirmLabel={t("common.delete")}
+                confirmLabel={t("common:delete")}
             />
         </>
     );

@@ -32,7 +32,6 @@
  * fails to compile at the router's call site until it is supplied — the
  * written order has exactly one representation.
  */
-import type { ToolDescriptor } from "@opencop/tools";
 
 /**
  * The slots a party may register into (`../escape-claimants.ts`), in the order
@@ -72,13 +71,4 @@ export function resolveEscape(slots: Readonly<Record<EscapeSlot, boolean>>): Esc
     if (slots["area-selection"]) return { rung: "area-selection" };
 
     return { rung: "none" };
-}
-
-/** Which registered descriptor a single-letter shortcut names, if any. */
-export function resolveShortcut(
-    key: string,
-    descriptors: readonly ToolDescriptor[],
-): ToolDescriptor | undefined {
-    const lower = key.toLowerCase();
-    return descriptors.find((d) => d.shortcut === lower);
 }

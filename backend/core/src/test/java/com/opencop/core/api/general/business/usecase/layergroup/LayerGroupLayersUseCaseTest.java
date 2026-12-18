@@ -75,7 +75,7 @@ class LayerGroupLayersUseCaseTest {
         .thenReturn(Optional.of(LayerGroupRole.OWNER));
   }
 
-  // ── SEC-001: layer scope gate (non-admins may only file PRIVATE layers) ──
+  // ── Layer scope gate (non-admins may only file PRIVATE layers) ───────────
 
   /**
    * A GLOBAL layer resolves to MEMBER for every user via the access-scope fallback, so barring
@@ -100,7 +100,10 @@ class LayerGroupLayersUseCaseTest {
     verify(layerGroupLayerService, never()).assignLayersToLayerGroup(any(), any(), any());
   }
 
-  /** The scope gate is non-admin only, so #261's admin behaviour must survive. */
+  /**
+   * A global administrator can assign a layer to a PRIVATE group without checking the layer's
+   * scope.
+   */
   @Test
   void assignLayers_globalAdmin_globalLayerIntoPrivateGroup_succeeds() throws Exception {
     OpenCopPrincipal admin = mock(OpenCopPrincipal.class);
@@ -115,7 +118,7 @@ class LayerGroupLayersUseCaseTest {
     verify(layerGroupLayerService).assignLayersToLayerGroup(eq(LG_ID), any(), eq(LayerRole.MEMBER));
   }
 
-  // ── SEC-001: layer-role floor (EDITOR or above) ──────────────────────────
+  // ── Layer-role floor (EDITOR or above) ───────────────────────────────────
 
   /** EDITOR is the floor, so a MAINTAINER curating layers they can edit keeps working. */
   @Test
@@ -173,7 +176,7 @@ class LayerGroupLayersUseCaseTest {
     verify(layerGroupLayerService, never()).assignLayersToLayerGroup(any(), any(), any());
   }
 
-  // ── SEC-001: privilege-escalation guard ──────────────────────────────────
+  // ── Privilege-escalation guard ───────────────────────────────────────────
 
   @Test
   void assignLayers_nonAdmin_effectiveAdminAssignsOwner_throwsAccessDenied() throws Exception {

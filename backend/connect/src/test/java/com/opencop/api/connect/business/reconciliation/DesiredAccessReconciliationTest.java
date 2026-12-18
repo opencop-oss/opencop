@@ -58,7 +58,8 @@ class DesiredAccessReconciliationTest {
           null,
           null,
           true);
-  private static final DesiredSocketSource DESIRED = new DesiredSocketSource(ROW, Optional.empty());
+  private static final DesiredSocketSource DESIRED =
+      new DesiredSocketSource(ROW, Optional.empty(), List.of());
 
   private final ConnectionManager manager = mock(ConnectionManager.class);
   private final DesiredSocketSourceRepository repository =

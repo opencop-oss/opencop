@@ -9,8 +9,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serial;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -18,9 +19,6 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public final class ZipSiphon {
-
-  private static final ArchiveLimits UNBOUNDED_ARCHIVE =
-      new ArchiveLimits(Integer.MAX_VALUE, Long.MAX_VALUE);
 
   public interface EntrySelector {
     boolean shouldExtract(String normalizedPath);
@@ -65,13 +63,15 @@ public final class ZipSiphon {
     }
   }
 
-  public record Result(byte[] strippedZip, Map<String, ZipAsset> extractedByPath) {
-    public Map<String, byte[]> extractedBytesByPath() {
-      Map<String, byte[]> m = new HashMap<>();
-      extractedByPath.forEach((k, v) -> m.put(k, v.bytes()));
-      return m;
-    }
-  }
+  /**
+   * An archive split in two: the entries extracted from it, and the archive left without them.
+   *
+   * @param strippedZip the archive without the entries extracted
+   * @param extractedByPath the entries extracted, by their normalized path
+   * @param keptPaths the normalized paths of the entries left in the archive, in its order
+   */
+  public record Result(
+      byte[] strippedZip, Map<String, ZipAsset> extractedByPath, List<String> keptPaths) {}
 
   public static boolean isZip(byte[] bytes) {
     if (bytes == null || bytes.length < 4) {
@@ -84,12 +84,6 @@ public final class ZipSiphon {
   }
 
   public static Result siphon(
-      byte[] zipBytes, EntrySelector selector, int maxExtractedFiles, long maxTotalExtractedBytes)
-      throws IOException {
-    return siphon(zipBytes, selector, maxExtractedFiles, maxTotalExtractedBytes, UNBOUNDED_ARCHIVE);
-  }
-
-  public static Result siphon(
       byte[] zipBytes,
       EntrySelector selector,
       int maxExtractedFiles,
@@ -98,10 +92,11 @@ public final class ZipSiphon {
       throws IOException {
 
     if (!isZip(zipBytes)) {
-      return new Result(zipBytes, Map.of());
+      return new Result(zipBytes, Map.of(), List.of());
     }
 
     Map<String, ZipAsset> extracted = new LinkedHashMap<>();
+    List<String> kept = new ArrayList<>();
     long extractedBytes = 0;
     int extractedFiles = 0;
     long totalUncompressedBytes = 0;
@@ -155,6 +150,7 @@ public final class ZipSiphon {
         }
 
         // keep entry in stripped zip
+        kept.add(normalized);
         ZipEntry out = new ZipEntry(normalized);
         if (in.getTime() != -1) out.setTime(in.getTime());
 
@@ -169,7 +165,7 @@ public final class ZipSiphon {
       }
     }
 
-    return new Result(strippedOut.toByteArray(), extracted);
+    return new Result(strippedOut.toByteArray(), extracted, List.copyOf(kept));
   }
 
   // Convenience: default “images only” selector

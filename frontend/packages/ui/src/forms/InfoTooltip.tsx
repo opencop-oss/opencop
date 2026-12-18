@@ -4,7 +4,7 @@
 import { Box } from "@chakra-ui/react";
 import { FaInfoCircle } from "react-icons/fa";
 import type { ReactNode } from "react";
-import { Tooltip } from "../overlays/Tooltip.tsx";
+import { OcTooltip } from "../overlays/OcTooltip.tsx";
 
 export interface InfoTooltipProps {
     content: ReactNode;
@@ -24,7 +24,7 @@ export interface InfoTooltipProps {
  */
 export function InfoTooltip({ content, "aria-label": ariaLabel }: InfoTooltipProps) {
     return (
-        <Tooltip content={content} uppercase={false}>
+        <OcTooltip content={content} uppercase={false}>
             <Box
                 as="span"
                 role="button"
@@ -50,6 +50,6 @@ export function InfoTooltip({ content, "aria-label": ariaLabel }: InfoTooltipPro
             >
                 <FaInfoCircle size={12} aria-hidden="true" />
             </Box>
-        </Tooltip>
+        </OcTooltip>
     );
 }

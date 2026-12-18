@@ -1,54 +1,45 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Element } from "@opencop/elements";
-import type { ElementMessage } from "@opencop/proto";
 import Logger from "js-logger";
-import type { ElementMapper } from "./mappers/ElementMapper";
+import type { Element, ElementDecoders, ElementTypeLookup } from "@opencop/elements";
+import type { ElementMessage } from "@opencop/proto";
 import { buildMeta, type DecodeOptions } from "./mappers/mappers.utils";
 
-const logger = Logger.get("ws");
+const logger = Logger.get("ingest");
 
 /**
- * Maps `ElementMessages` to `Elements` and vice versa.
+ * Decodes `ElementMessage`s into `Element`s with the decoders each type's owner registered
+ * (`registerElementType`), read from `types` at each decode, so a type registered later
+ * decodes from then on. A message of a type no owner registered is dropped; the application
+ * starts ingest only once the plugin load has finished, so every type a plugin owns is
+ * registered before the first message.
  */
 export class MessageProcessor {
-    // TODO: Simplify Element class to avoid custom mappers.
-    private readonly mappers: Record<string, ElementMapper> = {};
+    private readonly types: ElementTypeLookup;
 
-    /**
-     * Register a mapper to the processor.
-     *
-     * @param type The uint32 code of the element in a `ElementMessage`.
-     * @param element The string type of the `Element`.
-     * @param mapper The mapper.
-     * @returns `this`
-     */
-    register(element: string, mapper: ElementMapper): this {
-        logger.debug("Registered mapper for", element);
-        this.mappers[element] = mapper;
-        return this;
+    constructor(types: ElementTypeLookup) {
+        this.types = types;
     }
 
     /**
      * Decode an `ElementMessage`.
      *
-     * Extracts identity metadata once via {@link buildMeta} and passes it
-     * to the registered mapper. Options flow through meta (e.g. historical
-     * mode sets `elementClass: "historical"` so the Element constructor
-     * picks the id-based key strategy).
+     * Extracts identity metadata once via {@link buildMeta} and passes it to the type's
+     * decoders. Options flow through meta (e.g. historical mode sets
+     * `elementClass: "historical"` so the Element constructor picks the id-based key
+     * strategy).
      *
      * @param message The `ElementMessage`.
      * @param options Optional decode-time overrides (e.g. elementClass).
-     * @returns The decoded `Element` or `undefined` if no mapper was found.
+     * @returns The decoded `Element`, or `undefined` when no owner registered the type or its
+     * decoder dropped the message.
      */
     decode(message: ElementMessage, options?: DecodeOptions): Element | undefined {
-        const mapper: ElementMapper | undefined = this.mappers[message.type];
-
-        if (mapper) {
-            return mapper.fromMessage(message, buildMeta(message, options));
-        }
-
-        logger.warn("No mapper registered for element type:", message.type);
+        const decoders = this.types.decodersFor(message.type) as
+            | ElementDecoders<ElementMessage>
+            | undefined;
+        if (decoders) return decoders.fromMessage(message, buildMeta(message, options));
+        logger.debug("dropped a message of an unregistered element type:", message.type);
     }
 }

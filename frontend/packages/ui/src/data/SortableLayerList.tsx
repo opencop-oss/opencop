@@ -9,6 +9,7 @@ import {
     useSensor,
     useSensors,
     type DragEndEvent,
+    type Modifier,
 } from "@dnd-kit/core";
 import {
     SortableContext,
@@ -17,6 +18,9 @@ import {
     verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
+
+/** Rows reorder up and down only; a dragged row never leaves the list sideways. */
+const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 export interface SortableLayerListProps {
     ids: string[];
@@ -41,7 +45,12 @@ export function SortableLayerList({ ids, onReorder, children }: SortableLayerLis
     }
 
     return (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis]}
+            onDragEnd={handleDragEnd}
+        >
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
                 {children}
             </SortableContext>

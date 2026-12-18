@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaSquare } from "react-icons/fa";
 import { LuActivity, LuHistory } from "react-icons/lu";
-import { Tooltip } from "@opencop/ui";
+import { OcTooltip } from "@opencop/ui";
 import { useConnectionStatus } from "~/features/websocket/use-connection-status.hook";
 import { useIsDrawing, useIsEditing } from "~/features/map/interaction-runtime/session/selectors";
 import { useHistoricalActions, useHistoricalMode } from "../data-plane/historical.store";
@@ -55,7 +55,7 @@ export function HistoricalViewToggle(): ReactElement {
         <Flex h="full" gap="0" alignItems="center">
             {/* The wrapping span receives the hover events the disabled button
             blocks, so the "finish your drawing first" reason still surfaces. */}
-            <Tooltip content={disabledReason} disabled={!isDisabled} uppercase={false}>
+            <OcTooltip content={disabledReason} disabled={!isDisabled} uppercase={false}>
                 <Box as="span" display="inline-flex">
                     <Button
                         size="2xs"
@@ -73,21 +73,21 @@ export function HistoricalViewToggle(): ReactElement {
                         aria-pressed={isHistorical}
                         aria-label={historyLabel}
                     >
-                        <Tooltip content={historyLabel} uppercase={false}>
+                        <OcTooltip content={historyLabel} uppercase={false}>
                             <Box
                                 as={LuHistory}
                                 display={{ base: "block", lg: "none" }}
                                 boxSize="3.5"
                                 flexShrink={0}
                             />
-                        </Tooltip>
+                        </OcTooltip>
                         <Box as="span" display={{ base: "none", lg: "inline" }}>
                             {historyLabel}
                         </Box>
                     </Button>
                 </Box>
-            </Tooltip>
-            <Tooltip content={disabledReason} disabled={!isDisabled} uppercase={false}>
+            </OcTooltip>
+            <OcTooltip content={disabledReason} disabled={!isDisabled} uppercase={false}>
                 <Box as="span" display="inline-flex">
                     <Button
                         size="2xs"
@@ -106,23 +106,23 @@ export function HistoricalViewToggle(): ReactElement {
                         aria-label={liveLabel}
                         gap="1"
                     >
-                        <Tooltip content={liveLabel} uppercase={false}>
+                        <OcTooltip content={liveLabel} uppercase={false}>
                             <Box
                                 as={LuActivity}
                                 display={{ base: "block", lg: "none" }}
                                 boxSize="3.5"
                                 flexShrink={0}
                             />
-                        </Tooltip>
+                        </OcTooltip>
                         <Box as="span" display={{ base: "none", lg: "inline" }}>
                             {liveLabel}
                         </Box>
-                        <Tooltip content={connectionLabel}>
+                        <OcTooltip content={connectionLabel}>
                             <Box as={FaSquare} boxSize="6px" color={iconColor} />
-                        </Tooltip>
+                        </OcTooltip>
                     </Button>
                 </Box>
-            </Tooltip>
+            </OcTooltip>
         </Flex>
     );
 }

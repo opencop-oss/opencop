@@ -12,8 +12,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * <p>{@link #HREF} holds the image's location in one of these forms:
  *
  * <ul>
- *   <li>{@code opencop:url:/v1/layers/{layerId}/media/{mediaId}#WxH} — an image stored by Core,
- *       with its pixel size as a URL fragment the client reads before the image loads;
+ *   <li>{@code opencop:url:/v1/icons/{mediaId}#WxH} — an image an imported archive bundled, stored
+ *       by Core, with its pixel size as a URL fragment the client reads before the image loads;
  *   <li>{@code https://…}, {@code http://…} or {@code data:…} — an external or inline image, kept
  *       as imported;
  *   <li>any other value — an import-relative path that matched no bundled image. There is nothing

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BaseDialog } from "./BaseDialog";
 import { DialogActions } from "./DialogActions";
-import { DialogHeader } from "./DialogHeader";
+import { OcDialogHeader } from "./OcDialogHeader";
 
 interface FormDialogProps {
     open: boolean;
@@ -17,6 +17,8 @@ interface FormDialogProps {
     submitLabel?: string;
     cancelLabel?: string;
     isSubmitting?: boolean;
+    /** The submit button's text while `isSubmitting`; "Saving..." when omitted. */
+    loadingText?: string;
     submitDisabled?: boolean;
     children: ReactNode;
     size?: "sm" | "md" | "lg" | "xl" | "2xl";
@@ -37,6 +39,7 @@ export function FormDialog({
     submitLabel,
     cancelLabel,
     isSubmitting = false,
+    loadingText,
     submitDisabled = false,
     children,
     size = "md",
@@ -46,7 +49,7 @@ export function FormDialog({
     initialFocusEl,
 }: FormDialogProps) {
     const { t } = useTranslation();
-    const resolvedSubmitLabel = submitLabel ?? t("common.save");
+    const resolvedSubmitLabel = submitLabel ?? t("common:save");
 
     return (
         <BaseDialog
@@ -57,7 +60,7 @@ export function FormDialog({
             contentWidth={contentWidth}
             initialFocusEl={initialFocusEl}
         >
-            {title && <DialogHeader title={title} secondaryText={secondaryText} />}
+            {title && <OcDialogHeader title={title} secondaryText={secondaryText} />}
 
             <Dialog.Body>{children}</Dialog.Body>
 
@@ -68,7 +71,7 @@ export function FormDialog({
                     onAction={onSubmit}
                     actionLabel={resolvedSubmitLabel}
                     loading={isSubmitting}
-                    loadingText={t("common.saving")}
+                    loadingText={loadingText ?? t("common:saving")}
                     disabled={submitDisabled}
                     primaryClose={primaryClose}
                 />

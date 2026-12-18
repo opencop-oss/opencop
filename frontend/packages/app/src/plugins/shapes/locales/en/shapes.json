@@ -1,0 +1,75 @@
+{
+    "contextMenu": {
+        "dropPoint": "Drop Point Here"
+    },
+    "coordinates": {
+        "angle": "Angle",
+        "angleUnit": "Angle Units",
+        "centralLocation": "Central location",
+        "end": "End",
+        "matchLengths": "Match segment lengths",
+        "position": "Position",
+        "radius": "Radius",
+        "segment1": "Segment 1",
+        "segment1Bearing": "Segment 1 bearing (° from N)",
+        "segment2": "Segment 2",
+        "segment2Bearing": "Segment 2 bearing (° from N)",
+        "segment2LinkedHint": "Read-only: matches segment 1 while lengths are linked.",
+        "start": "Start",
+        "unit": "Unit"
+    },
+    "events": {
+        "fieldAngle": "Angle",
+        "fieldArea": "Area",
+        "fieldCenterPoint": "Center point",
+        "fieldCentralLocation": "Central location",
+        "fieldLength": "Length",
+        "fieldPerimeter": "Perimeter",
+        "fieldRadius": "Radius",
+        "fieldSegment1": "Segment 1",
+        "fieldSegment2": "Segment 2",
+        "shapeDetails": "Shape Details"
+    },
+    "mapSettings": {
+        "angleFormats": {
+            "both": "{{degrees}} | {{mils}}",
+            "degrees": "{{value}} {{unit}}",
+            "mils": "{{value}} {{unit}}"
+        },
+        "angleUnits": {
+            "both": "Degrees + Mils",
+            "degrees": "Degrees",
+            "mils": "Mils"
+        },
+        "angleUnitsShort": {
+            "degrees": "deg",
+            "mils": "mils"
+        },
+        "textLabels": {
+            "angle": "Angle Text",
+            "arrow": "Arrow Text",
+            "circle": "Circle Text",
+            "ellipse": "Ellipse Text",
+            "line": "Line Text",
+            "point": "Point Text",
+            "polygon": "Polygon Text",
+            "rectangle": "Rectangle Text"
+        }
+    },
+    "style": {
+        "fillColor": "Fill Color",
+        "radius": "Radius",
+        "strokeColor": "Stroke Color",
+        "strokePattern": "Stroke Pattern",
+        "strokeWeight": "Stroke Weight"
+    },
+    "toolbar": {
+        "angleTool": "Angle",
+        "arrowTool": "Arrow",
+        "circleTool": "Circle",
+        "lineTool": "Line",
+        "pointTool": "Point",
+        "polygonTool": "Polygon",
+        "rectangleTool": "Rectangle"
+    }
+}

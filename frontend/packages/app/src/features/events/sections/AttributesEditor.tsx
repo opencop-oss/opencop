@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useRef } from "react";
-import { Box, HStack, IconButton, Input, Text, VStack } from "@chakra-ui/react";
+import { HStack, IconButton, Input, VStack } from "@chakra-ui/react";
+import { DeleteIconButton } from "@opencop/ui";
 import { useTranslation } from "react-i18next";
-import { LuPlus, LuX } from "react-icons/lu";
+import { LuPlus } from "react-icons/lu";
 import { useEventsEditingStore, useEventsEditingActions } from "../events-editing.store";
 
 const excludedProps = ["userId"];
@@ -111,17 +112,14 @@ export function AttributesEditor({
     };
 
     return (
-        <Box w="full">
-            <Text fontWeight="bold" mb="2" color="fg.muted">
-                {t("events.attributes")}
-            </Text>
-
+        <VStack w="full" gap="1" align="stretch">
             {entries.length > 0 && (
                 <VStack w="full" gap="1">
                     {entries.map(([key, value]) => (
-                        <HStack key={key} w="full" gap="2">
+                        <HStack key={key} w="full" gap="1.5">
                             <Input
-                                size="sm"
+                                size="panel"
+                                variant="flushed"
                                 w="2/5"
                                 defaultValue={key}
                                 onBlur={(e) => handleKeyRename(key, e.target.value)}
@@ -131,7 +129,8 @@ export function AttributesEditor({
                                 aria-label={`${t("events.namePlaceholder")}: ${key}`}
                             />
                             <Input
-                                size="sm"
+                                size="panel"
+                                variant="flushed"
                                 flex="1"
                                 value={String(value ?? "")}
                                 onChange={(e) => handleValueChange(key, e.target.value)}
@@ -144,23 +143,20 @@ export function AttributesEditor({
                                     attributeErrors[`attributes.${key}`] ? "red.400" : undefined
                                 }
                             />
-                            <IconButton
-                                size="2xs"
-                                variant="ghost"
+                            <DeleteIconButton
+                                label={`${t("common:delete")} ${key}`}
                                 onClick={() => handleDelete(key)}
-                                aria-label={`${t("common.delete")} ${key}`}
-                            >
-                                <LuX />
-                            </IconButton>
+                            />
                         </HStack>
                     ))}
                 </VStack>
             )}
 
-            <HStack mt="2" gap="2">
+            <HStack w="full" gap="1.5">
                 <Input
                     ref={nameInputRef}
-                    size="sm"
+                    size="panel"
+                    variant="flushed"
                     w="2/5"
                     value={pendingName}
                     onChange={(e) => onPendingNameChange(e.target.value)}
@@ -180,7 +176,8 @@ export function AttributesEditor({
                     borderColor={pendingNameError ? "red.400" : undefined}
                 />
                 <Input
-                    size="sm"
+                    size="panel"
+                    variant="flushed"
                     flex="1"
                     value={pendingValue}
                     onChange={(e) => onPendingValueChange(e.target.value)}
@@ -200,7 +197,7 @@ export function AttributesEditor({
                     borderColor={pendingValueError ? "red.400" : undefined}
                 />
                 <IconButton
-                    size="2xs"
+                    size="panelIcon"
                     variant="ghost"
                     onClick={handleAdd}
                     aria-label={t("events.addAttribute")}
@@ -208,6 +205,6 @@ export function AttributesEditor({
                     <LuPlus />
                 </IconButton>
             </HStack>
-        </Box>
+        </VStack>
     );
 }

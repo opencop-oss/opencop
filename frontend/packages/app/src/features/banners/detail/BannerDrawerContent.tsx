@@ -1,10 +1,10 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { Badge, Box, Flex, Spinner, Text } from "@chakra-ui/react";
+import { Box, Flex, Spinner, Status, Text } from "@chakra-ui/react";
 import { BANNER_NO_EXPIRY_DATE } from "@opencop/api";
 import type { Banner } from "@opencop/api";
-import { DetailTable, DrawerSideNavLayout } from "@opencop/ui";
+import { DrawerSideNavLayout, FieldGroups, type DetailTableRow } from "@opencop/ui";
 import type { DrawerSideNavSection } from "@opencop/ui";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
@@ -41,15 +41,17 @@ export function BannerDrawerContent({
         enabled: editing,
     });
 
-    const statusBadge = !banner.enabled ? (
-        <Badge colorPalette="gray" variant="subtle">
-            {t("adminBanners.disabled")}
-        </Badge>
-    ) : banner.endsAt !== BANNER_NO_EXPIRY_DATE &&
-      DateTime.fromISO(banner.endsAt) < DateTime.now() ? (
-        <Badge colorPalette="red">{t("adminBanners.expired")}</Badge>
-    ) : (
-        <Badge colorPalette="green">{t("adminBanners.enabled")}</Badge>
+    const status = !banner.enabled
+        ? { palette: "red", label: t("adminBanners.disabled") }
+        : banner.endsAt !== BANNER_NO_EXPIRY_DATE &&
+            DateTime.fromISO(banner.endsAt) < DateTime.now()
+          ? { palette: "red", label: t("adminBanners.expired") }
+          : { palette: "green", label: t("adminBanners.enabled") };
+    const statusValue = (
+        <Status.Root colorPalette={status.palette}>
+            <Status.Indicator />
+            {status.label}
+        </Status.Root>
     );
 
     const colorValue = (
@@ -82,16 +84,20 @@ export function BannerDrawerContent({
         </Flex>
     );
 
-    const rows = [
+    const details: DetailTableRow[] = [
         {
             key: "kind",
             label: t("adminBanners.kind"),
             value: t(`adminBanners.kinds.${banner.kind.toLowerCase()}` as never),
         },
-        { key: "status", label: t("adminBanners.enabled"), value: statusBadge },
+        { key: "status", label: t("adminBanners.enabled"), value: statusValue },
         { key: "priority", label: t("adminBanners.priority"), value: String(banner.priority) },
+    ];
+    const appearance: DetailTableRow[] = [
         { key: "color", label: t("adminBanners.color"), value: colorValue },
         { key: "textColor", label: t("adminBanners.textColor"), value: textColorValue },
+    ];
+    const schedule: DetailTableRow[] = [
         {
             key: "startsAt",
             label: t("adminBanners.startsAt"),
@@ -107,7 +113,17 @@ export function BannerDrawerContent({
     const sections: DrawerSideNavSection[] = [
         createOverviewSection(
             t,
-            <DetailTable rows={rows} compact />,
+            <FieldGroups
+                groups={[
+                    { key: "details", title: t("drawerSections.group.details"), rows: details },
+                    {
+                        key: "appearance",
+                        title: t("drawerSections.group.appearance"),
+                        rows: appearance,
+                    },
+                    { key: "schedule", title: t("drawerSections.group.schedule"), rows: schedule },
+                ]}
+            />,
             t("drawerSections.entity.banner"),
         ),
     ];

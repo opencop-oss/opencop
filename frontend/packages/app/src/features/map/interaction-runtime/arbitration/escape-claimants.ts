@@ -21,6 +21,7 @@
  * and is the router's own DOM sniff.
  */
 import Logger from "js-logger";
+import type { RuntimeState } from "../state";
 import type { EscapeSlot } from "./derive/keyboard-ladder";
 
 export type { EscapeSlot } from "./derive/keyboard-ladder";
@@ -34,15 +35,18 @@ export interface EscapeClaimant {
 
 const logger = Logger.get("interaction");
 
-const claimants = new Map<EscapeSlot, EscapeClaimant>();
-
 /**
  * Register the claimant for a slot. Returns the disposer that withdraws it.
  * A second registration into an occupied slot replaces the first (logged in
  * DEV — two parties for one slot is a composition mistake); a stale disposer
  * cannot evict the claimant that replaced it.
  */
-export function registerEscapeClaimant(slot: EscapeSlot, claimant: EscapeClaimant): () => void {
+export function registerEscapeClaimant(
+    rt: RuntimeState,
+    slot: EscapeSlot,
+    claimant: EscapeClaimant,
+): () => void {
+    const claimants = rt.escapeClaimants;
     if (import.meta.env.DEV && claimants.has(slot)) {
         logger.warn(`escape slot "${slot}" re-registered; the previous claimant is replaced.`);
     }
@@ -53,13 +57,13 @@ export function registerEscapeClaimant(slot: EscapeSlot, claimant: EscapeClaiman
 }
 
 /** Whether the slot's claimant holds something — false for an empty slot. */
-export function isEscapeSlotActive(slot: EscapeSlot): boolean {
-    return claimants.get(slot)?.isActive() ?? false;
+export function isEscapeSlotActive(rt: RuntimeState, slot: EscapeSlot): boolean {
+    return rt.escapeClaimants.get(slot)?.isActive() ?? false;
 }
 
 /** Run the slot's `dismiss()`. Returns false for an empty slot. */
-export function dismissEscapeSlot(slot: EscapeSlot): boolean {
-    const claimant = claimants.get(slot);
+export function dismissEscapeSlot(rt: RuntimeState, slot: EscapeSlot): boolean {
+    const claimant = rt.escapeClaimants.get(slot);
     if (!claimant) return false;
     claimant.dismiss();
     return true;

@@ -11,16 +11,17 @@
  * `fakeDeps()` returns the host AND the fakes it delegates to, so a test can
  * assert on the manager's spies (`deps.mapManager.selectElement`) or the store
  * (`deps.store`) while the runtime sees only the contract. The environment is
- * the real one — the real registry, the real contribution guard — because the
+ * the real one, built over the test's own host (`testHost()`) — its registries and its
+ * containment — because the
  * seams under test are between the runtime and the map, not the registry.
  */
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { Line, type Element } from "@opencop/elements";
 import type { ElementActions } from "@opencop/ingest";
-import { __resetToolRegistry } from "~/features/contributions/tool-registry";
+import { testHost, testRuntime } from "./host";
 import type { MapManager } from "~/features/map/MapManager";
 import { useMapStore } from "~/features/map/core/map.store";
-import { useWatchboxPanelStore } from "~/features/watchbox/watchbox-panel.store";
+import { hoveringPickable, subscribeHover } from "~/features/map/hover-responses";
 import { useStackedObjectSelectionStore } from "~/features/map/stacked-object-selection.store";
 import {
     clearAreaSelection,
@@ -28,10 +29,7 @@ import {
 } from "~/features/selection/area-selection.store";
 import { createInteractionEnvironment } from "~/features/map/interaction-environment";
 import type { InteractionHost } from "~/features/map/interaction-runtime/contract";
-import {
-    attachPointerOwners,
-    createInteractionRuntime,
-} from "~/features/map/interaction-runtime/create";
+import { attachPointerOwners } from "~/features/map/interaction-runtime/create";
 import { getInteractionState } from "~/features/map/interaction-runtime/session/interaction.store";
 import {
     ELEMENT_STORE_ID,
@@ -167,28 +165,16 @@ export function fakeHost() {
     } as unknown as MapManager;
 
     // The same facades `MapManager.bindInteraction` builds, over the fakes.
+    const environment = createInteractionEnvironment(testHost());
     const host: InteractionHost = {
         sources: {
             onMap: (event, listener) => bindings.onMap(event, listener as AnyListener),
             onDeck: (event, listener) => bindings.onDeck(event, listener as AnyListener),
             onDocument: (event, listener) =>
                 bindings.onDocument(event, listener as unknown as EventListener),
-            hoveringPickable: () =>
-                useMapStore.getState().hovered !== null ||
-                useWatchboxPanelStore.getState().hovered !== null,
+            hoveringPickable: () => hoveringPickable(environment.pickResponses),
             hoveringElement: () => useMapStore.getState().hovered !== null,
-            subscribeHover: (listener) => {
-                const unsubMap = useMapStore.subscribe((state, previous) => {
-                    if (state.hovered !== previous.hovered) listener();
-                });
-                const unsubWatchbox = useWatchboxPanelStore.subscribe((state, previous) => {
-                    if (state.hovered !== previous.hovered) listener();
-                });
-                return () => {
-                    unsubMap();
-                    unsubWatchbox();
-                };
-            },
+            subscribeHover: (listener) => subscribeHover(environment.pickResponses, listener),
         },
         actions: {
             selectElement: (element) => mapManager.selectElement(element),
@@ -225,7 +211,7 @@ export function fakeHost() {
             },
             isLocked: () => draft !== undefined,
         },
-        environment: createInteractionEnvironment(),
+        environment,
     };
 
     return { host, mapManager, actions, store, held: () => draft, fire, fireDeck };
@@ -234,18 +220,18 @@ export function fakeHost() {
 /** A fake host with the selection policy attached, as the app attaches it. */
 export function fakeDeps() {
     const deps = fakeHost();
-    detachPolicies.push(attachSelectionPolicy(deps.mapManager));
+    detachPolicies.push(attachSelectionPolicy(testRuntime(), deps.mapManager));
     return deps;
 }
 
 /**
- * Attach the REAL runtime to a fake host — the composition `MapManager.
+ * Attach the test's runtime (`testRuntime()`) to a fake host — the composition `MapManager.
  * bindInteraction` performs — for a test that needs what only the composition
  * point wires: the pointer's owners and the runner over them, the session's
  * Escape claimant, the surface closing on a session start. Returns the detach.
  */
 export function attachRuntime(deps: { host: InteractionHost }): () => void {
-    const runtime = createInteractionRuntime();
+    const runtime = testRuntime();
     runtime.attach(deps.host);
     return () => runtime.detach();
 }
@@ -256,8 +242,8 @@ export function attachRuntime(deps: { host: InteractionHost }): () => void {
  * does not touch when it detaches and re-attaches. Returns the detach.
  */
 export function attachPointerArbitration(deps: { host: InteractionHost }): () => void {
-    const detachOwners = attachPointerOwners();
-    const detachRunner = attachRunner(deps.host);
+    const detachOwners = attachPointerOwners(testRuntime());
+    const detachRunner = attachRunner(testRuntime(), deps.host);
     return () => {
         detachRunner();
         detachOwners();
@@ -299,16 +285,13 @@ export function mapMouse(lngLat: [number, number], point: { x: number; y: number
 
 export const traceFixture = (onComplete: ToolDescriptor["onComplete"]): ToolDescriptor => ({
     id: "fixtureTrace",
-    label: "fixture-trace",
-    icon: () => null,
+    produces: { store: "fixtures" },
     draw: { grammar: traceGrammar },
     onComplete,
 });
 
 export const lineFixture: ToolDescriptor = {
     id: "fixtureLine",
-    label: "fixture",
-    icon: () => null,
     produces: { store: ELEMENT_STORE_ID, type: "line" },
     draw: {
         grammar: createSequentialGrammar({
@@ -321,8 +304,7 @@ export const lineFixture: ToolDescriptor = {
 /** A measure-class tool: a line draw with no element-store product, so its product stays session-local. */
 export const measureFixture: ToolDescriptor = {
     id: "fixtureMeasure",
-    label: "fixture-measure",
-    icon: () => null,
+    produces: { store: "fixtures" },
     draw: {
         grammar: createSequentialGrammar({
             min: 2,
@@ -333,32 +315,30 @@ export const measureFixture: ToolDescriptor = {
 
 /** Drive a measure-class fixture from waiting to a finished product. */
 export function finishMeasurement(deps: ReturnType<typeof fakeDeps>) {
-    expect(activate("fixtureMeasure", { params: { shape: "line" } })).toEqual({ ok: true });
-    const armed = getInteractionState().session;
+    const rt = testRuntime();
+    expect(activate(rt, "fixtureMeasure", { params: { shape: "line" } })).toEqual({ ok: true });
+    const armed = getInteractionState(rt).session;
     const epoch = armed.kind === "draw" ? armed.epoch : -1;
     const draft = Line.create({ positions: [0, 0] });
-    draftCreated(draft, epoch);
-    beginDraft(draft, epoch);
-    setLocked(2, epoch);
-    expect(complete()).toEqual({ ok: true });
+    draftCreated(rt, draft, epoch);
+    beginDraft(rt, draft, epoch);
+    setLocked(rt, 2, epoch);
+    expect(complete(rt)).toEqual({ ok: true });
     void deps;
     return draft;
 }
 
 /**
- * Register the per-test reset every runtime test file needs: an empty tool
- * registry and an idle session before each test, and the same plus detached
- * selection policies after.
+ * Register the per-test teardown every runtime test file needs: end the test's
+ * session (releasing what it holds) and detach the selection policies. Each
+ * test starts on its own runtime (`testRuntime()`) and its own host, idle, so
+ * nothing needs resetting before it.
  */
-export function installInteractionRuntimeHarness(): void {
-    beforeEach(() => {
-        __resetToolRegistry();
-        resetInteraction();
-    });
+export { ownElementTypes } from "~/test/element-types";
 
+export function installInteractionRuntimeHarness(): void {
     afterEach(() => {
-        resetInteraction();
-        __resetToolRegistry();
+        resetInteraction(testRuntime());
         detachPolicies.splice(0).forEach((detach) => detach());
     });
 }

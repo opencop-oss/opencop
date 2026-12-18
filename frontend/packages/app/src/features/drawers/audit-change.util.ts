@@ -29,7 +29,7 @@ function isDelta(value: unknown): value is AuditDelta {
  */
 function valueLabel(t: TFunction, value: AuditFieldChange["before"]): string {
     if (value == null) return ABSENT;
-    if (typeof value === "boolean") return t(value ? "common.yes" : "common.no");
+    if (typeof value === "boolean") return t(value ? "common:yes" : "common:no");
     return String(value);
 }
 
@@ -111,7 +111,7 @@ export function detailLabels(t: TFunction, change: AuditChange): string[] {
             labels.push(t("audit.detailLine", { label, value: value.count }));
         } else if (typeof value === "boolean") {
             // `valuesOmitted: true` and friends: a flag reads as a word, not as `true`.
-            const flag = t(value ? "common.yes" : "common.no");
+            const flag = t(value ? "common:yes" : "common:no");
             labels.push(t("audit.detailLine", { label, value: flag }));
         } else if (typeof value !== "object") {
             labels.push(t("audit.detailLine", { label, value: String(value) }));

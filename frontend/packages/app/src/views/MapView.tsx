@@ -25,6 +25,7 @@ import { WeatherLayer } from "~/features/map/WeatherLayer";
 import { ImageryOverlayLayer } from "~/features/map/ImageryOverlayLayer";
 import { InfoPanel } from "~/features/mapbar/InfoPanel";
 import { MapFilterActivePopup } from "~/features/map-filter/MapFilterActivePopup";
+import { HiddenObjectGroupsPopup } from "~/features/filters/HiddenObjectGroupsPopup";
 import { PendingCaptureHandler } from "~/features/mapcapture/PendingCaptureHandler";
 import { PendingNotificationHandler } from "~/features/notifications/PendingNotificationHandler";
 import { TerrainRestorer } from "~/features/terrain/TerrainRestorer";
@@ -48,10 +49,9 @@ import { useResolvedInitialView } from "~/features/map/core/use-resolved-initial
 import { MapStoreSync } from "~/features/map/MapStoreSync";
 import { SelectionRestorer } from "~/features/map/SelectionRestorer";
 import { useEffect } from "react";
-import { RegisterWatchboxAlerts } from "~/features/websocket/RegisterWatchboxAlerts";
 import { SceneView } from "~/features/map/scene/SceneView";
 import { SceneLayer } from "~/features/map/scene/SceneLayer";
-import { WatchboxSceneLayer } from "~/features/watchbox/WatchboxSceneLayer";
+import { BackgroundServiceOutlet } from "~/features/contributions/BackgroundServiceOutlet";
 import { TerrainLayer } from "~/features/map/TerrainLayer";
 import { usePluginLoadSettled } from "~/features/plugin-manager/use-plugin-load-settled.hook";
 
@@ -122,7 +122,6 @@ function MapViewInner() {
                                     <WeatherLayer />
                                     <SceneView>
                                         <SceneLayer />
-                                        <WatchboxSceneLayer />
                                     </SceneView>
                                     <SelectionBoundaryLayer />
                                     <EditHandlesLayer />
@@ -139,7 +138,7 @@ function MapViewInner() {
                                         {stackedOpen && <StackedElements />}
                                         <SidebarAwarePositioner>
                                             <>
-                                                <RegisterWatchboxAlerts />
+                                                <BackgroundServiceOutlet />
                                                 <PendingNotificationHandler />
                                                 <PendingCaptureHandler />
                                                 <MapToolbar />
@@ -175,6 +174,12 @@ function MapViewInner() {
                                                                 _empty={{ display: "none" }}
                                                             >
                                                                 <MapFilterActivePopup />
+                                                            </Box>
+                                                            <Box
+                                                                pointerEvents="auto"
+                                                                _empty={{ display: "none" }}
+                                                            >
+                                                                <HiddenObjectGroupsPopup />
                                                             </Box>
                                                             <DrawHintOutlet />
                                                         </VStack>

@@ -24,9 +24,9 @@ export type OCMPMessageHandler = (
 ) => unknown;
 
 /**
- * The server's rejection codes, plus `SUBSCRIPTION_REVOKED` — the odd member. Every other code
- * answers a frame this client sent; a revocation is server-initiated and arrives unsolicited,
- * potentially long after the subscription.
+ * The server's rejection codes, plus the two with which it ends a subscription on its own
+ * initiative, `SUBSCRIPTION_FAILED` and `SUBSCRIPTION_REVOKED`. Every other code answers a frame
+ * this client sent; these two can arrive unsolicited, potentially long after the subscription.
  */
 export type ProtocolErrorCode =
     | "INVALID_DESTINATION"
@@ -34,6 +34,7 @@ export type ProtocolErrorCode =
     | "UNKNOWN_TOPIC"
     | "SEND_NOT_SUPPORTED"
     | "SUBSCRIBE_DENIED"
+    | "SUBSCRIPTION_FAILED"
     | "SUBSCRIPTION_REVOKED"
     | "INVALID_FRAME"
     | "UNSUPPORTED_FRAME_TYPE"
@@ -42,8 +43,9 @@ export type ProtocolErrorCode =
 /**
  * Which client frame provoked the error. `TEXT` is not a frame type — the protocol is binary-only.
  *
- * Not a correlation key: revocations hardcode `SUBSCRIBE` despite the client having sent nothing,
- * so read {@link ProtocolErrorCode} to tell a rejection from a revocation.
+ * Not a correlation key: a revocation or a failure names `SUBSCRIBE` whether or not the client has
+ * just sent one, so read {@link ProtocolErrorCode} to tell a rejection from the end of a
+ * subscription.
  */
 export type RejectedOperation =
     | "SUBSCRIBE"
@@ -76,11 +78,27 @@ export type OCMPErrorHandler = (error: OCMPProtocolError) => unknown;
 export type OCMPSubscribeOptions = Partial<{
     /**
      * Protocol errors carrying a `rejected-destination` header naming this handler's destination —
-     * the server sets it for SUBSCRIBE_DENIED, SUBSCRIPTION_REVOKED, UNKNOWN_TOPIC, INVALID_TOPIC,
-     * and INVALID_DESTINATION when a destination was present. Destination-less errors reach only
-     * {@link OCMPClientOptions.onProtocolError}.
+     * the server sets it for SUBSCRIBE_DENIED, SUBSCRIPTION_FAILED, SUBSCRIPTION_REVOKED,
+     * UNKNOWN_TOPIC, INVALID_TOPIC, and INVALID_DESTINATION when a destination was present.
+     * Destination-less errors reach only {@link OCMPClientOptions.onProtocolError}.
+     *
+     * `SUBSCRIPTION_FAILED` is then followed by an automatic {@link OCMPClient.resubscribe} of the
+     * destination, with backoff, unless a handler removed the destination's last handler. Report
+     * it, do not retry: the retry is scheduled after the handlers run, so a resubscribe from here
+     * does not cancel it and the destination would be subscribed twice.
      */
     onError: OCMPErrorHandler;
+    /**
+     * Called after each `SUBSCRIBE` for this handler's destination goes onto the wire: for the
+     * first handler on an open socket, when a socket opening restores a destination registered
+     * before it (the first open, or a replacement connection), after
+     * {@link OCMPClient.resubscribe}, and when the client subscribes again to a destination the
+     * server ended with `SUBSCRIPTION_FAILED`. For a destination whose server answers a `SUBSCRIBE`
+     * with a snapshot (an event topic does), this signals that what the handler holds is about to
+     * be superseded. Not called for a handler added to a destination that already has one, as no
+     * `SUBSCRIBE` goes out for it. A callback that throws is contained and does not stop the others.
+     */
+    onSubscribe: () => void;
 }>;
 
 /**
@@ -111,8 +129,8 @@ export interface OCMPClientOptions {
     onMaxRetries?: () => void;
     /**
      * Every protocol error, including ones also delivered to a subscription's `onError` — so a
-     * revocation is seen twice, and both should not raise a user-facing notice. The only place a
-     * destination-less fault can surface.
+     * revocation or a failure is seen twice, and both should not raise a user-facing notice. The
+     * only place a destination-less fault can surface.
      */
     onProtocolError?: (error: OCMPProtocolError) => void;
 }
@@ -122,6 +140,26 @@ export const MAX_RECONNECT_ATTEMPTS = 10;
 export const SESSION_ENDED = 4401;
 
 const NORMAL_CLOSURE = 1000;
+
+/** The retry after `SUBSCRIPTION_FAILED` waits 1 s, doubling to 30 s, plus the backoff's jitter. */
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+/**
+ * A failure this long after a `SUBSCRIBE` went out counts as a new problem and starts again at the
+ * base delay. Measured from the `SUBSCRIBE`, not the previous failure: at the cap, failures are
+ * 30 s or more apart whatever the server does, so a failure-to-failure window would reset the delay
+ * exactly when it must stay long. A server that fails again soon after each `SUBSCRIBE` (a
+ * snapshot, then a failure on the next change) keeps lengthening it.
+ */
+const RETRY_QUIET_MS = 30_000;
+
+/** What a destination keeps between a `SUBSCRIPTION_FAILED` and the end of its retries. */
+interface SubscribeRetry {
+    readonly backoff: ExponentialBackoffWithJitter;
+    timer: ReturnType<typeof setTimeout> | null;
+    /** When the last `SUBSCRIBE` for the destination went out; 0 before the first retry. */
+    lastSubscribeAt: number;
+}
 
 /** Whether a close code means "stop", as opposed to one worth reconnecting after. */
 export function isTerminalClose(code: number): boolean {
@@ -145,6 +183,8 @@ export class OCMPClient {
         new Map();
     /** Application frames encoded while disconnected, replayed in order on the next open socket. */
     private readonly outbox: Uint8Array[] = [];
+    /** One entry per destination the server has ended with `SUBSCRIPTION_FAILED`. */
+    private readonly retries = new Map<string, SubscribeRetry>();
 
     constructor(url: string, options: OCMPClientOptions = {}) {
         this.options = options;
@@ -164,6 +204,9 @@ export class OCMPClient {
             })
             .onClose((ev) => {
                 this.stopHeartbeat();
+                // The reconnect's `restoreSubscriptions` re-sends each registered destination, so a pending
+                // retry would only send a second `SUBSCRIBE` behind it.
+                this.cancelAllRetries();
                 // Closing is how the client declines reconnection; done before notifying, so a
                 // consumer never sees a close it must guess the finality of.
                 if (isTerminalClose(ev.code)) {
@@ -201,6 +244,9 @@ export class OCMPClient {
      * Only the first handler on a destination sends a `SUBSCRIBE` — the server-side subscription is
      * per-socket and fan-out is local. Subscribing while disconnected registers without sending;
      * `restoreSubscriptions()` covers it on the next open socket.
+     *
+     * Registering a handler that is already attached to `destination` replaces its options, so
+     * pass `onSubscribe` and `onError` again.
      */
     subscribe(
         destination: string,
@@ -217,12 +263,26 @@ export class OCMPClient {
 
         this.subscriptions.set(destination, new Map([[handler, options]]));
 
-        this.sendControlFrame({
-            type: SocketMessage.Type.SUBSCRIBE,
-            destination: destination,
-        });
+        this.sendSubscribe(destination);
 
         return () => this.unsubscribe(destination, handler);
+    }
+
+    /**
+     * Asks the server for a destination's data again: an `UNSUBSCRIBE` then a `SUBSCRIBE`. The pair
+     * is needed because the server ignores a `SUBSCRIBE` for a destination the session already
+     * holds; an event topic answers it with a new snapshot. Handlers stay registered and are told
+     * through {@link OCMPSubscribeOptions.onSubscribe}. Does nothing for a destination with no
+     * handler, or while the socket is not open: the next open restores it.
+     */
+    resubscribe(destination: string): void {
+        if (!this.subscriptions.has(destination)) return;
+
+        this.sendControlFrame({
+            type: SocketMessage.Type.UNSUBSCRIBE,
+            destination,
+        });
+        this.sendSubscribe(destination);
     }
 
     /**
@@ -240,6 +300,7 @@ export class OCMPClient {
 
         if (handlers.size === 0) {
             this.subscriptions.delete(destination);
+            this.cancelRetry(destination);
             this.sendControlFrame({
                 type: SocketMessage.Type.UNSUBSCRIBE,
                 destination: destination,
@@ -264,6 +325,7 @@ export class OCMPClient {
     disconnect(): void {
         logger.info("Disconnecting");
         this.stopHeartbeat();
+        this.cancelAllRetries();
         this.ws.close();
     }
 
@@ -355,6 +417,63 @@ export class OCMPClient {
             if (!onError) continue;
             this.invokeSafely(rejected, () => onError(error));
         }
+
+        // After the handlers ran, and checked again: an `onError` may have removed the last handler.
+        if (error.code === "SUBSCRIPTION_FAILED" && rejected && this.subscriptions.has(rejected)) {
+            this.scheduleRetry(rejected);
+        }
+    }
+
+    /**
+     * Schedules a new subscription for a destination the server ended with `SUBSCRIPTION_FAILED`.
+     * One retry is pending per destination; the delay grows with each failure in a row.
+     *
+     * The retry sends the `UNSUBSCRIBE` then `SUBSCRIBE` pair of {@link OCMPClient.resubscribe}, not
+     * a bare `SUBSCRIBE`. The server normally no longer holds the topic, and an `UNSUBSCRIBE` for one
+     * it does not hold is a no-op. But the failure may describe a subscription the client has since
+     * replaced with a resubscribe: the server then holds the new one, ignores a bare `SUBSCRIBE`,
+     * and no snapshot would follow.
+     */
+    private scheduleRetry(destination: string): void {
+        let retry = this.retries.get(destination);
+        if (!retry) {
+            retry = {
+                backoff: new ExponentialBackoffWithJitter(RETRY_BASE_MS, RETRY_MAX_MS),
+                timer: null,
+                lastSubscribeAt: 0,
+            };
+            this.retries.set(destination, retry);
+        }
+        if (retry.timer !== null) return;
+
+        if (Date.now() - retry.lastSubscribeAt >= RETRY_QUIET_MS) retry.backoff.reset();
+
+        const delay = retry.backoff.next();
+        logger.info(
+            "Subscription failed; subscribing again in",
+            Math.round(delay),
+            "ms:",
+            destination,
+        );
+        retry.timer = setTimeout(() => this.fireRetry(destination), delay);
+    }
+
+    private fireRetry(destination: string): void {
+        const retry = this.retries.get(destination);
+        if (!retry) return;
+        retry.timer = null;
+        this.resubscribe(destination); // ignores a destination with no handler
+    }
+
+    private cancelRetry(destination: string): void {
+        const retry = this.retries.get(destination);
+        if (!retry) return;
+        if (retry.timer !== null) clearTimeout(retry.timer);
+        this.retries.delete(destination);
+    }
+
+    private cancelAllRetries(): void {
+        for (const destination of [...this.retries.keys()]) this.cancelRetry(destination);
     }
 
     /**
@@ -407,10 +526,41 @@ export class OCMPClient {
      * `SUBSCRIBE`, `UNSUBSCRIBE`, and `HEARTBEAT` express current intent, so queueing them would
      * assert something stale on arrival. `restoreSubscriptions()` covers what a new socket is owed.
      */
-    private sendControlFrame(message: SocketMessage.$Properties): void {
-        if (!this.isOpen()) return;
+    private sendControlFrame(message: SocketMessage.$Properties): boolean {
+        if (!this.isOpen()) return false;
 
         this.ws.send(this.encodeFrame(message));
+        return true;
+    }
+
+    /**
+     * Sends a `SUBSCRIBE` for a registered destination, then tells each of its handlers that one
+     * went out. Nothing is told when the frame was dropped, because no snapshot will follow.
+     */
+    private sendSubscribe(destination: string): void {
+        const sent = this.sendControlFrame({
+            type: SocketMessage.Type.SUBSCRIBE,
+            destination,
+        });
+        if (!sent) return;
+
+        // Any `SUBSCRIBE` ends a pending retry (the server now holds the topic again) but keeps the
+        // failure count, so failures in a row still lengthen the delay.
+        const retry = this.retries.get(destination);
+        if (retry) {
+            if (retry.timer !== null) clearTimeout(retry.timer);
+            retry.timer = null;
+            retry.lastSubscribeAt = Date.now();
+        }
+
+        // A copy, so a callback that subscribes or unsubscribes cannot disturb the loop.
+        for (const { onSubscribe } of [...(this.subscriptions.get(destination)?.values() ?? [])]) {
+            try {
+                onSubscribe?.();
+            } catch {
+                this.logHandlerFailure(destination);
+            }
+        }
     }
 
     /**
@@ -456,11 +606,10 @@ export class OCMPClient {
      * never sent.
      */
     private restoreSubscriptions(): void {
-        for (const destination of this.subscriptions.keys()) {
-            this.sendControlFrame({
-                type: SocketMessage.Type.SUBSCRIBE,
-                destination,
-            });
+        // A copy, checked as it goes: an `onSubscribe` callback may remove a destination that has
+        // not been restored yet, and one removed must not be subscribed.
+        for (const destination of [...this.subscriptions.keys()]) {
+            if (this.subscriptions.has(destination)) this.sendSubscribe(destination);
         }
     }
 

@@ -12,7 +12,7 @@ import {
     DrawerSectionHeader,
     OcSelect,
     ResizeHandle,
-    Tooltip,
+    OcTooltip,
     computeFlexSizes,
 } from "@opencop/ui";
 import { useToast } from "~/features/notifications/use-toast.hook";
@@ -133,7 +133,7 @@ export function ChangeRolePanel<R extends string = string>({
                 description={labels.changeRoleDescription}
                 actions={
                     <IconButton
-                        aria-label={t("common.close")}
+                        aria-label={t("common:close")}
                         variant="ghost"
                         size="xs"
                         onClick={onCancel}
@@ -192,9 +192,9 @@ export function ChangeRolePanel<R extends string = string>({
 
             <Flex justify="flex-end" gap={2} pt={1} flexShrink={0}>
                 <Button size="xs" variant="subtle" colorPalette="secondary" onClick={onCancel}>
-                    {t("common.cancel")}
+                    {t("common:cancel")}
                 </Button>
-                <Tooltip content={applyDisabledReason} disabled={applyDisabledReason == null}>
+                <OcTooltip content={applyDisabledReason} disabled={applyDisabledReason == null}>
                     <Box as="span" display="inline-flex" tabIndex={applyDisabledReason ? 0 : -1}>
                         <Button
                             size="xs"
@@ -202,12 +202,12 @@ export function ChangeRolePanel<R extends string = string>({
                             onClick={handleChangeRole}
                             disabled={!canApplyRole}
                             loading={isChangingRole}
-                            loadingText={t("common.apply")}
+                            loadingText={t("common:apply")}
                         >
-                            {t("common.apply")}
+                            {t("common:apply")}
                         </Button>
                     </Box>
-                </Tooltip>
+                </OcTooltip>
             </Flex>
         </Stack>
     );

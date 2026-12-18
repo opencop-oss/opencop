@@ -25,11 +25,11 @@ public class JpaMediaUrlRepository implements MediaUrlRepository {
 
   @Override
   @Transactional
-  public MediaUrlRecord save(MediaUrlRecord record) {
+  public MediaUrlRecord save(MediaUrlRecord mediaUrlRecord) {
     // media_attachment must be inserted before media_url (FK constraint)
-    var attachment = toAttachmentEntity(record);
+    var attachment = toAttachmentEntity(mediaUrlRecord);
     attachmentJpa.save(attachment);
-    var entity = toEntity(record);
+    var entity = toEntity(mediaUrlRecord);
     entity.setAttachment(attachment);
     jpa.save(entity);
     return toRecord(entity);

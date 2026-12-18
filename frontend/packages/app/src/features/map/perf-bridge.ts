@@ -13,10 +13,11 @@
  * Guarded by `import.meta.env.DEV` at the call-site in MapManagerContext.
  */
 
-import type { Element } from "@opencop/elements";
+import { ELEMENT_STORE_ID, type Element } from "@opencop/elements";
 import {
     Point,
     Symbol,
+    Graphic,
     Polygon,
     Line,
     Circle,
@@ -31,8 +32,7 @@ import {
     getElementKey,
 } from "@opencop/elements";
 import type { MapboxOverlay } from "@deck.gl/mapbox";
-import { primitiveId } from "@opencop/scene";
-import { codec } from "./scene-binding/ref-codec";
+import { codec, primitiveId } from "@opencop/scene";
 import type { ElementStore } from "@opencop/ingest";
 import {
     RESOLUTION_WIDTH_MS,
@@ -265,6 +265,7 @@ export interface HistoricalPerfRegistration {
 export type ElementType =
     | "point"
     | "symbol"
+    | "graphic"
     | "polygon"
     | "line"
     | "circle"
@@ -293,14 +294,14 @@ interface SourceMemory {
 
 // Cycling SIDC codes for visual diversity (friendly/hostile/neutral/unknown)
 const SIDC_CODES = [
-    "10031000001101000000", // friendly ground unit
-    "10061000001101000000", // hostile ground unit
-    "10041000001101000000", // neutral ground unit
-    "10011000001101000000", // unknown ground unit
-    "10031000001101050000", // friendly infantry
-    "10061000001101030000", // hostile armor
-    "10041000001101080000", // neutral vehicle
-    "10031000001101070000", // friendly recon
+    "11031000001211000000", // friendly infantry
+    "11061000001205000000", // hostile armor
+    "11041000001211000000", // neutral infantry
+    "11011000001211000000", // unknown infantry
+    "11031000001303000000", // friendly field artillery
+    "11061000001213000000", // hostile reconnaissance
+    "11031500001202000000", // friendly tank (equipment)
+    "11030100001101000000", // friendly fixed wing (air)
 ];
 
 // ---------------------------------------------------------------------------
@@ -360,6 +361,31 @@ function createSymbol(
         position: nearbyCoord(center, spread),
         sidc,
         size: rand(20, 40),
+        meta: {
+            objectId: uuid.v4(),
+            source: meta.source,
+            stale: meta.stale,
+            displayName: meta.displayName,
+        },
+    });
+}
+
+/**
+ * A tactical graphic with two control points: the first at the spread position, the second
+ * just east of it. Enough for a multipoint code's minimum, and a single-point code draws at
+ * the first. Codes come from `sidcs` (required: graphics have no default catalog here).
+ */
+function createGraphic(
+    center: [number, number],
+    spread: number,
+    index: number,
+    meta: { source: string; stale: number; displayName: string; sidcs?: string[] },
+): Element {
+    if (!meta.sidcs?.length) throw new Error("injectElements: type 'graphic' needs sidcs");
+    const [lng, lat] = nearbyCoord(center, spread);
+    return Graphic.create({
+        sidc: meta.sidcs[index % meta.sidcs.length],
+        controls: [lng, lat, lng + 0.05, lat],
         meta: {
             objectId: uuid.v4(),
             source: meta.source,
@@ -520,6 +546,7 @@ type ElementFactory = (
 const FACTORIES: Record<ElementType, ElementFactory> = {
     point: (c, s, _i, _v, m) => createPoint(c, s, m),
     symbol: (c, s, i, _v, m) => createSymbol(c, s, i, m),
+    graphic: (c, s, i, _v, m) => createGraphic(c, s, i, m),
     polygon: (c, s, _i, v, m) => createPolygon(c, s, v, m),
     line: (c, s, _i, v, m) => createLine(c, s, v, m),
     circle: (c, s, _i, _v, m) => createCircle(c, s, m),
@@ -865,9 +892,9 @@ export function registerPerfBridge(store: ElementStore): void {
 
         /**
          * Binary typed-array memory metrics. The live + historical map now
-         * render through diffable `LayerDataset` specs, which hold `Element`
-         * objects rather than packed binary buffers, so there is no binary
-         * memory to report — these return 0/empty. Retained (rather than
+         * render through `@opencop/scene` primitives, whose GPU tables these
+         * metrics do not instrument, so there is no binary memory to report —
+         * these return 0/empty. Retained (rather than
          * removed) so the cross-branch perf suite, which calls them on every
          * branch, records 0 here instead of erroring on a missing method.
          */
@@ -983,7 +1010,7 @@ export function registerPerfBridge(store: ElementStore): void {
             const result = deck.pickObject({ x, y, radius: 4 });
             const id = result ? primitiveId(result) : undefined;
             const ref = id ? codec.decode(id) : undefined;
-            if (ref?.object.type !== "element") return null;
+            if (ref?.object.type !== ELEMENT_STORE_ID) return null;
 
             const draft = store.getDraft();
             const element =

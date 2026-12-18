@@ -8,6 +8,7 @@ import com.opencop.api.connect.ports.gateway.observability.AccessModeTransitionR
 import com.opencop.api.connect.ports.gateway.observability.integration.IntegrationAvailabilityRecorder;
 import com.opencop.api.connect.ports.gateway.socket.connector.ConnectorProvider;
 import com.opencop.api.connect.ports.gateway.socket.connector.SocketConnector;
+import com.opencop.api.connect.ports.usecase.connection.ConnectionWrites;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.datasource.AccessMode;
@@ -15,6 +16,7 @@ import com.opencop.core.sdk.model.datasource.RuntimeStatus;
 import com.opencop.core.sdk.ports.gateway.api.SourceRuntimeObservationWriter;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorState;
 import com.opencop.core.sdk.ports.gateway.socket.ConnectorStateReason;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -35,9 +37,9 @@ import org.slf4j.LoggerFactory;
  * Manages socket connections in memory.
  *
  * <p>Core owns desired-state orchestration. This class manages the runtime lifecycle of socket
- * connections: start, stop, send, and status observations.
+ * connections: start, stop, send, restart on request, and status observations.
  */
-public final class ConnectionManager {
+public final class ConnectionManager implements ConnectionWrites {
 
   private static final Logger log = LoggerFactory.getLogger(ConnectionManager.class);
 
@@ -198,30 +200,64 @@ public final class ConnectionManager {
   }
 
   /**
-   * Applies a source's desired integration settings to its loaded connector without replacing it:
-   * the behavior plan is swapped when the effective settings differ from those it runs.
+   * Applies a source's desired integration behavior, its settings and extension records, to its
+   * loaded connector without replacing it.
    *
-   * @return whether the plan was swapped
+   * @return whether the connector's behavior changed: its plan was swapped, which happens only when
+   *     its effective settings changed, or its actions took changed extension records
    */
-  public boolean applyDesiredSettings(ConnectorCreationContext creationContext) {
+  public boolean applyDesiredBehavior(ConnectorCreationContext creationContext) {
     Entry entry;
     synchronized (lock) {
       entry = connectorsMap.get(creationContext.sourceId());
     }
     // The swap announces over the network, so it runs outside the manager lock. A connector
     // stopped meanwhile refuses the swap.
-    return entry != null && connectorProvider.applySettings(entry.connector, creationContext);
+    return entry != null && entry.connector.applyBehavior(creationContext);
   }
 
-  public void send(UUID sourceId, byte[] data) throws Exception {
-    final var entry = connectorsMap.get(sourceId);
-    if (entry == null)
-      throw new IllegalArgumentException("Connection " + sourceId + " not loaded.");
+  /**
+   * Pushes map features Core mapped for the connection's upstream. Its access mode governs them: a
+   * connection that may not write is refused, and nothing is written.
+   *
+   * @throws IllegalStateException when the connection is not loaded, or its access mode forbids
+   *     writes
+   * @throws IOException when the write fails
+   */
+  public void push(UUID sourceId, byte[] data) throws IOException {
+    final var entry = loaded(sourceId);
     if (entry.transport == TransportKind.TCP && !entry.access.get().canWrite()) {
       throw new IllegalStateException(
           "Connection " + sourceId + " access mode does not allow outbound writes.");
     }
     entry.connector.send(data);
+  }
+
+  @Override
+  public void send(UUID sourceId, byte[] data) throws IOException {
+    loaded(sourceId).connector.send(data);
+  }
+
+  private Entry loaded(UUID sourceId) {
+    final var entry = connectorsMap.get(sourceId);
+    if (entry == null) {
+      throw new IllegalStateException("Connection " + sourceId + " not loaded.");
+    }
+    return entry;
+  }
+
+  /**
+   * Closes the connection and asks its lifecycle to start it again, as its connector does when it
+   * goes idle. Closed first, the connection no longer holds back what it was writing even when its
+   * lifecycle cannot restart it; reconciliation recovers a connection left closed.
+   */
+  @Override
+  public void restart(UUID sourceId, Throwable reason) {
+    final var entry = connectorsMap.get(sourceId);
+    if (entry != null) {
+      entry.connector.stop();
+      notifyExternal(entry, listener -> listener.onRestartRequested(sourceId, reason));
+    }
   }
 
   /**
@@ -331,6 +367,9 @@ public final class ConnectionManager {
         detachManagerListener(active);
         safeStop(active.connector);
       }
+      // It no longer runs here, as when it is stopped for good; its tasks may run on though no
+      // connector is loaded, as after a failed restart.
+      connectorProvider.release(sourceId);
 
       var status =
           new RuntimeStatus(
@@ -359,13 +398,37 @@ public final class ConnectionManager {
     }
   }
 
-  /** Stop and remove a loaded connection. No-op if missing. */
+  /**
+   * Stops the connection for good on this instance: its connector stops, and what runs for it here
+   * across its connectors is released, its running tasks handed back for whichever instance runs it
+   * next.
+   *
+   * @return whether anything of it was loaded
+   */
   public boolean ensureStopped(UUID id) {
+    return stop(id, true);
+  }
+
+  /**
+   * Stops the connection's connector to start it again at once: what runs for it here across its
+   * connectors, such as its tasks, goes on.
+   *
+   * @return whether anything of it was loaded
+   */
+  public boolean stopToRestart(UUID id) {
+    return stop(id, false);
+  }
+
+  private boolean stop(UUID id, boolean forGood) {
     synchronized (lock) {
       Entry entry = connectorsMap.remove(id);
       var incompatible = incompatibleRuntimes.remove(id);
       var unavailable = unavailableRuntimes.remove(id);
       if (entry == null && incompatible == null && unavailable == null) {
+        // Its tasks may run on though nothing of it is loaded, as after a failed restart.
+        if (forGood) {
+          connectorProvider.release(id);
+        }
         return false;
       }
       if (entry != null) {
@@ -387,11 +450,16 @@ public final class ConnectionManager {
         // Only an unavailable-integration marker remained; nothing ran, so nothing else to stop.
         writeRuntimeObservation(new RuntimeStatus(id, ConnectorState.STOPPED, null, instanceId));
       }
+      // Once the connector is stopped, so an outcome its actions reach while stopping is forgotten
+      // too rather than kept for a connection no longer running here.
+      if (forGood) {
+        connectorProvider.release(id);
+      }
       return true;
     }
   }
 
-  /** Stop and remove a loaded connection. No-op if missing. */
+  /** Stops the connection for good on this instance. No-op if missing. */
   public void remove(UUID id) {
     ensureStopped(id);
   }
@@ -644,9 +712,9 @@ public final class ConnectionManager {
   /**
    * Re-writes RuntimeStatus for every active connection.
    *
-   * <p>Called on the instance heartbeat interval (15s) to keep idle connection observations fresh.
-   * Without this, connections with no message activity would expire after the configured runtime
-   * TTL.
+   * <p>Called on the instance heartbeat interval (15s) to keep idle/non-TAK connection observations
+   * fresh. Without this, connections with no message activity would expire after the configured
+   * runtime TTL.
    */
   public void refreshAllRuntimeStatus() {
     for (Entry entry : connectorsMap.values()) {

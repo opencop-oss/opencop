@@ -139,6 +139,13 @@
         <dependency>
             <groupId>org.jmisb</groupId>
             <artifactId>jmisb-api</artifactId>
+            <exclusions>
+                <!-- Only jmisb's video package uses FFmpeg, and Core never loads it; KLV parsing doesn't need it. -->
+                <exclusion>
+                    <groupId>org.bytedeco</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>
@@ -249,14 +256,6 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
-        <!-- Adds WebP support to javax.imageio (pure Java, no native deps).
-             Without this, ImageIO has no WebP reader and image dimensions can't be extracted. -->
-        <dependency>
-            <groupId>com.twelvemonkeys.imageio</groupId>
-            <artifactId>imageio-webp</artifactId>
-            <version>${imageio-webp.version}</version>
-        </dependency>
-
         <!-- Swagger UI — disabled by default, enabled in local/docker-local profiles -->
         <dependency>
             <groupId>org.springdoc</groupId>
@@ -336,10 +335,60 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>3.6.1</version>
+                <executions>
+                    <execution>
+                        <id>nts-add-source</id>
+                        <phase>generate-sources</phase>
+                        <goals><goal>add-source</goal></goals>
+                        <configuration><sources><source>src/nts-licensing/main/java</source></sources></configuration>
+                    </execution>
+                    <execution>
+                        <id>nts-add-test-source</id>
+                        <phase>generate-test-sources</phase>
+                        <goals><goal>add-test-source</goal></goals>
+                        <configuration><sources><source>src/nts-licensing/test/java</source></sources></configuration>
+                    </execution>
+                    <execution>
+                        <id>nts-add-test-resource</id>
+                        <phase>generate-test-resources</phase>
+                        <goals><goal>add-test-resource</goal></goals>
+                        <configuration><resources><resource><directory>src/nts-licensing/test/resources</directory></resource><resource><directory>src/nts-licensing/dev-resources</directory></resource></resources></configuration>
+                    </execution>
+                </executions>
+            </plugin>
 
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <!-- Core only parses KLV; FFmpeg natives would add LGPL obligations to its image. -->
+                        <id>ban-bytedeco</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>org.bytedeco</exclude>
+                                    </excludes>
+                                    <message>Core must not depend on org.bytedeco (FFmpeg/JavaCPP). Only Connect decodes video.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>
@@ -378,12 +427,32 @@
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
+                <configuration>
+                    <java>
+                        <includes>
+                            <include>src/main/java/**/*.java</include>
+                            <include>src/test/java/**/*.java</include>
+                            <include>src/nts-licensing/*/java/**/*.java</include>
+                            <include>src/nts-licensing/tools/WriteRestrictedLicense.java</include>
+                        </includes>
+                    </java>
+                </configuration>
             </plugin>
 
         </plugins>
     </build>
 
     <profiles>
+        <profile>
+            <id>nts-development</id>
+            <build>
+                <directory>nts-development/target</directory>
+                <resources>
+                    <resource><directory>src/main/resources</directory></resource>
+                    <resource><directory>src/nts-licensing/dev-resources</directory></resource>
+                </resources>
+            </build>
+        </profile>
         <profile>
             <id>environment-integration-tests</id>
             <build>
@@ -410,6 +479,28 @@
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+
+        <!-- Adds the plugin bundle when its module is present. The bundle names the plugins, so
+             this profile stays generic; a tree without the bundle builds with it inactive.
+             Runtime scope keeps core's main code from compiling against any plugin. The bundle
+             versions in lockstep with sdk. -->
+        <profile>
+            <id>bundle</id>
+            <activation>
+                <file>
+                    <exists>${basedir}/../plugins/bundle/pom.xml</exists>
+                </file>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>com.opencop.plugin</groupId>
+                    <artifactId>bundle</artifactId>
+                    <version>${sdk.version}</version>
+                    <type>pom</type>
+                    <scope>runtime</scope>
+                </dependency>
+            </dependencies>
         </profile>
     </profiles>
 

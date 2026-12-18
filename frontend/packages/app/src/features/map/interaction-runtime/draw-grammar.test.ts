@@ -8,12 +8,11 @@
  * and the host contains it. See `~/test/interaction-runtime-harness` for the
  * fixtures.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import Logger from "js-logger";
 import { Line } from "@opencop/elements";
 import { ELEMENT_STORE_ID, type DrawGrammar, type ToolDescriptor } from "@opencop/tools";
-import { getTool, registerTool } from "~/features/contributions/tool-registry";
-import { __resetContributionFailureLog } from "~/features/contributions/contribution-guard";
+
 import { sessionDrawHints } from "./session/derive/draw-hints";
 import { getInteractionState } from "./session/interaction.store";
 import { activate } from "./session/commands";
@@ -25,6 +24,15 @@ import {
     installInteractionRuntimeHarness,
     mapMouse,
 } from "~/test/interaction-runtime-harness";
+import { getTool, registerTool } from "~/test/registries";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 installInteractionRuntimeHarness();
 
@@ -43,7 +51,7 @@ const segmentGrammar: DrawGrammar = {
             }
             existing.geometry.setPos(ev.lngLat, 1);
             draft.setLocked(2);
-            draft.onComplete(existing);
+            draft.finish(existing);
         }),
     ],
     hints: (state) => [{ key: state.phase === "armed" ? "test.start" : "test.end" }],
@@ -52,8 +60,6 @@ const segmentGrammar: DrawGrammar = {
 function segmentTool(grammar: DrawGrammar = segmentGrammar): ToolDescriptor {
     return {
         id: "fixtureSegment",
-        label: "segment",
-        icon: () => null,
         produces: { store: ELEMENT_STORE_ID, type: "line" },
         draw: { grammar },
     };
@@ -67,23 +73,23 @@ afterEach(() => {
 describe("a tool's own draw grammar", () => {
     it("draws end to end: armed, placed, completed into a custody edit", () => {
         const deps = fakeDeps();
-        disposers.push(attachHost(deps.host));
+        disposers.push(attachHost(rt, deps.host));
         registerTool(segmentTool());
         disposers.push(attachPointerArbitration(deps));
 
-        expect(activate("fixtureSegment")).toEqual({ ok: true });
-        expect(sessionDrawHints(getInteractionState().session, getTool)).toEqual([
+        expect(activate(rt, "fixtureSegment")).toEqual({ ok: true });
+        expect(sessionDrawHints(rt, getInteractionState(rt).session, getTool)).toEqual([
             { key: "test.start" },
         ]);
 
         deps.fire("click", mapMouse([0, 0], { x: 0, y: 0 }));
-        expect(getInteractionState().session).toMatchObject({ kind: "draw", locked: 1 });
-        expect(sessionDrawHints(getInteractionState().session, getTool)).toEqual([
+        expect(getInteractionState(rt).session).toMatchObject({ kind: "draw", locked: 1 });
+        expect(sessionDrawHints(rt, getInteractionState(rt).session, getTool)).toEqual([
             { key: "test.end" },
         ]);
 
         deps.fire("click", mapMouse([2, 3], { x: 20, y: 30 }));
-        const session = getInteractionState().session;
+        const session = getInteractionState(rt).session;
         expect(session).toMatchObject({
             kind: "edit",
             custody: true,
@@ -97,25 +103,24 @@ describe("a tool's own draw grammar", () => {
 
     it("places its product whole on immediate placement, through its own `create`", () => {
         const deps = fakeDeps();
-        disposers.push(attachHost(deps.host));
+        disposers.push(attachHost(rt, deps.host));
         registerTool(segmentTool());
 
-        expect(activate("fixtureSegment", { placeAt: [4, 5] })).toEqual({ ok: true });
+        expect(activate(rt, "fixtureSegment", { placeAt: [4, 5] })).toEqual({ ok: true });
 
-        const session = getInteractionState().session;
+        const session = getInteractionState(rt).session;
         expect(session.kind === "edit" && session.product.geometry.getAllPos()).toEqual([4, 5]);
     });
 });
 
 describe("a tool's own draw grammar is contained", () => {
     function withGrammar(grammar: DrawGrammar) {
-        __resetContributionFailureLog();
         const errors: string[] = [];
         vi.spyOn(Logger.get("plugins"), "error").mockImplementation((...args: unknown[]) => {
             errors.push(args.map(String).join(" "));
         });
         const deps = fakeDeps();
-        disposers.push(attachHost(deps.host));
+        disposers.push(attachHost(rt, deps.host));
         registerTool(segmentTool(grammar));
         disposers.push(attachPointerArbitration(deps));
         disposers.push(() => vi.restoreAllMocks());
@@ -133,12 +138,12 @@ describe("a tool's own draw grammar is contained", () => {
             },
         });
 
-        expect(() => activate("fixtureSegment")).not.toThrow();
+        expect(() => activate(rt, "fixtureSegment")).not.toThrow();
         expect(errors.some((e) => e.includes("fixtureSegment"))).toBe(true);
         expect(unsub).toHaveBeenCalled();
 
         deps.fire("click", mapMouse([0, 0], { x: 0, y: 0 }));
-        expect(getInteractionState().session).toMatchObject({ kind: "draw", locked: 0 });
+        expect(getInteractionState(rt).session).toMatchObject({ kind: "draw", locked: 0 });
     });
 
     it("a listener that throws is reported and ends the session; the map survives", () => {
@@ -150,11 +155,11 @@ describe("a tool's own draw grammar is contained", () => {
                 }),
             ],
         });
-        activate("fixtureSegment");
+        activate(rt, "fixtureSegment");
 
         expect(() => deps.fire("click", mapMouse([0, 0], { x: 0, y: 0 }))).not.toThrow();
         expect(errors.some((e) => e.includes("fixtureSegment"))).toBe(true);
-        expect(getInteractionState().session.kind).toBe("idle");
+        expect(getInteractionState(rt).session.kind).toBe("idle");
     });
 
     it("an Enter listener that throws is reported and ends the session, and is released with it", () => {
@@ -165,13 +170,13 @@ describe("a tool's own draw grammar is contained", () => {
             ...segmentGrammar,
             bind: (input, draft) => [...segmentGrammar.bind(input, draft), input.onEnter(onEnter)],
         });
-        activate("fixtureSegment");
+        activate(rt, "fixtureSegment");
 
-        expect(() => deliverSessionEnter()).not.toThrow();
+        expect(() => deliverSessionEnter(rt)).not.toThrow();
         expect(errors.some((e) => e.includes("fixtureSegment"))).toBe(true);
-        expect(getInteractionState().session.kind).toBe("idle");
+        expect(getInteractionState(rt).session.kind).toBe("idle");
 
-        deliverSessionEnter();
+        deliverSessionEnter(rt);
         expect(onEnter).toHaveBeenCalledOnce();
     });
 });

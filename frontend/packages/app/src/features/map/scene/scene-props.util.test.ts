@@ -1,7 +1,7 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { Line } from "@opencop/elements";
 import { TEXT_SIZE } from "@opencop/scene";
@@ -18,9 +18,17 @@ import {
     defaultMapSettings,
     useMapSettingsStore,
 } from "../map-settings.store";
-import { LABEL } from "../scene-binding/elements/element-pipeline.util";
+import { LABEL } from "../scene-binding/label.util";
 import { RenderSink } from "../scene-binding/RenderSink";
 import { readSceneProps } from "./scene-props.util";
+import { testRuntime } from "~/test/host";
+import type { InteractionRuntime } from "~/features/map/interaction-runtime/contract";
+
+/** The runtime this test runs on: its own, fresh per test. */
+let rt: InteractionRuntime;
+beforeEach(() => {
+    rt = testRuntime();
+});
 
 const TERRAIN: TerrainConfig = {
     elevationUrl: "elevation",
@@ -32,7 +40,7 @@ const TERRAIN: TerrainConfig = {
 const playhead = { dataFilterRange: [10, 20] } as unknown as HistoricalDataManager;
 
 function sceneProps(historical: HistoricalDataManager | null = null) {
-    const sink = new RenderSink(new QueryClient());
+    const sink = new RenderSink(new QueryClient(), rt);
     sink.setHistorical(historical);
     return readSceneProps(sink.get());
 }

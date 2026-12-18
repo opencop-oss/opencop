@@ -14,17 +14,19 @@ beforeEach(() => {
     useMapSettingsStore.setState({ ...defaultMapSettings });
 });
 
+const ROW_LABEL = "Minimum Zoom for Text";
+
 describe("TextZoomThresholdControl", () => {
     it("hides the performance warning for the default threshold", () => {
-        render(<TextZoomThresholdControl />);
+        render(<TextZoomThresholdControl label={ROW_LABEL} />);
 
-        expect(screen.getByText(WARNING)).not.toBeVisible();
+        expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
         expect(screen.getByRole("spinbutton", { name: LABEL })).toHaveValue("5");
     });
 
     it("shows the warning and commits immediately when the number input drops below 5", async () => {
         const user = userEvent.setup();
-        render(<TextZoomThresholdControl />);
+        render(<TextZoomThresholdControl label={ROW_LABEL} />);
 
         const input = screen.getByRole("spinbutton", { name: LABEL });
         await user.clear(input);
@@ -37,20 +39,20 @@ describe("TextZoomThresholdControl", () => {
     it("hides the warning again once raised back to 5 or above", async () => {
         useMapSettingsStore.getState().setTextZoomThreshold(3);
         const user = userEvent.setup();
-        render(<TextZoomThresholdControl />);
+        render(<TextZoomThresholdControl label={ROW_LABEL} />);
         expect(screen.getByText(WARNING)).toBeVisible();
 
         const input = screen.getByRole("spinbutton", { name: LABEL });
         await user.clear(input);
         await user.type(input, "5");
 
-        await waitFor(() => expect(screen.getByText(WARNING)).not.toBeVisible());
+        await waitFor(() => expect(screen.queryByText(WARNING)).not.toBeInTheDocument());
         expect(useMapSettingsStore.getState().textZoomThreshold).toBe(5);
     });
 
     it("clamps number-input values to the map's reachable zoom range", async () => {
         const user = userEvent.setup();
-        render(<TextZoomThresholdControl />);
+        render(<TextZoomThresholdControl label={ROW_LABEL} />);
         const input = screen.getByRole("spinbutton", { name: LABEL });
 
         await user.clear(input);
@@ -64,7 +66,7 @@ describe("TextZoomThresholdControl", () => {
 
     it("commits a slider adjustment to the store", async () => {
         const user = userEvent.setup();
-        render(<TextZoomThresholdControl />);
+        render(<TextZoomThresholdControl label={ROW_LABEL} />);
 
         // The slider machine only handles arrow keys once it has processed a
         // `FOCUS` event, so tab onto the thumb rather than calling `.focus()`

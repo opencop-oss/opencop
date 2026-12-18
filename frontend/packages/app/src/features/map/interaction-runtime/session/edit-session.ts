@@ -17,12 +17,13 @@
 import { assertNever } from "assert-never";
 import { MercatorCoordinate, type MapMouseEvent } from "maplibre-gl";
 import type { DraftObject } from "@opencop/elements";
-import type { ControlPoint, EditModel } from "@opencop/tools";
+import type { ControlPoint, EditModel, HitTolerance } from "@opencop/tools";
 import type { InputSubscription, InteractionSources } from "../contract";
 import { setEditSub } from "./commands";
 import { emptySub } from "./interaction.store";
 import { captureOriginalPositions } from "./custody";
 import { hitControlPoint } from "@opencop/tools";
+import type { RuntimeState } from "../state";
 
 /** What the interpreter needs from its binder. */
 export interface EditSessionHost {
@@ -38,8 +39,8 @@ type DragTarget =
     | { kind: "boundary" }
     | { kind: "translate"; last: [number, number] };
 
-/** Host grab tolerance, in screen pixels — passed to every model's `hitTest`. */
-const DRAG_TOLERANCE_PX = 15;
+/** The host's hit tolerances, in screen pixels — passed to every model's `hitTest`. */
+const HIT_TOLERANCE: HitTolerance = { grabPx: 15, pointBodyPx: 20 };
 
 /** Default whole-draft translate: incremental Mercator-offset drag math. */
 function defaultTranslate(draft: DraftObject, from: [number, number], to: [number, number]): void {
@@ -52,7 +53,11 @@ function defaultTranslate(draft: DraftObject, from: [number, number], to: [numbe
  * Bind the interpreter for one EDIT session, with or without custody.
  * Returns the subscriptions for the binder to dispose.
  */
-export function bindEditSession(model: EditModel, host: EditSessionHost): InputSubscription[] {
+export function bindEditSession(
+    rt: RuntimeState,
+    model: EditModel,
+    host: EditSessionHost,
+): InputSubscription[] {
     const { sources } = host;
     let drag: DragTarget | null = null;
 
@@ -65,7 +70,7 @@ export function bindEditSession(model: EditModel, host: EditSessionHost): InputS
         const screen = project(lngLat);
         if (!screen) return { draft, intent: { kind: "none" as const } };
         if (model.hitTest) {
-            const intent = model.hitTest(draft, screen, lngLat, project, DRAG_TOLERANCE_PX);
+            const intent = model.hitTest(draft, screen, lngLat, project, HIT_TOLERANCE);
             // A model that never moves its product as a whole ignores its body.
             return {
                 draft,
@@ -76,7 +81,7 @@ export function bindEditSession(model: EditModel, host: EditSessionHost): InputS
             };
         }
         // Default: the nearest control point within the host tolerance, else nothing.
-        const cp = hitControlPoint(model.controlPoints(draft), screen, project, DRAG_TOLERANCE_PX);
+        const cp = hitControlPoint(model.controlPoints(draft), screen, project, HIT_TOLERANCE);
         return {
             draft,
             intent: cp ? { kind: "handle" as const, controlPoint: cp } : { kind: "none" as const },
@@ -110,7 +115,7 @@ export function bindEditSession(model: EditModel, host: EditSessionHost): InputS
 
         // Not dragging — resolve the hotspot for the cursor derivation.
         const { intent } = resolveIntent(ev);
-        setEditSub({
+        setEditSub(rt, {
             hotspot:
                 intent.kind === "handle"
                     ? "handle"
@@ -135,15 +140,15 @@ export function bindEditSession(model: EditModel, host: EditSessionHost): InputS
                     controlPoint: intent.controlPoint,
                     snapshot: captureOriginalPositions(draft),
                 };
-                setEditSub({ hotspot: "handle", dragging: "handle" });
+                setEditSub(rt, { hotspot: "handle", dragging: "handle" });
                 break;
             case "boundary":
                 drag = { kind: "boundary" };
-                setEditSub({ hotspot: "boundary", dragging: "boundary" });
+                setEditSub(rt, { hotspot: "boundary", dragging: "boundary" });
                 break;
             case "body":
                 drag = { kind: "translate", last: ev.lngLat.toArray() as [number, number] };
-                setEditSub({ hotspot: "body", dragging: "translate" });
+                setEditSub(rt, { hotspot: "body", dragging: "translate" });
                 break;
             case "none":
                 break;
@@ -155,7 +160,7 @@ export function bindEditSession(model: EditModel, host: EditSessionHost): InputS
     const release = () => {
         if (!drag) return;
         drag = null;
-        setEditSub(emptySub());
+        setEditSub(rt, emptySub());
     };
 
     return [

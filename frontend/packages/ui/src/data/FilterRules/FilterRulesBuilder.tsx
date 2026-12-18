@@ -43,6 +43,9 @@ import { useFilterFields } from "./FilterFieldsContext";
 import { summarizePredicate } from "./predicate-summary.util";
 import { PredicateRow } from "./PredicateRow";
 import { CombinatorSelect } from "./CombinatorSelect";
+import { PanelField } from "../../forms/PanelField.tsx";
+import { panelLabelProps } from "../../forms/panel-field.const.ts";
+import { overlayOf } from "../../overlays/overlay-focus.util.ts";
 
 /** The part of a form the builder reads and writes: its draft lives under `filter`. */
 export type FilterRulesFormValues = { filter: FilterDraft };
@@ -187,6 +190,13 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
             const rowEl = rowElementsRef.current.get(expandedId);
             if (!rowEl || rowEl.contains(target)) return;
             if (target instanceof Element && target.closest("[data-oc-combobox-portal]")) return;
+            // A dialog or listbox a row's value editor opened is portaled outside the row too,
+            // and a dialog's backdrop and positioner carry no role, only its scope. One that
+            // holds the whole builder is not the row's, so it still collapses.
+            const overlay =
+                overlayOf(target) ??
+                (target instanceof Element ? target.closest('[data-scope="dialog"]') : null);
+            if (overlay && !overlay.contains(rowEl)) return;
             // The add-condition button re-points expandedId itself; collapsing here
             // reflows the scroller mid-click and can drop the click entirely.
             if (target instanceof Element && target.closest("[data-filter-add-condition]")) return;
@@ -197,18 +207,21 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
     }, [expandedId]);
 
     return (
-        <VStack align="left" pointerEvents="auto" w="full" h="full" margin="0">
-            <HStack w="full" justify="space-between" pt="2" pb="2" px="2">
+        <VStack align="left" gap="1" pointerEvents="auto" w="full" h="full" margin="0">
+            <PanelField label={t("ui:filter.match")} inset={false}>
                 <CombinatorSelect
                     value={combinator.field.value}
                     onChange={combinator.field.onChange}
                     disabled={combinatorLocked}
                     describedBy={combinatorLocked ? combinatorLockedId : undefined}
                 />
+            </PanelField>
+            {/* The list below pads itself by 1 for its hover glow; this matches it above. */}
+            <HStack w="full" justify="space-between" mt="1">
+                <Text {...panelLabelProps}>{t("ui:filter.conditions")}</Text>
                 <Button
-                    size="xs"
-                    variant="solid"
-                    colorPalette="brand"
+                    variant="panelText"
+                    size="panelText"
                     data-filter-add-condition
                     disabled={fields.length === 20}
                     onClick={() => {
@@ -221,14 +234,14 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
                         pendingScrollIdRef.current = predicate.id;
                     }}
                 >
-                    <FaPlus />
-                    {t("filter.addCondition")}
+                    <FaPlus size={10} />
+                    {t("ui:filter.addCondition")}
                 </Button>
             </HStack>
             {/* Locked and needing Any at once gets one message: "switch to Any" alone would
                 ask for what the locked control refuses. */}
             {isUnsavable && (
-                <HStack px="2" pb="1" gap="2" align="start">
+                <HStack px="0.5" pb="1" gap="2" align="start">
                     <Box color="fg.error" flexShrink={0} mt="0.5">
                         <FaTriangleExclamation />
                     </Box>
@@ -239,20 +252,20 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
                         color="fg.error"
                     >
                         {combinatorLocked
-                            ? t("filter.conditionNeedsAnyLocked")
-                            : t("filter.conditionNeedsAny")}
+                            ? t("ui:filter.conditionNeedsAnyLocked")
+                            : t("ui:filter.conditionNeedsAny")}
                     </Text>
                 </HStack>
             )}
             {combinatorLocked && !isUnsavable && (
-                <HStack px="2" pb="1" gap="2" align="start">
+                <HStack px="0.5" pb="1" gap="2" align="start">
                     <Text id={combinatorLockedId} fontSize="xs" color="fg.muted">
-                        {t("filter.combinatorLocked")}
+                        {t("ui:filter.combinatorLocked")}
                     </Text>
                 </HStack>
             )}
             {notices.map((key) => (
-                <HStack key={key} px="2" pb="1" gap="2" align="start">
+                <HStack key={key} px="0.5" pb="1" gap="2" align="start">
                     <Text fontSize="xs" color="fg.muted">
                         {t(key as never)}
                     </Text>
@@ -262,7 +275,7 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
                 this scroll container's own edge clips it — otherwise only the
                 gap between rows shows the glow; the top/bottom/side edges of
                 the list don't. */}
-            <VStack overflowY="auto" w="full" h="full" gap="2" p="2">
+            <VStack overflowY="auto" w="full" h="full" gap="1" p="1">
                 {fields.map((field, index) => (
                     <Box
                         // Combobox's fail to update value text on localization change.
@@ -323,7 +336,7 @@ export function FilterRulesBuilder<T extends FilterRulesFormValues>({
                 {fields.length === 0 && (
                     <Center w="full" h="full">
                         <Text fontSize="xs" color="fg.muted">
-                            {t("filter.noConditions")}
+                            {t("ui:filter.noConditions")}
                         </Text>
                     </Center>
                 )}

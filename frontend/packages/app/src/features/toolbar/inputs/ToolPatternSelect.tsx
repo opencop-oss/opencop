@@ -5,7 +5,7 @@ import { Flex } from "@chakra-ui/react";
 import { LuCheck } from "react-icons/lu";
 import { type ReactElement } from "react";
 import type { PatternStyleSpec } from "../specs";
-import { useStyleValue, createStyleChangeHandler } from "../tool.hooks";
+import { useStyleValue, useStyleChangeHandler } from "../tool.hooks";
 
 // SVG dash patterns for each stroke pattern type.
 const PATTERN_DASHES: Record<string, string> = {
@@ -17,13 +17,13 @@ const PATTERN_DASHES: Record<string, string> = {
 
 export function ToolPatternSelect({
     spec,
-    toolKey,
+    elementType,
 }: {
     spec: PatternStyleSpec;
-    toolKey: string;
+    elementType: string;
 }): ReactElement {
-    const current = useStyleValue(toolKey, spec.label, spec.input.defaultValue);
-    const onChange = createStyleChangeHandler(spec.input, toolKey, spec.label);
+    const current = useStyleValue(elementType, spec.label, spec.input.defaultValue);
+    const onChange = useStyleChangeHandler(spec.input, elementType, spec.label);
 
     return (
         <Flex direction="column" gap="0" py="1" minW="140px">

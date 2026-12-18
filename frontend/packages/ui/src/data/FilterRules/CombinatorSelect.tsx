@@ -24,8 +24,8 @@ export function CombinatorSelect({
 
     const options = useMemo(
         () => [
-            { label: t("filter.all"), value: "ALL" },
-            { label: t("filter.any"), value: "ANY" },
+            { label: t("ui:filter.all"), value: "ALL" },
+            { label: t("ui:filter.any"), value: "ANY" },
         ],
         [t],
     );
@@ -34,7 +34,7 @@ export function CombinatorSelect({
         <SegmentGroup.Root
             value={value}
             disabled={disabled}
-            aria-label={t("filter.combinatorPlaceholder")}
+            aria-label={t("ui:filter.match")}
             aria-describedby={describedBy}
             onValueChange={
                 onChange

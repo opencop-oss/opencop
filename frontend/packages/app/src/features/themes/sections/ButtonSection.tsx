@@ -6,11 +6,7 @@ import { TbEdit, TbTrash, TbPlus } from "react-icons/tb";
 import { FaPlay, FaPlus, FaStop, FaSync, FaTrash } from "react-icons/fa";
 import { ThemesSection } from "../ThemesSection";
 import { ExampleSection } from "../ExampleSection";
-import {
-    GlassButton as CustomButton,
-    ActionButton,
-    IconButton as CustomIconButton,
-} from "@opencop/ui";
+import { GlassButton as CustomButton, ActionButton, OcIconButton } from "@opencop/ui";
 
 export function ButtonSection() {
     return (
@@ -400,23 +396,23 @@ export function ButtonSection() {
 
                 <ExampleSection
                     label="IconButton (styled)"
-                    code={`import { IconButton } from "@opencop/ui";
+                    code={`import { OcIconButton } from "@opencop/ui";
 import { TbEdit, TbTrash, TbPlus } from "react-icons/tb";
 
-<IconButton size="sm"><TbEdit /></IconButton>
-<IconButton size="md"><TbTrash /></IconButton>
-<IconButton size="lg"><TbPlus /></IconButton>`}
+<OcIconButton size="sm"><TbEdit /></OcIconButton>
+<OcIconButton size="md"><TbTrash /></OcIconButton>
+<OcIconButton size="lg"><TbPlus /></OcIconButton>`}
                 >
                     <HStack gap="4" align="center">
-                        <CustomIconButton size="sm">
+                        <OcIconButton size="sm">
                             <TbEdit />
-                        </CustomIconButton>
-                        <CustomIconButton size="md">
+                        </OcIconButton>
+                        <OcIconButton size="md">
                             <TbTrash />
-                        </CustomIconButton>
-                        <CustomIconButton size="lg">
+                        </OcIconButton>
+                        <OcIconButton size="lg">
                             <TbPlus />
-                        </CustomIconButton>
+                        </OcIconButton>
                     </HStack>
                 </ExampleSection>
             </VStack>

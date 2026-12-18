@@ -136,6 +136,59 @@ describe("integration text", () => {
         );
     });
 
+    describe("an integration's own namespace", () => {
+        const ACME_ID = "0d1f6c2e-acme-4b1e-9d5a-test00000001";
+        const ACME = `integrations.${ACME_ID}`;
+        const ACME_NS = `integration-${ACME_ID}`;
+        const NATIVE_NS = "integration-5b96caf4-20dd-4a8a-8f1b-09fb594265be";
+
+        afterEach(() => {
+            for (const ns of [ACME_NS, NATIVE_NS])
+                for (const lng of ["en", "fr"]) i18n.removeResourceBundle(lng, ns);
+        });
+
+        function register(ns: string, fr: object) {
+            i18n.addResourceBundle("en", ns, {});
+            i18n.addResourceBundle("fr", ns, fr);
+        }
+
+        it("translates from the namespace named after the integration in the key", async () => {
+            register(ACME_NS, { integrations: { [ACME_ID]: { name: "Acmé" } } });
+            await i18n.changeLanguage("fr");
+
+            expect(integrationText("Acme", `${ACME}.name`, i18n.t)).toBe("Acmé");
+        });
+
+        it("reads the integration's namespace before the host's bundle", async () => {
+            register(NATIVE_NS, {
+                integrations: {
+                    "5b96caf4-20dd-4a8a-8f1b-09fb594265be": { name: "Natif (catalogue)" },
+                },
+            });
+            await i18n.changeLanguage("fr");
+
+            expect(
+                integrationDisplayName({ name: "Native", nameKey: `${NATIVE}.name` }, i18n.t),
+            ).toBe("Natif (catalogue)");
+        });
+
+        it("falls back to the host's bundle for a key the namespace lacks", async () => {
+            register(NATIVE_NS, {
+                integrations: {
+                    "5b96caf4-20dd-4a8a-8f1b-09fb594265be": { name: "Natif (catalogue)" },
+                },
+            });
+            await i18n.changeLanguage("fr");
+
+            expect(
+                extractorDisplayLabel(
+                    { label: "Plain TCP", labelKey: `${PLAIN_TCP}.label` },
+                    i18n.t,
+                ),
+            ).toBe("TCP simple");
+        });
+    });
+
     // i18n:extract never sees these keys, so nothing else catches a missing one.
     it("has the same integration keys in fr and tw", () => {
         expect(fr.integrations).toBeDefined();

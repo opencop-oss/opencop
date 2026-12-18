@@ -79,8 +79,8 @@ export function ImportLayerFileDialog({ layerId, isOpen, onClose }: ImportLayerF
             title={t("adminLayers.title")}
             secondaryText={t("adminActions.importFile")}
             onSubmit={handleSubmit}
-            submitLabel={t("common.import")}
-            cancelLabel={t("common.cancel")}
+            submitLabel={t("common:import")}
+            cancelLabel={t("common:cancel")}
             isSubmitting={isSubmitting}
             size="sm"
         >

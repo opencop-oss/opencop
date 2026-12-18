@@ -8,6 +8,7 @@ import { userQueries } from "../users/users.queries";
 import { dataSourceMutations, dataSourceQueries } from "./data-sources.queries";
 
 type SuccessHandler = (data: unknown, variables: unknown) => void;
+type SettledHandler = (data: unknown, error: unknown, variables: unknown) => Promise<unknown>;
 
 const mySource = (overrides: Partial<MyDataSource>): MyDataSource => ({
     role: "VIEWER",
@@ -23,6 +24,34 @@ const mySource = (overrides: Partial<MyDataSource>): MyDataSource => ({
 });
 
 describe("data source relationship mutation cache coherence", () => {
+    it("refreshes the record and lists after a settings save even when it fails", async () => {
+        const queryClient = new QueryClient();
+        const detailKey = dataSourceQueries.detail("source-1").queryKey;
+        const listKey = dataSourceQueries.myList().queryKey;
+        queryClient.setQueryData(detailKey, {
+            id: "source-1",
+            name: "Source",
+            state: "CONNECTED",
+            access: "R",
+            transportType: "TCP",
+            defaultVisible: true,
+        });
+        queryClient.setQueryData(listKey, []);
+        const mutation = dataSourceMutations.configureSettings(queryClient);
+
+        // An error doesn't prove nothing committed, so the outcome is read back either way.
+        await (
+            mutation.onSettled as (
+                data: unknown,
+                error: unknown,
+                variables: unknown,
+            ) => Promise<unknown>
+        )(undefined, new Error("network"), { id: "source-1", change: { settings: null } });
+
+        expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+        expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    });
+
     it("does not automatically retry a panel-scoped connection detail request", () => {
         expect(dataSourceQueries.detail("source-1").retry).toBe(false);
     });
@@ -61,7 +90,7 @@ describe("data source relationship mutation cache coherence", () => {
         },
     );
 
-    it("update invalidates source lists, opened detail, and assigned-source summaries", () => {
+    it("edit invalidates source lists, opened detail, and assigned-source summaries", () => {
         const queryClient = new QueryClient();
         const activeAdminListKey = dataSourceQueries.adminList().queryKey;
         const archivedMyListKey = dataSourceQueries.myList(true).queryKey;
@@ -77,11 +106,11 @@ describe("data source relationship mutation cache coherence", () => {
         ]) {
             queryClient.setQueryData(key, []);
         }
-        const mutation = dataSourceMutations.update(queryClient);
+        const mutation = dataSourceMutations.edit(queryClient);
 
-        (mutation.onSuccess as SuccessHandler)(undefined, {
+        void (mutation.onSettled as SettledHandler)(undefined, null, {
             id: "source-1",
-            data: { access: "RW" },
+            metadata: { name: "New name" },
         });
 
         for (const key of [
@@ -95,7 +124,7 @@ describe("data source relationship mutation cache coherence", () => {
         }
     });
 
-    it("update clears the cached editor/time rather than leaving the previous ones in place", () => {
+    it("edit clears the cached editor/time rather than leaving the previous ones in place", () => {
         // If the background invalidation's refetch then fails, `invalidateQueries` keeps whatever
         // is in the cache at that point — so this asserts the patch itself already cleared the
         // stale pair, not just that a refetch was requested.
@@ -111,11 +140,11 @@ describe("data source relationship mutation cache coherence", () => {
             updatedAt: "2026-01-01T00:00:00Z",
             updatedBy: "previous-editor",
         });
-        const mutation = dataSourceMutations.update(queryClient);
+        const mutation = dataSourceMutations.edit(queryClient);
 
         (mutation.onSuccess as SuccessHandler)(undefined, {
             id: "source-1",
-            data: { name: "New name" },
+            metadata: { name: "New name" },
         });
 
         expect(queryClient.getQueryData(detailKey)).toMatchObject({
@@ -125,7 +154,7 @@ describe("data source relationship mutation cache coherence", () => {
         });
     });
 
-    it("update clears the previous editor/time on the cached My Sources row too", () => {
+    it("edit clears the previous editor/time on the cached My Sources row too", () => {
         const queryClient = new QueryClient();
         const myListKey = dataSourceQueries.myList().queryKey;
         queryClient.setQueryData(myListKey, [
@@ -142,11 +171,11 @@ describe("data source relationship mutation cache coherence", () => {
                 updatedBy: "other-editor",
             }),
         ]);
-        const mutation = dataSourceMutations.update(queryClient);
+        const mutation = dataSourceMutations.edit(queryClient);
 
         (mutation.onSuccess as SuccessHandler)(undefined, {
             id: "source-1",
-            data: { name: "New name" },
+            metadata: { name: "New name" },
         });
 
         expect(queryClient.getQueryData(myListKey)).toMatchObject([

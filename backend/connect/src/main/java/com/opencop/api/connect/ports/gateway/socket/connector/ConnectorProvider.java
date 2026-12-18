@@ -4,6 +4,7 @@
 package com.opencop.api.connect.ports.gateway.socket.connector;
 
 import com.opencop.api.connect.business.connector.ConnectorCreationContext;
+import java.util.UUID;
 
 /** Builds the socket connector a connection runs on, once this runtime can run it. */
 public interface ConnectorProvider {
@@ -15,15 +16,15 @@ public interface ConnectorProvider {
   boolean canRun(ConnectorCreationContext context);
 
   /**
-   * Creates the connector of the connection's transport, composed with its integration behavior.
+   * Creates the connector of the connection's transport, composed with its integration behavior,
+   * which {@link SocketConnector#applyBehavior} keeps in line with the connection.
    */
   SocketConnector create(ConnectorCreationContext context);
 
   /**
-   * Swaps the behavior plan of a running connector when the connection's effective integration
-   * settings changed, keeping its socket open.
-   *
-   * @return whether the plan was swapped
+   * Releases what this runtime keeps for a connection across its connectors, its running tasks
+   * among them, once it stopped running here: stopped, deleted, taken over elsewhere or found
+   * incompatible. Not called when a connector is replaced to restart or recover the connection.
    */
-  boolean applySettings(SocketConnector connector, ConnectorCreationContext context);
+  void release(UUID sourceId);
 }

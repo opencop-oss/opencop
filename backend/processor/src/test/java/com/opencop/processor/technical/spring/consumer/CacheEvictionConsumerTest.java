@@ -44,52 +44,53 @@ class CacheEvictionConsumerTest {
 
   @Test
   void evictFromDlt_whenPersistFailure_evictsObjectUsingEventTimestamp() {
-    var record = dltRecord("some postgres error", payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
+    var consumerRecord =
+        dltRecord("some postgres error", payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
 
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
 
     verify(cacheGateway).evictObject(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS);
   }
 
   @Test
   void evictFromDlt_whenNoTimestampz_skipsEviction() {
-    var record = dltRecord("some postgres error", payloadNoTimestamp(SOURCE_ID, OBJECT_ID));
+    var consumerRecord = dltRecord("some postgres error", payloadNoTimestamp(SOURCE_ID, OBJECT_ID));
 
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
 
     verify(cacheGateway, never()).evictObject(any(), any(), anyLong());
   }
 
   @Test
   void evictFromDlt_whenTrueDuplicate_doesNotEvict() {
-    var record =
+    var consumerRecord =
         dltRecord(
             "ON CONFLICT DO UPDATE command cannot affect row a second time",
             payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
 
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
 
     verify(cacheGateway, never()).evictObject(any(), any(), anyLong());
   }
 
   @Test
   void evictFromDlt_whenNonPersistStage_doesNotEvict() {
-    var record =
+    var consumerRecord =
         new ConsumerRecord<String, byte[]>(
             DLT_TOPIC, 0, 0L, null, payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
-    header(record, DeadLetterHeaders.STAGE, "REAL_TIME");
+    header(consumerRecord, DeadLetterHeaders.STAGE, "REAL_TIME");
 
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
 
     verify(cacheGateway, never()).evictObject(any(), any(), anyLong());
   }
 
   @Test
   void evictFromDlt_whenNullValue_doesNotEvict() {
-    var record = new ConsumerRecord<String, byte[]>(DLT_TOPIC, 0, 0L, null, null);
-    header(record, DeadLetterHeaders.STAGE, "PERSIST");
+    var consumerRecord = new ConsumerRecord<String, byte[]>(DLT_TOPIC, 0, 0L, null, null);
+    header(consumerRecord, DeadLetterHeaders.STAGE, "PERSIST");
 
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
 
     verify(cacheGateway, never()).evictObject(any(), any(), anyLong());
   }
@@ -99,23 +100,23 @@ class CacheEvictionConsumerTest {
     doThrow(new RuntimeException("redis down"))
         .when(cacheGateway)
         .evictObject(any(), any(), anyLong());
-    var record = dltRecord("some error", payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
+    var consumerRecord = dltRecord("some error", payload(SOURCE_ID, OBJECT_ID, EVENT_TIME_MS));
 
     // must not throw — rethrow would cause Kafka to retry the DLT record indefinitely
-    consumer.evictFromDlt(record);
+    consumer.evictFromDlt(consumerRecord);
   }
 
   // --- Helpers ---
 
   private ConsumerRecord<String, byte[]> dltRecord(String exceptionMessage, byte[] value) {
-    var record = new ConsumerRecord<String, byte[]>(DLT_TOPIC, 0, 0L, null, value);
-    header(record, DeadLetterHeaders.STAGE, "PERSIST");
-    header(record, KafkaHeaders.DLT_EXCEPTION_MESSAGE, exceptionMessage);
-    return record;
+    var consumerRecord = new ConsumerRecord<String, byte[]>(DLT_TOPIC, 0, 0L, null, value);
+    header(consumerRecord, DeadLetterHeaders.STAGE, "PERSIST");
+    header(consumerRecord, KafkaHeaders.DLT_EXCEPTION_MESSAGE, exceptionMessage);
+    return consumerRecord;
   }
 
-  private static void header(ConsumerRecord<?, ?> record, String name, String value) {
-    record.headers().add(new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8)));
+  private static void header(ConsumerRecord<?, ?> consumerRecord, String name, String value) {
+    consumerRecord.headers().add(new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8)));
   }
 
   private byte[] payload(UUID sourceId, String objectId, long eventTimeMs) {

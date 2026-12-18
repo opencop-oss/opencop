@@ -309,6 +309,7 @@ class GeoDirectoryRepairNativeLifecycleIT {
                 "--spring.main.banner-mode=off",
                 "--spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
                 "--redis.mode=" + mode,
+                "--opencop.leadership.role=websocket",
                 "--redis.host=" + fixture.seedHost(),
                 "--redis.port=" + fixture.seedPort(),
                 "--redis.ssl=false",
@@ -461,8 +462,9 @@ class GeoDirectoryRepairNativeLifecycleIT {
             case SCAN -> "SCANNING";
             case SADD -> "REGISTERING";
           };
+      var expectedLevel = "CANCELLED".equals(outcome) ? Level.INFO : Level.WARN;
       assertThat(logs.list)
-          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .filteredOn(event -> event.getLevel() == expectedLevel)
           .anySatisfy(
               event -> {
                 assertThat(event.getFormattedMessage())

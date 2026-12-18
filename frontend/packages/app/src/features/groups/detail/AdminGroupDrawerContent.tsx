@@ -5,8 +5,8 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { FaLayerGroup, FaPencilAlt, FaTrash } from "react-icons/fa";
 import { TbUserFilled, TbUsers } from "react-icons/tb";
-import { DetailTable, DrawerSideNavLayout } from "@opencop/ui";
-import type { DrawerSideNavSection } from "@opencop/ui";
+import { DrawerSideNavLayout, FieldGroups } from "@opencop/ui";
+import type { DetailTableRow, DrawerSideNavSection } from "@opencop/ui";
 import { DrawerToolbarButton } from "~/features/drawers/DrawerToolbarButton";
 import { createOverviewSection } from "~/features/drawers/relation-section.util";
 import { useViewMode } from "~/features/drawers/use-view-mode.hook";
@@ -30,13 +30,15 @@ export function AdminGroupDrawerContent({
     const { mode, toView, toEdit } = useViewMode();
     const editing = mode === "edit";
 
-    const rows = [
+    const details: DetailTableRow[] = [
         { key: "name", label: t("adminGroups.name"), value: group.name },
         {
             key: "description",
             label: t("adminGroups.description"),
             value: group.description ?? "-",
         },
+    ];
+    const activity: DetailTableRow[] = [
         {
             key: "createdAt",
             label: t("adminGroups.createdAt"),
@@ -44,7 +46,14 @@ export function AdminGroupDrawerContent({
         },
     ];
 
-    const essentials = <DetailTable rows={rows} compact />;
+    const essentials = (
+        <FieldGroups
+            groups={[
+                { key: "details", title: t("drawerSections.group.details"), rows: details },
+                { key: "activity", title: t("drawerSections.group.activity"), rows: activity },
+            ]}
+        />
+    );
 
     const sections: DrawerSideNavSection[] = [
         createOverviewSection(t, essentials, t("drawerSections.entity.userGroup")),

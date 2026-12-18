@@ -43,8 +43,8 @@ export function useMapbarSync() {
 
     // Starting a custody draw dismisses any open panel — the draw owns the
     // map surface, panels would compete for focus / clicks, and its completion
-    // pins the events panel anyway. A custody-less draw (a measurement, a
-    // watchbox polygon) leaves the panels alone: nothing it does competes.
+    // pins the events panel anyway. A custody-less draw (a measurement, say)
+    // leaves the panels alone: nothing it does competes.
     useEffect(() => {
         if (isDrawing) closePanel();
     }, [isDrawing, closePanel]);
@@ -61,8 +61,8 @@ export function useMapbar(): MapbarContextType {
     // Both custody rules: a custody draw suppresses the events panel's
     // auto-open (its product is not selected until it completes); a custody
     // edit pins the panel open (Save/Cancel live there). A custody-less
-    // session (a measurement, a lasso, a watchbox polygon) does neither — its
-    // own panel, if any, opens itself.
+    // session (a measurement, a lasso) does neither — its own panel, if any,
+    // opens itself.
     const isDrawing = useIsDrawing();
     const isEditing = useIsEditing();
     const sidebarPanel = useMapbarStore((s) => s.sidebarPanel);

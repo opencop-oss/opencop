@@ -1,34 +1,27 @@
 // Copyright 2026 NexTech Solutions LLC
 // SPDX-License-Identifier: Apache-2.0
 
-import {
-    Box,
-    Float,
-    Flex,
-    HStack,
-    Icon,
-    IconButton,
-    Spinner,
-    Text,
-    VStack,
-} from "@chakra-ui/react";
+import { Box, HStack, Icon, Spinner } from "@chakra-ui/react";
 import { useCallback, useMemo, useState, type MouseEvent } from "react";
-import { FaEye, FaEyeSlash, FaGlobe, FaTriangleExclamation } from "react-icons/fa6";
-import { ROW_CHEVRON_SIZE, ROW_ICON_BUTTON_SIZE, SourceActionsMenu } from "./SourceActionsMenu";
+import { FaList, FaTriangleExclamation } from "react-icons/fa6";
+import { TextVisibilityIcon } from "./TextVisibilityIcon";
 import { useTranslation } from "react-i18next";
 import { useSpinDelay } from "spin-delay";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { TacticalText, Tooltip } from "@opencop/ui";
+import { PanelCard, OcTooltip, VisibilityToggle } from "@opencop/ui";
 import { layerQueries } from "~/features/layers/layers.queries";
 import { dataSourceQueries } from "~/features/data-sources/data-sources.queries";
 import { SourceElementList } from "./SourceElementList";
+import { ObjectGroupFilterRow } from "./ObjectGroupFilterRow";
 import type { AccessScope } from "@opencop/api";
-import { TbChevronDown, TbPinFilled, TbStack2, TbServer } from "react-icons/tb";
+import { TbPin, TbPinFilled, TbStack2, TbServer } from "react-icons/tb";
 import { useFilterPanelActions } from "./filter-panel.actions";
-import { useSourceCount, useSourceState } from "@opencop/ingest";
+import { useObjectGroups, useSourceCount, useSourceState } from "@opencop/ingest";
 import { useFilterPanelStore } from "./filter-panel.store";
 import { dataSourceMatchesSearch, isOffered } from "./panel-exclusion.util";
 import { usePanelExcludedIds } from "./use-panel-excluded-ids.hook";
+import { GlobalScopeBadge } from "./GlobalScopeBadge";
+import { matchesSearch } from "@opencop/utils";
 
 type SourceKind = "layer" | "dataSource";
 
@@ -69,6 +62,7 @@ export function SourceFilter({
     const showSpinner = useSpinDelay(syncing, { delay: 0, minDuration: 500, ssr: false });
     const [isExpanded, setIsExpanded] = useState(false);
     const [nestedToggled, setNestedToggled] = useState<boolean | null>(null);
+    const [groupsOpen, setGroupsOpen] = useState(false);
     const excludedSet = usePanelExcludedIds();
 
     // Nested rows come from the unfiltered layer lookup, so a source outside `myList` can't be
@@ -89,11 +83,20 @@ export function SourceFilter({
     );
     const hasNested = kind === "layer" && nestedDataSources.length > 0;
 
-    const lowerSearch = searchTerm.toLowerCase();
-    const matchingNested = lowerSearch
-        ? nestedDataSources.filter((ds) => dataSourceMatchesSearch(ds, lowerSearch))
+    // A data source's Object Groups, listed under it. A layer is sent none and a hidden source
+    // holds none, so neither shows a chevron.
+    const { groups: objectGroups } = useObjectGroups(sourceId);
+    const hasGroups = kind === "dataSource" && visible && objectGroups.length > 0;
+
+    // The list closes with its chevron, so a source that is shown again does not reopen it. This
+    // adjusts state while rendering (React's pattern for state that follows a derived value).
+    if (!hasGroups && groupsOpen) setGroupsOpen(false);
+
+    const searching = searchTerm.trim() !== "";
+    const matchingNested = searching
+        ? nestedDataSources.filter((ds) => dataSourceMatchesSearch(ds, searchTerm))
         : [];
-    const layerNameMatches = lowerSearch !== "" && sourceName.toLowerCase().includes(lowerSearch);
+    const layerNameMatches = searching && matchesSearch(sourceName, searchTerm);
     // A layer matched only through its data sources lists just the matching ones.
     const shownNested =
         matchingNested.length > 0 && !layerNameMatches ? matchingNested : nestedDataSources;
@@ -111,7 +114,8 @@ export function SourceFilter({
     const showLabel = t(kind === "layer" ? "filters.showLayer" : "filters.showDataSource");
     const syncingLabel = t(kind === "layer" ? "filters.syncing" : "filters.syncingDataSource");
 
-    const iconActive = visible && (isExpanded || (hasNested && isNestedExpanded));
+    const iconActive =
+        visible && (isExpanded || (hasNested && isNestedExpanded) || (hasGroups && groupsOpen));
 
     const onToggleText = useCallback(() => {
         setTextVisibleSources((prev) =>
@@ -123,208 +127,150 @@ export function SourceFilter({
 
     // Resolved at click time so a toggle before the render-time query lands, or after it fails,
     // still reaches the layer's data sources; a failed lookup toggles the layer alone.
-    const onToggle = useCallback(
-        async (event: MouseEvent) => {
-            event.stopPropagation();
-            const dataSources =
-                kind === "layer"
-                    ? await queryClient
-                          .ensureQueryData(layerQueries.dataSources(sourceId))
-                          .catch(() => [])
-                    : [];
-            const ids = [
-                sourceId,
-                ...dataSources.map((ds) => ds.serverId).filter((id) => isOffered(excludedSet, id)),
-            ];
-            if (visible) {
-                hideSources(ids);
-            } else {
-                showSources(ids);
-            }
-        },
-        [kind, visible, sourceId, queryClient, excludedSet, hideSources, showSources],
-    );
+    const onToggle = useCallback(async () => {
+        const dataSources =
+            kind === "layer"
+                ? await queryClient
+                      .ensureQueryData(layerQueries.dataSources(sourceId))
+                      .catch(() => [])
+                : [];
+        const ids = [
+            sourceId,
+            ...dataSources.map((ds) => ds.serverId).filter((id) => isOffered(excludedSet, id)),
+        ];
+        if (visible) {
+            hideSources(ids);
+        } else {
+            showSources(ids);
+        }
+    }, [kind, visible, sourceId, queryClient, excludedSet, hideSources, showSources]);
 
-    const onToggleNested = useCallback(
-        (event: MouseEvent) => {
-            event.stopPropagation();
-            setNestedToggled(!isNestedExpanded);
-        },
-        [isNestedExpanded],
+    const warningIcon = warningTooltip && (
+        <OcTooltip content={warningTooltip} uppercase={false}>
+            <Box
+                as="span"
+                tabIndex={0}
+                role="img"
+                aria-label={warningTooltip}
+                color="fg.muted"
+                display="inline-flex"
+                cursor="default"
+                onClick={(e: MouseEvent) => e.stopPropagation()}
+            >
+                <FaTriangleExclamation size={12} />
+            </Box>
+        </OcTooltip>
     );
 
     return (
-        <VStack w="full" gap={1} align="stretch">
-            <Box
-                role="group"
-                aria-label={sourceName}
-                aria-description={inPinnedBlock ? t("filters.pinned") : undefined}
-                w="full"
-                borderWidth="1px"
-                borderColor="border"
-                borderRadius="sm"
-                bg="bg.elevated"
-                transition="background-color 0.2s ease-out"
-            >
-                <Flex
-                    px={1.5}
-                    py={0.5}
-                    align="center"
-                    justify="space-between"
-                    userSelect="none"
-                    cursor="default"
+        <PanelCard
+            title={sourceName}
+            aria-description={inPinnedBlock ? t("filters.pinned") : undefined}
+            titleContent={
+                <HStack as="span" gap={1.5} display="inline-flex" flexWrap="wrap">
+                    <span>{sourceName}</span>
+                    {pinned && (
+                        <Box
+                            as="span"
+                            role="img"
+                            aria-label={t("filters.pinned")}
+                            color="fg.muted"
+                            display="inline-flex"
+                        >
+                            <TbPinFilled size={12} />
+                        </Box>
+                    )}
+                    {warningIcon}
+                </HStack>
+            }
+            icon={
+                <>
+                    {/* The spinner takes the icon's place and size, so the name and actions don't shift. */}
+                    {showSpinner ? (
+                        <Box
+                            boxSize="4"
+                            display="inline-flex"
+                            alignItems="center"
+                            justifyContent="center"
+                        >
+                            <Spinner size="xs" color="fg.muted" />
+                        </Box>
+                    ) : (
+                        <Icon color={iconActive ? "active" : "fg.muted"}>
+                            {kind === "layer" ? <TbStack2 size={16} /> : <TbServer size={16} />}
+                        </Icon>
+                    )}
+                    {accessScope === "GLOBAL" && <GlobalScopeBadge />}
+                </>
+            }
+            meta={visible && <>({sourceCount})</>}
+            menu={{
+                label: t("filters.sourceActions", { name: sourceName }),
+                items: [
+                    {
+                        value: "toggle-text",
+                        label: textVisible ? t("filters.hideText") : t("filters.showText"),
+                        icon: <TextVisibilityIcon hidden={!textVisible} />,
+                        onSelect: onToggleText,
+                    },
+                    {
+                        value: "toggle-object-list",
+                        label:
+                            isExpanded && sourceCount > 0
+                                ? t("filters.hideObjectList")
+                                : t("filters.showObjectList"),
+                        icon: <FaList size={16} />,
+                        disabled: sourceCount === 0,
+                        onSelect: () => setIsExpanded(!isExpanded),
+                    },
+                    canPin && {
+                        value: "toggle-pin",
+                        label: pinned ? t("filters.unpin") : t("filters.pin"),
+                        icon: pinned ? <TbPinFilled size={16} /> : <TbPin size={16} />,
+                        onSelect: () => togglePinnedSource(sourceId),
+                    },
+                ],
+            }}
+            actions={
+                <OcTooltip
+                    content={syncing ? syncingLabel : visible ? hideLabel : showLabel}
+                    uppercase={false}
                 >
-                    <Flex w="full" align="start">
-                        <HStack w="full" justify="space-between">
-                            <VStack align="start" minW={0} flex={1}>
-                                <HStack gap={1.5}>
-                                    {hasNested && (
-                                        <IconButton
-                                            variant="plain"
-                                            minW="auto"
-                                            boxSize={`${ROW_CHEVRON_SIZE}px`}
-                                            p="0"
-                                            flexShrink={0}
-                                            aria-label={t("filters.toggleLayerDataSourcesFor", {
-                                                name: sourceName,
-                                            })}
-                                            aria-expanded={isNestedExpanded}
-                                            onClick={onToggleNested}
-                                        >
-                                            <Icon
-                                                color="slate.text.muted"
-                                                boxSize={`${ROW_CHEVRON_SIZE}px`}
-                                                rotate={isNestedExpanded ? "0deg" : "-90deg"}
-                                                transition="transform 0.2s ease"
-                                            >
-                                                <TbChevronDown size={ROW_CHEVRON_SIZE} />
-                                            </Icon>
-                                        </IconButton>
-                                    )}
-                                    <Box position="relative" flexShrink={0} display="inline-flex">
-                                        <Icon color={iconActive ? "active" : "slate.text.muted"}>
-                                            {kind === "layer" ? (
-                                                <TbStack2 size={16} />
-                                            ) : (
-                                                <TbServer size={16} />
-                                            )}
-                                        </Icon>
-                                        {accessScope === "GLOBAL" && (
-                                            <Float placement="top-end" offsetX="0" offsetY="2px">
-                                                <Tooltip
-                                                    content={t("adminLayers.scopeGlobal")}
-                                                    uppercase={false}
-                                                >
-                                                    <Box
-                                                        as="span"
-                                                        color="type.success"
-                                                        display="inline-flex"
-                                                        cursor="default"
-                                                    >
-                                                        <FaGlobe size={9} />
-                                                    </Box>
-                                                </Tooltip>
-                                            </Float>
-                                        )}
-                                    </Box>
-                                    <TacticalText
-                                        fontWeight="600"
-                                        wordBreak="break-word"
-                                        color="bg.contrast"
-                                    >
-                                        {sourceName}
-                                    </TacticalText>
-                                    {pinned && (
-                                        <Box
-                                            as="span"
-                                            role="img"
-                                            aria-label={t("filters.pinned")}
-                                            color="fg.muted"
-                                            flexShrink={0}
-                                            display="inline-flex"
-                                        >
-                                            <TbPinFilled size={12} />
-                                        </Box>
-                                    )}
-                                    {visible && (
-                                        <Text fontSize="xs" color="fg.muted" flexShrink={0}>
-                                            ({sourceCount})
-                                        </Text>
-                                    )}
-                                    {warningTooltip && (
-                                        <Tooltip content={warningTooltip} uppercase={false}>
-                                            <Box
-                                                as="span"
-                                                tabIndex={0}
-                                                role="img"
-                                                aria-label={warningTooltip}
-                                                color="fg.muted"
-                                                flexShrink={0}
-                                                ml={1}
-                                                cursor="default"
-                                                onClick={(e: MouseEvent) => e.stopPropagation()}
-                                            >
-                                                <FaTriangleExclamation size={12} />
-                                            </Box>
-                                        </Tooltip>
-                                    )}
-                                </HStack>
-                            </VStack>
-                            <Flex align="center" gap={0.5} flexShrink={0}>
-                                {showSpinner && <Spinner size="xs" />}
-                                <SourceActionsMenu
-                                    sourceName={sourceName}
-                                    textVisible={textVisible}
-                                    objectListOpen={isExpanded}
-                                    objectListDisabled={sourceCount === 0}
-                                    pinned={pinned}
-                                    onToggleText={onToggleText}
-                                    onToggleObjectList={() => setIsExpanded(!isExpanded)}
-                                    onTogglePin={
-                                        canPin ? () => togglePinnedSource(sourceId) : undefined
-                                    }
-                                />
-                                <Tooltip
-                                    content={
-                                        syncing ? syncingLabel : visible ? hideLabel : showLabel
-                                    }
-                                    uppercase={false}
-                                >
-                                    <IconButton
-                                        aria-label={
-                                            syncing ? syncingLabel : visible ? hideLabel : showLabel
-                                        }
-                                        size="xs"
-                                        boxSize={ROW_ICON_BUTTON_SIZE}
-                                        minW={ROW_ICON_BUTTON_SIZE}
-                                        variant="ghost"
-                                        color={syncing ? "fg.muted" : visible ? "fg" : "fg.muted"}
-                                        onClick={syncing ? undefined : onToggle}
-                                        disabled={syncing}
-                                    >
-                                        {visible ? <FaEye size={16} /> : <FaEyeSlash size={16} />}
-                                    </IconButton>
-                                </Tooltip>
-                            </Flex>
-                        </HStack>
-                    </Flex>
-                </Flex>
-
-                {isExpanded && sourceCount > 0 && <SourceElementList sourceId={sourceId} />}
-            </Box>
-
-            {hasNested && isNestedExpanded && (
-                <VStack pl={4} gap={1} align="stretch">
-                    {shownNested.map((ds) => (
-                        <SourceFilter
-                            key={ds.serverId}
-                            sourceId={ds.serverId}
-                            sourceName={ds.serverName ?? ds.serverId}
-                            kind="dataSource"
-                        />
-                    ))}
-                </VStack>
+                    <VisibilityToggle
+                        visible={visible}
+                        onVisibleChange={onToggle}
+                        label={syncing ? syncingLabel : visible ? hideLabel : showLabel}
+                        disabled={syncing}
+                    />
+                </OcTooltip>
+            }
+            body={isExpanded && sourceCount > 0 && <SourceElementList sourceId={sourceId} />}
+            placement="below"
+            open={kind === "layer" ? isNestedExpanded : groupsOpen}
+            onOpenChange={kind === "layer" ? setNestedToggled : setGroupsOpen}
+            toggleLabel={t(
+                kind === "layer"
+                    ? "filters.toggleLayerDataSourcesFor"
+                    : "filters.toggleDataSourceObjectGroupsFor",
+                { name: sourceName },
             )}
-        </VStack>
+        >
+            {/* One expression, so an empty slot is `null` and the chevron stays off (an array of
+                falsy values would count as content). A row is a layer or a data source, never both. */}
+            {hasNested
+                ? shownNested.map((ds) => (
+                      <SourceFilter
+                          key={ds.serverId}
+                          sourceId={ds.serverId}
+                          sourceName={ds.serverName ?? ds.serverId}
+                          kind="dataSource"
+                      />
+                  ))
+                : hasGroups
+                  ? objectGroups.map((group) => (
+                        <ObjectGroupFilterRow key={group.id} sourceId={sourceId} group={group} />
+                    ))
+                  : null}
+        </PanelCard>
     );
 }

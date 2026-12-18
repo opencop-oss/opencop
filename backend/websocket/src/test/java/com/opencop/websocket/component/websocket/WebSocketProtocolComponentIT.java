@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.ByteString;
 import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeys;
 import com.opencop.websocket.component.support.AbstractWebSocketComponentIT;
+import com.opencop.websocket.component.support.assertion.EventTopicFrames;
 import com.opencop.websocket.component.support.fixture.RecordingBinaryWebSocketHandler;
 import com.opencop.websocket.technical.spring.websocket.SessionExpiryKiller;
 import java.nio.charset.StandardCharsets;
@@ -42,7 +43,8 @@ class WebSocketProtocolComponentIT extends AbstractWebSocketComponentIT {
     stringRedisTemplate.opsForZSet().add(updatedAtKey, eventKey1, 1d);
     stringRedisTemplate.opsForZSet().add(updatedAtKey, eventKey2, 2d);
 
-    var clientHandler = new RecordingBinaryWebSocketHandler();
+    var clientHandler =
+        new RecordingBinaryWebSocketHandler(EventTopicFrames::isObjectOrUntypedFrame);
     WebSocketSession session = fixture.connect(websocketUrl(), clientHandler);
     seedActiveSourceAccess(sourceId, awaitCurrentUserId());
 

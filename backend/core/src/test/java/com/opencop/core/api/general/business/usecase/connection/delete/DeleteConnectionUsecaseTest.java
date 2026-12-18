@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -18,37 +19,50 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.opencop.core.api.general.business.model.Caller;
 import com.opencop.core.api.general.business.model.audit.AuditEntry.EntityType;
 import com.opencop.core.api.general.business.model.audit.AuditEntry.Operation;
 import com.opencop.core.api.general.business.model.audit.AuditEvent;
+import com.opencop.core.api.general.business.model.connection.ConnectionMetadata;
 import com.opencop.core.api.general.business.model.connection.CurrentBrokerProvider;
 import com.opencop.core.api.general.business.service.ConnectionArchiveLifecycleService;
 import com.opencop.core.api.general.business.usecase.connection.DataSourceAuditProjection;
 import com.opencop.core.api.general.business.usecase.connection.extension.ConnectionDeleteHooks;
+import com.opencop.core.api.general.business.usecase.connection.extension.secret.ExtensionSecretEntries;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilities;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilitiesFixture;
 import com.opencop.core.api.general.ports.gateway.audit.AuditRecorder;
 import com.opencop.core.api.general.ports.gateway.authorization.ConnectionAuthorization;
 import com.opencop.core.api.general.ports.gateway.cache.EventGeoCacheEvictionGateway;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.SocketReconciliationNudgePublisher;
 import com.opencop.core.api.general.ports.gateway.kafka.KafkaProvisioningService;
+import com.opencop.core.api.general.ports.gateway.objectgroup.ObjectGroupGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
+import com.opencop.core.api.general.ports.gateway.repository.UnreadableConnectionSetupException;
 import com.opencop.core.api.general.technical.gateway.db.connection.TransactionalConnectionLock;
 import com.opencop.core.api.general.technical.gateway.kafka.ByodSourcePublisher;
 import com.opencop.core.api.iam.ports.usecase.access.server.ServerManager;
 import com.opencop.core.sdk.business.model.iam.access.Server;
 import com.opencop.core.sdk.business.model.iam.access.SourceUser;
+import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
 import com.opencop.core.sdk.component.security.TestPrincipals;
 import com.opencop.core.sdk.model.connection.add.TransportKind;
 import com.opencop.core.sdk.model.connection.spec.ConnectionSpec;
 import com.opencop.core.sdk.model.connection.spec.security.KeystoreRef;
 import com.opencop.core.sdk.model.connection.spec.security.MtlsConfig;
 import com.opencop.core.sdk.model.connection.spec.transport.TcpConfig;
+import com.opencop.core.sdk.model.datasource.AccessMode;
 import com.opencop.core.sdk.model.datasource.ByodSourceState;
 import com.opencop.core.sdk.model.datasource.DataSource;
 import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.datasource.SocketDataSource;
+import com.opencop.core.sdk.model.nudge.SocketReconciliationNudge;
 import com.opencop.core.sdk.ports.exception.GlobalOpenCopException;
+import com.opencop.core.sdk.ports.gateway.connection.NudgePublisher;
+import com.opencop.core.sdk.ports.gateway.connection.task.ConnectionTaskStore;
+import com.opencop.core.sdk.ports.gateway.record.ConnectionRecordGateway;
 import com.opencop.core.sdk.ports.gateway.secrets.ConnectionStore;
+import com.opencop.core.sdk.ports.gateway.storage.ConnectionFileStorage;
 import com.opencop.core.sdk.technical.gateway.broker.kafka.MessageBrokerProvider;
 import com.opencop.core.sdk.technical.security.OpenCopPrincipal;
 import java.time.Instant;
@@ -75,8 +89,12 @@ class DeleteConnectionUsecaseTest {
       "opencop/shared/connect/" + SOURCE_ID + "/2e9c4a1b-6d3f-4c8e-a7b5-0f1e2d3c4b5a";
   private static final String NEXT_CLIENT_REF = NEXT_GENERATION + "/client";
   private static final String NEXT_TRUSTSTORE_REF = NEXT_GENERATION + "/truststore";
+  private static final String UNREADABLE_NAME = "unreadable-source";
   private static final String TOPIC = "topic-source-1";
   private static final String USERNAME = "user-source-1";
+  private static final IntegrationConnectionSchemaReference INTEGRATION =
+      new IntegrationConnectionSchemaReference(
+          UUID.fromString("550e8400-e29b-41d4-a716-446655440411"), 1);
   private static final CurrentBrokerProvider CURRENT_BROKER_PROVIDER =
       new CurrentBrokerProvider(MessageBrokerProvider.LOCAL.name());
 
@@ -84,10 +102,15 @@ class DeleteConnectionUsecaseTest {
   private record Fixture(
       ConnectionAuthorization authorization,
       ServerManager<Server> serverManager,
-      SocketReconciliationNudgePublisher nudgePublisher,
+      NudgePublisher nudgePublisher,
       DataSourceRepository dataSourceRepository,
       ConnectionStore connectionStore,
       EventGeoCacheEvictionGateway eventGeoCacheEvictionGateway,
+      ConnectionRecordGateway records,
+      ObjectGroupGateway objectGroups,
+      ExtensionSecretEntries secretEntries,
+      ConnectionTaskStore tasks,
+      ConnectionFileStorage files,
       KafkaProvisioningService kafkaProvisioner,
       ByodSourcePublisher sourcePublisher,
       ConnectionDeleteHooks deleteHooks,
@@ -98,23 +121,49 @@ class DeleteConnectionUsecaseTest {
 
     @SuppressWarnings("unchecked")
     static Fixture create() {
-      return new Fixture(
-          mock(ConnectionAuthorization.class),
-          mock(ServerManager.class),
-          mock(SocketReconciliationNudgePublisher.class),
-          mock(DataSourceRepository.class),
-          mock(ConnectionStore.class),
-          mock(EventGeoCacheEvictionGateway.class),
-          mock(KafkaProvisioningService.class),
-          mock(ByodSourcePublisher.class),
-          mock(ConnectionDeleteHooks.class),
-          mock(Runnable.class),
-          mock(ConnectionMetadataGateway.class),
-          mock(AuditRecorder.class),
-          mock(PlatformTransactionManager.class));
+      var fixture =
+          new Fixture(
+              mock(ConnectionAuthorization.class),
+              mock(ServerManager.class),
+              mock(NudgePublisher.class),
+              mock(DataSourceRepository.class),
+              mock(ConnectionStore.class),
+              mock(EventGeoCacheEvictionGateway.class),
+              mock(ConnectionRecordGateway.class),
+              mock(ObjectGroupGateway.class),
+              mock(ExtensionSecretEntries.class),
+              mock(ConnectionTaskStore.class),
+              mock(ConnectionFileStorage.class),
+              mock(KafkaProvisioningService.class),
+              mock(ByodSourcePublisher.class),
+              mock(ConnectionDeleteHooks.class),
+              mock(Runnable.class),
+              mock(ConnectionMetadataGateway.class),
+              mock(AuditRecorder.class),
+              mock(PlatformTransactionManager.class));
+      // The connection as the delete locks it: bound to the integration whose facilities it has.
+      when(fixture.connections().lockById(SOURCE_ID))
+          .thenReturn(
+              new ConnectionMetadata(
+                  SOURCE_ID,
+                  "alpha",
+                  UUID.randomUUID(),
+                  TransportKind.TCP,
+                  AccessMode.READ,
+                  true,
+                  null,
+                  true,
+                  INTEGRATION));
+      return fixture;
+    }
+
+    ConnectionFacilities facilities() {
+      return ConnectionFacilitiesFixture.facilities(
+          records, objectGroups, secretEntries, tasks, files);
     }
 
     DeleteConnectionUsecase usecase() {
+      var facilities = facilities();
       var archiveLifecycle =
           new ConnectionArchiveLifecycleService(
               nudgePublisher,
@@ -122,19 +171,20 @@ class DeleteConnectionUsecaseTest {
               dataSourceRepository,
               connectionStore,
               eventGeoCacheEvictionGateway,
+              facilities,
               kafkaProvisioner,
               sourcePublisher,
               auditRecorder,
               new DataSourceAuditProjection(),
               transactionManager);
-      when(deleteHooks.prepare(SOURCE_ID, USER_ID)).thenReturn(afterDeletion);
+      when(deleteHooks.prepare(eq(SOURCE_ID), actedBy(USER_ID))).thenReturn(afterDeletion);
       return new DeleteConnectionUsecase(
           authorization,
           serverManager,
           archiveLifecycle,
           deleteHooks,
-          new TransactionalConnectionLock(
-              connections, new TransactionTemplate(transactionManager)));
+          new TransactionalConnectionLock(connections, new TransactionTemplate(transactionManager)),
+          facilities);
     }
 
     void withSource(DataSource dataSource) {
@@ -167,7 +217,7 @@ class DeleteConnectionUsecaseTest {
         f.sourcePublisher(),
         f.nudgePublisher(),
         f.connections());
-    verify(f.deleteHooks(), never()).prepare(SOURCE_ID, USER_ID);
+    verify(f.deleteHooks(), never()).prepare(eq(SOURCE_ID), actedBy(USER_ID));
   }
 
   @Test
@@ -179,7 +229,7 @@ class DeleteConnectionUsecaseTest {
 
     var sequence =
         inOrder(f.deleteHooks(), f.connectionStore(), f.dataSourceRepository(), f.afterDeletion());
-    sequence.verify(f.deleteHooks()).prepare(SOURCE_ID, USER_ID);
+    sequence.verify(f.deleteHooks()).prepare(eq(SOURCE_ID), actedBy(USER_ID));
     sequence.verify(f.connectionStore()).delete(List.of(CLIENT_REF, TRUSTSTORE_REF));
     sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
     sequence.verify(f.afterDeletion()).run();
@@ -231,7 +281,7 @@ class DeleteConnectionUsecaseTest {
             f.afterDeletion());
     sequence.verify(f.transactionManager()).getTransaction(any());
     sequence.verify(f.connections()).lockById(SOURCE_ID);
-    sequence.verify(f.deleteHooks()).prepare(SOURCE_ID, USER_ID);
+    sequence.verify(f.deleteHooks()).prepare(eq(SOURCE_ID), actedBy(USER_ID));
     sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
     sequence.verify(f.transactionManager()).commit(any());
     sequence.verify(f.afterDeletion()).run();
@@ -313,7 +363,7 @@ class DeleteConnectionUsecaseTest {
     sequence.verify(f.connectionStore()).delete(List.of(CLIENT_REF, TRUSTSTORE_REF));
     sequence.verify(f.connectionStore()).deleteLegacy(SOURCE_ID);
     sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
-    sequence.verify(f.nudgePublisher()).requestReconciliation();
+    sequence.verify(f.nudgePublisher()).publish(SocketReconciliationNudge.current());
     verifyNoMoreInteractions(f.nudgePublisher());
     verifyNoInteractions(f.kafkaProvisioner(), f.sourcePublisher());
   }
@@ -331,7 +381,7 @@ class DeleteConnectionUsecaseTest {
     sequence.verify(f.connectionStore()).delete(List.of(CLIENT_REF, TRUSTSTORE_REF));
     sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
     sequence.verify(f.connectionStore()).delete(List.of(NEXT_CLIENT_REF, NEXT_TRUSTSTORE_REF));
-    sequence.verify(f.nudgePublisher()).requestReconciliation();
+    sequence.verify(f.nudgePublisher()).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -361,7 +411,7 @@ class DeleteConnectionUsecaseTest {
     f.usecase().delete(SOURCE_ID, principal(false));
 
     verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
-    verify(f.nudgePublisher()).requestReconciliation();
+    verify(f.nudgePublisher()).publish(SocketReconciliationNudge.current());
   }
 
   @Test
@@ -474,6 +524,73 @@ class DeleteConnectionUsecaseTest {
     verify(f.afterDeletion(), never()).run();
   }
 
+  /**
+   * The source keeps its Object Groups but no object belongs to them any more. The memberships go
+   * once the cache is evicted, in the archive's transaction, so a failed archive keeps them.
+   */
+  @Test
+  void delete_removesTheSourcesMembershipsBeforeArchivingAndKeepsItsObjectGroups() {
+    var f = Fixture.create();
+    f.withSource(socketSource());
+
+    f.usecase().delete(SOURCE_ID, principal(false));
+
+    var sequence =
+        inOrder(f.eventGeoCacheEvictionGateway(), f.objectGroups(), f.dataSourceRepository());
+    sequence.verify(f.eventGeoCacheEvictionGateway()).evictGeoSource(SOURCE_ID);
+    sequence.verify(f.objectGroups()).deleteMemberships(SOURCE_ID);
+    sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
+    verifyNoMoreInteractions(f.objectGroups());
+  }
+
+  /**
+   * No instance runs an archived connection, so its tasks go in the archive's transaction. Its
+   * extensions' secret entries and stored files go once the archive committed, after its delete
+   * hooks released what they hold with the secrets they read.
+   */
+  @Test
+  void delete_removesTheSourcesTasksInTheArchiveAndReleasesItsEntriesAndFilesAfterItsHooks() {
+    var f = Fixture.create();
+    f.withSource(socketSource());
+
+    f.usecase().delete(SOURCE_ID, principal(false));
+
+    var sequence =
+        inOrder(
+            f.tasks(), f.dataSourceRepository(), f.afterDeletion(), f.secretEntries(), f.files());
+    sequence.verify(f.tasks()).deleteAll(SOURCE_ID);
+    sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
+    sequence.verify(f.afterDeletion()).run();
+    sequence.verify(f.secretEntries()).retire(SOURCE_ID, INTEGRATION.integrationId());
+    sequence.verify(f.files()).deleteAll(SOURCE_ID);
+  }
+
+  /** An archive keeps the records and Object Groups, which only refuse a move. */
+  @Test
+  void delete_keepsTheSourcesRecordsAndObjectGroups() {
+    var f = Fixture.create();
+    f.withSource(socketSource());
+
+    f.usecase().delete(SOURCE_ID, principal(false));
+
+    verifyNoInteractions(f.records());
+    verify(f.objectGroups(), never()).delete(any(), any(), any());
+  }
+
+  @Test
+  void delete_whenTheStoredFilesCannotBeDeleted_stillCompletesTheArchive() {
+    var f = Fixture.create();
+    f.withSource(socketSource());
+    doThrow(new IllegalStateException("blob storage unavailable"))
+        .when(f.files())
+        .deleteAll(SOURCE_ID);
+
+    f.usecase().delete(SOURCE_ID, principal(false));
+
+    verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
+    verify(f.nudgePublisher()).publish(SocketReconciliationNudge.current());
+  }
+
   @Test
   void delete_whenEvictionFailsForSocketSource_leavesTheSourceUnarchivedAndRetryable() {
     var f = Fixture.create();
@@ -498,7 +615,11 @@ class DeleteConnectionUsecaseTest {
     verify(f.eventGeoCacheEvictionGateway()).evictGeoSource(SOURCE_ID);
     verify(f.dataSourceRepository(), never()).archive(SOURCE_ID, USER_ID);
     verifyNoInteractions(
-        f.connectionStore(), f.kafkaProvisioner(), f.sourcePublisher(), f.nudgePublisher());
+        f.connectionStore(),
+        f.kafkaProvisioner(),
+        f.sourcePublisher(),
+        f.nudgePublisher(),
+        f.objectGroups());
   }
 
   /**
@@ -525,6 +646,44 @@ class DeleteConnectionUsecaseTest {
     verify(f.dataSourceRepository(), never()).archive(SOURCE_ID, USER_ID);
     verify(f.sourcePublisher(), never()).publish(any());
     verifyNoInteractions(f.connectionStore(), f.kafkaProvisioner(), f.nudgePublisher());
+  }
+
+  /**
+   * A connection whose stored setup cannot be read takes no other change, so deleting it is how it
+   * frees its name and port. Its setup alone names its certificate stores, so only the fixed legacy
+   * paths go.
+   */
+  @Test
+  void delete_archivesAConnectionWhoseStoredSetupCannotBeReadWithoutItsSetupsSecrets() {
+    var f = Fixture.create();
+    when(f.dataSourceRepository().findByIdForProvider(SOURCE_ID, CURRENT_BROKER_PROVIDER.name()))
+        .thenThrow(new UnreadableConnectionSetupException(UNREADABLE_NAME, TransportKind.TCP));
+
+    f.usecase().delete(SOURCE_ID, principal(false));
+
+    var recorded = ArgumentCaptor.forClass(AuditEvent.class);
+    var sequence =
+        inOrder(
+            f.eventGeoCacheEvictionGateway(),
+            f.connectionStore(),
+            f.objectGroups(),
+            f.dataSourceRepository(),
+            f.auditRecorder(),
+            f.transactionManager(),
+            f.nudgePublisher());
+    sequence.verify(f.eventGeoCacheEvictionGateway()).evictGeoSource(SOURCE_ID);
+    sequence.verify(f.connectionStore()).deleteLegacy(SOURCE_ID);
+    sequence.verify(f.objectGroups()).deleteMemberships(SOURCE_ID);
+    sequence.verify(f.dataSourceRepository()).archive(SOURCE_ID, USER_ID);
+    sequence.verify(f.auditRecorder()).record(recorded.capture());
+    sequence.verify(f.transactionManager()).commit(any());
+    sequence.verify(f.nudgePublisher()).publish(SocketReconciliationNudge.current());
+    verify(f.connectionStore(), never()).delete(any());
+
+    var event = recorded.getValue();
+    assertEquals(Operation.ARCHIVE, event.operation());
+    assertEquals(UNREADABLE_NAME, event.entityName());
+    assertEquals(TransportKind.TCP.name(), event.change().details().get("transportKind"));
   }
 
   /** A socket source whose spec references the secrets of one mTLS provisioning. */
@@ -562,5 +721,10 @@ class DeleteConnectionUsecaseTest {
 
   private static OpenCopPrincipal principal(boolean globalAdmin) {
     return TestPrincipals.oidcPrincipal(USER_ID, globalAdmin);
+  }
+
+  /** The caller archiving the connection, matched by the user it names. */
+  private static Caller actedBy(UUID userId) {
+    return argThat(actor -> actor != null && actor.userId().equals(userId));
   }
 }

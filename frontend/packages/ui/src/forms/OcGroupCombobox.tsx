@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo, type ReactNode, type RefObject } from "react";
-import { Combobox } from "@chakra-ui/react";
+import { Combobox, type ComboboxRootProps } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
-import { groupLabelStyleProps, SR_ONLY } from "../surfaces/groupLabel.ts";
+import { groupLabelStyleProps, SR_ONLY } from "../surfaces/group-label.util.ts";
 import { OcCombobox } from "./OcCombobox.tsx";
 
 // Grouping is flat (each item carries `group`) rather than nested like OcSelect's SelectGroup:
@@ -46,6 +46,10 @@ interface OcGroupComboboxProps<T extends OcGroupComboboxItem = OcGroupComboboxIt
      * the label is still rendered but visually hidden so aria-labelledby resolves correctly (WCAG 4.1.2).
      */
     ungroupedLabel?: string;
+    /** Control size; `"compact"` matches the 32px compact inputs and selects. */
+    size?: ComboboxRootProps["size"];
+    /** Visual variant; `"flushed"` is the underline-only look of the map-panel forms. */
+    variant?: ComboboxRootProps["variant"];
 }
 
 /**
@@ -76,6 +80,8 @@ export function OcGroupCombobox<T extends OcGroupComboboxItem = OcGroupComboboxI
     openOnClick = true,
     containerRef,
     ungroupedLabel,
+    size,
+    variant,
 }: OcGroupComboboxProps<T>) {
     const { t } = useTranslation();
 
@@ -146,7 +152,7 @@ export function OcGroupCombobox<T extends OcGroupComboboxItem = OcGroupComboboxI
                         // style= not Chakra's srOnly prop: jsdom doesn't load Panda CSS stylesheets,
                         // so toHaveStyle can only assert inline styles.
                         <Combobox.ItemGroupLabel style={SR_ONLY}>
-                            {t("common.other")}
+                            {t("common:other")}
                         </Combobox.ItemGroupLabel>
                     )}
                     {ungrouped.map((item) => (
@@ -180,6 +186,8 @@ export function OcGroupCombobox<T extends OcGroupComboboxItem = OcGroupComboboxI
             portal={portal}
             openOnClick={openOnClick}
             containerRef={containerRef}
+            size={size}
+            variant={variant}
         />
     );
 }

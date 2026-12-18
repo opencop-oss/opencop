@@ -9,7 +9,8 @@ import {
     type PolygonGeometry,
     type PolylineGeometry,
 } from "@opencop/elements";
-import { formatLength, type MeasurementSystem } from "@opencop/layers";
+import { formatLength } from "@opencop/layers";
+import type { MeasurementSystem } from "@opencop/utils";
 import {
     interleave,
     label,

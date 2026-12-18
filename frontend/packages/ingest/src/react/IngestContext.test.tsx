@@ -9,16 +9,20 @@ import { IngestProvider, useIngestContext } from "./IngestContext";
 import { useElementActions } from "./use-elements.hook";
 import { useLocalSource } from "./use-sources.hook";
 import { LocalSource, db } from "../sources/LocalSource";
+import { WebSocketSource } from "../sources/WebSocketSource";
+import { useObjectGroupActions, useObjectGroups } from "./use-object-groups.hook";
+import type { OCMPClient } from "@opencop/websocket";
+import { createTestElementTypes, testProcessor } from "../test-support/element-types";
 
 function Wrapper({ children }: PropsWithChildren) {
-    return <IngestProvider>{children}</IngestProvider>;
+    return <IngestProvider elementTypes={createTestElementTypes()}>{children}</IngestProvider>;
 }
 
-function makeCircle(objectId = "event-1", revId = "rev-1") {
+function makeCircle(objectId = "event-1", revId = "rev-1", source: string = localEventSource) {
     return Circle.create({
         origin: [10, 20],
         radius: 250,
-        meta: { id: revId, objectId, source: localEventSource },
+        meta: { id: revId, objectId, source },
     });
 }
 
@@ -91,5 +95,64 @@ describe("IngestProvider", () => {
         expect(result.current.elements.get(element.key)).toBeUndefined();
         // ...but the persisted row survives, so re-enabling can re-hydrate it.
         expect(dbDelete).not.toHaveBeenCalled();
+    });
+
+    describe("a source that stops", () => {
+        const client = { subscribe: vi.fn(), unsubscribe: vi.fn() } as unknown as OCMPClient;
+
+        function setup() {
+            const source = new WebSocketSource("ws-1", client, "/topic/ws-1", testProcessor());
+            const { result } = renderHook(
+                () => ({
+                    elements: useElementActions(),
+                    groups: useObjectGroups("ws-1"),
+                    groupActions: useObjectGroupActions(),
+                    controller: useIngestContext().controller,
+                }),
+                { wrapper: Wrapper },
+            );
+            act(() => {
+                result.current.controller.getState().reconcile("test", [source]);
+                result.current.elements.add(makeCircle("event-1", "rev-1", "ws-1"));
+                result.current.groupActions.replace("ws-1", {
+                    revision: 3,
+                    groups: [
+                        {
+                            id: "id-a",
+                            key: "a",
+                            name: "Alpha",
+                            locked: false,
+                            retired: false,
+                            members: new Set(["event-1"]),
+                        },
+                    ],
+                });
+            });
+            expect(result.current.elements.getSourceCount("ws-1")).toBe(1);
+            expect(result.current.groups.status).toBe("live");
+            return result;
+        }
+
+        it("loses its groups with its elements when the controller disables it", () => {
+            const result = setup();
+
+            act(() => {
+                result.current.controller.getState().disable("ws-1");
+            });
+
+            expect(result.current.elements.getSourceCount("ws-1")).toBe(0);
+            expect(result.current.groups).toEqual({ status: "waiting", groups: [] });
+        });
+
+        it("loses its groups with its elements when it leaves the source set", () => {
+            const result = setup();
+
+            act(() => {
+                result.current.controller.getState().reconcile("test", []);
+            });
+
+            expect(result.current.elements.getSourceCount("ws-1")).toBe(0);
+            expect(result.current.groups).toEqual({ status: "waiting", groups: [] });
+        });
     });
 });

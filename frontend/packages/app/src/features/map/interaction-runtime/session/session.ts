@@ -4,8 +4,7 @@
 /**
  * The interaction SESSION SHAPES — the union the store holds, the runner keys
  * on, and every derivation reads. Types and pure helpers only; the store
- * instance (a module-identity-sensitive singleton) stays app-side in
- * `./interaction.store`.
+ * (one per runtime) stays app-side in `./interaction.store`.
  *
  * HOST-INTERNAL by design. A tool never sees these shapes: its editor reads
  * the deliberately narrower `ToolSession` (`@opencop/tools`). Kept pure (leaf

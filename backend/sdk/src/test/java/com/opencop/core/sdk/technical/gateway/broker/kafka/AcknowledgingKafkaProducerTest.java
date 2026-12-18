@@ -105,9 +105,7 @@ class AcknowledgingKafkaProducerTest {
 
     ArgumentCaptor<ProducerRecord<String, String>> records = producerRecordCaptor();
     verify(kafkaTemplate, times(2)).send(records.capture());
-    assertThat(records.getAllValues())
-        .extracting(AcknowledgingKafkaProducerTest::typeHeader)
-        .containsExactly(String.class.getName(), String.class.getName());
+    assertThat(records.getAllValues()).allSatisfy(AcknowledgingKafkaProducerTest::hasNoTypeHeader);
     assertThat(resetter.resetCount()).isZero();
   }
 
@@ -157,7 +155,7 @@ class AcknowledgingKafkaProducerTest {
     assertThat(sentRecord.key()).isEqualTo("source-key");
     assertThat(sentRecord.value()).isEqualTo("payload");
     assertThat(header(sentRecord, "trace-id")).isEqualTo("abc");
-    assertThat(typeHeader(sentRecord)).isEqualTo(String.class.getName());
+    hasNoTypeHeader(sentRecord);
   }
 
   @Test
@@ -445,9 +443,7 @@ class AcknowledgingKafkaProducerTest {
         .extracting(ProducerRecord::topic)
         .containsExactly(TOPIC, TOPIC, TOPIC);
     assertThat(header(records.getAllValues().get(1), "trace-id")).isEqualTo("abc");
-    assertThat(records.getAllValues())
-        .extracting(AcknowledgingKafkaProducerTest::typeHeader)
-        .containsExactly(String.class.getName(), String.class.getName(), String.class.getName());
+    assertThat(records.getAllValues()).allSatisfy(AcknowledgingKafkaProducerTest::hasNoTypeHeader);
   }
 
   @Test
@@ -542,12 +538,14 @@ class AcknowledgingKafkaProducerTest {
     return ArgumentCaptor.forClass(ProducerRecord.class);
   }
 
-  private static String header(ProducerRecord<String, String> record, String headerName) {
-    return new String(record.headers().lastHeader(headerName).value(), StandardCharsets.UTF_8);
+  private static String header(ProducerRecord<String, String> producerRecord, String headerName) {
+    return new String(
+        producerRecord.headers().lastHeader(headerName).value(), StandardCharsets.UTF_8);
   }
 
-  private static String typeHeader(ProducerRecord<String, String> record) {
-    return header(record, OPENCOP_TYPE.getName());
+  /** A record's value type is its topic's: no producer names it on the record. */
+  private static void hasNoTypeHeader(ProducerRecord<String, String> producerRecord) {
+    assertThat(producerRecord.headers().lastHeader(OPENCOP_TYPE.getName())).isNull();
   }
 
   private static Stream<RuntimeException> resettableProducerFailures() {

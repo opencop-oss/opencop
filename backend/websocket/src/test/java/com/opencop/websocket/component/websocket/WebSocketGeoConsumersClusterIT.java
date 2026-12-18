@@ -3,6 +3,9 @@
 
 package com.opencop.websocket.component.websocket;
 
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.USER_MESSAGES;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.assertReplayCommand;
+import static com.opencop.websocket.component.support.assertion.EventTopicFrames.eventDestination;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.opencop.core.sdk.component.redis.LocalRedisClusterSupport;
@@ -12,6 +15,7 @@ import com.opencop.core.sdk.technical.gateway.cache.EventGeoCacheKeyLayout.Sourc
 import com.opencop.core.sdk.technical.gateway.cache.redis.RedisEventGeoSourceDirectory;
 import com.opencop.websocket.component.support.AbstractWebSocketFixtureIT;
 import com.opencop.websocket.component.support.WebSocketComponentTestApplication;
+import com.opencop.websocket.component.support.assertion.EventTopicFrames;
 import com.opencop.websocket.component.support.fixture.RecordingBinaryWebSocketHandler;
 import com.opencop.websocket.technical.gateway.cache.Janitor;
 import java.nio.charset.StandardCharsets;
@@ -46,7 +50,6 @@ import org.springframework.web.socket.WebSocketSession;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
 
-  private static final String USER_MESSAGES = "/user/queue/messages";
   private static final Map<String, String> PREVIOUS_REDIS_PROPERTIES = previousRedisProperties();
   private static final LocalRedisClusterSupport.Fixture REDIS_CLUSTER =
       LocalRedisClusterSupport.start();
@@ -118,7 +121,7 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
             sourceId -> eventGeoCacheKeyLayout.sourceKeys(sourceId).registryKey());
     assertThat(sourceIdsByPrimaryPort).hasSize(3);
 
-    var handler = new RecordingBinaryWebSocketHandler();
+    var handler = new RecordingBinaryWebSocketHandler(EventTopicFrames::isObjectOrUntypedFrame);
     WebSocketSession session = fixture.connect(websocketUrl(), handler);
     UUID userId = awaitCurrentUserId();
     fixture.send(session, fixture.subscribe(USER_MESSAGES));
@@ -138,13 +141,13 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
       UUID sourceId = UUID.fromString(keys.sourceId());
       fixture.send(session, fixture.subscribe(sourceId));
 
-      assertState(awaitMessage(handler, "cluster replay start"), sourceId, "STARTING");
+      assertReplayCommand(awaitMessage(handler, "cluster replay start"), sourceId, "STARTING");
       var data = awaitMessage(handler, "cluster replay data");
-      assertThat(data.getDestination()).isEqualTo(destination(sourceId));
+      assertThat(data.getDestination()).isEqualTo(eventDestination(sourceId));
       assertThat(data.getCompressed()).isFalse();
       assertThat(decodeMultiPayload(data))
           .containsExactly(bytes("first-" + sourceId), bytes("last-" + sourceId));
-      assertState(awaitMessage(handler, "cluster replay finish"), sourceId, "FINISHED");
+      assertReplayCommand(awaitMessage(handler, "cluster replay finish"), sourceId, "FINISHED");
     }
     assertThat(handler.messageCount()).isZero();
   }
@@ -161,12 +164,12 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
     testKeys.get(keys).add(keys.eventKey("realtime"));
     redisTemplate.opsForValue().set(keys.eventKey("realtime"), payload);
 
-    var handler = new RecordingBinaryWebSocketHandler();
+    var handler = new RecordingBinaryWebSocketHandler(EventTopicFrames::isObjectOrUntypedFrame);
     WebSocketSession session = fixture.connect(websocketUrl(), handler);
     seedActiveSourceAccess(sourceUuid, awaitCurrentUserId());
     fixture.send(session, fixture.subscribe(sourceUuid));
     await(
-        () -> !sessionRegistry.getDestinationSessions(destination(sourceUuid)).isEmpty(),
+        () -> !sessionRegistry.getDestinationSessions(eventDestination(sourceUuid)).isEmpty(),
         fixture.defaultTimeout(),
         "cluster realtime topic registration");
 
@@ -176,7 +179,7 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
 
     var delivered = awaitMessage(handler, "cluster realtime event");
     assertThat(delivered.getType()).isEqualTo(SocketMessage.Type.SEND);
-    assertThat(delivered.getDestination()).isEqualTo(destination(sourceUuid));
+    assertThat(delivered.getDestination()).isEqualTo(eventDestination(sourceUuid));
     assertThat(delivered.getCompressed()).isFalse();
     assertThat(decodeMultiPayload(delivered)).containsExactly(payload);
     assertThat(session.isOpen()).isTrue();
@@ -195,15 +198,6 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
     redisTemplate.opsForValue().set(eventKey, payload);
   }
 
-  private static void assertState(SocketMessage message, UUID sourceId, String state)
-      throws Exception {
-    assertThat(message.getType()).isEqualTo(SocketMessage.Type.SEND);
-    assertThat(message.getDestination()).isEqualTo(USER_MESSAGES);
-    assertThat(new String(message.getPayload().toByteArray(), StandardCharsets.UTF_8))
-        .contains("\"source\":\"" + sourceId + "\"")
-        .contains("\"state\":\"" + state + "\"");
-  }
-
   private static List<byte[]> decodeMultiPayload(SocketMessage message) throws Exception {
     return opencop.core.proto.websocket.SocketProtos.SocketMessage.MultiPayload.parseFrom(
             message.getPayload())
@@ -211,10 +205,6 @@ class WebSocketGeoConsumersClusterIT extends AbstractWebSocketFixtureIT {
         .stream()
         .map(bytes -> bytes.toByteArray())
         .toList();
-  }
-
-  private static String destination(UUID sourceId) {
-    return "/topic/queue/event/" + sourceId;
   }
 
   private static byte[] bytes(String value) {

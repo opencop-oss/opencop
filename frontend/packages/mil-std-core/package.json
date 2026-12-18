@@ -1,0 +1,12 @@
+{
+    "name": "@opencop/mil-std-core",
+    "version": "0.7.0-dev",
+    "private": true,
+    "license": "Apache-2.0",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./editor": "./src/editor/index.ts",
+        "./translations": "./src/translations.ts"
+    }
+}

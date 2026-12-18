@@ -271,9 +271,9 @@ class ByodMessageHandlerComponentIT extends AbstractProcessorKafkaComponentIT {
     var deadline = System.nanoTime() + timeout.toNanos();
     while (System.nanoTime() < deadline) {
       var records = dltConsumer.poll(Duration.ofMillis(250));
-      for (var record : records) {
-        if (topic.equals(record.topic())) {
-          return record;
+      for (var consumerRecord : records) {
+        if (topic.equals(consumerRecord.topic())) {
+          return consumerRecord;
         }
       }
     }

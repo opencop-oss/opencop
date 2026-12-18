@@ -14,11 +14,8 @@ import com.opencop.core.api.iam.ports.gateway.repository.ServerLayerRepository;
 import com.opencop.core.api.iam.ports.gateway.repository.ServerUserRepository;
 import com.opencop.core.api.iam.ports.presenter.Presenter;
 import com.opencop.core.sdk.business.model.iam.access.Server;
-import com.opencop.core.sdk.model.datasource.AccessMode;
-import com.opencop.core.sdk.model.datasource.KafkaDataSource;
 import com.opencop.core.sdk.model.iam.source.UpdateSourcePermissionsRequest;
 import com.opencop.core.sdk.technical.gateway.db.iam.ServerRole;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,28 +49,7 @@ class ServerAccessManagerTest {
             serverUserRepository,
             mock(UserService.class));
 
-    when(dataSourceRepository.findById(SERVER_ID))
-        .thenReturn(
-            Optional.of(
-                new KafkaDataSource(
-                    SERVER_ID,
-                    "Test Source",
-                    "tenant",
-                    "topic",
-                    "user",
-                    null,
-                    null,
-                    AccessMode.READ,
-                    true,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    "local",
-                    true)));
+    when(dataSourceRepository.exists(SERVER_ID)).thenReturn(true);
   }
 
   @Test

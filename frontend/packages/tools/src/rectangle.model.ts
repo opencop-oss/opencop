@@ -9,20 +9,16 @@ import * as turf from "@turf/turf";
 import type { DraftObject, PolygonGeometry, RectangleElement } from "@opencop/elements";
 import { hitBody, hitControlPoint, vertexControlPoints } from "./edit-helpers";
 import type { ControlPoint, EditIntent, EditModel } from "./edit-model";
-import { MercatorVector } from "./MercatorVector";
+import { MercatorVector, toMapOffset } from "./MercatorVector";
 import { positionPairs } from "./screen-math";
 
-/**
- * How far the rotate handle floats off its edge, as a fraction of the rectangle's height.
- * Geographic, while the handle is drawn and hit-tested in pixels, so on a very short box it
- * lands on the outline.
- */
-const ROTATE_HANDLE_OFFSET = 0.15;
+/** How far, in pixels, the rotate handle floats off its edge, whatever the zoom or box size. */
+const ROTATE_HANDLE_OFFSET_PX = 24;
 
 /**
- * The rotate handle, floating off the edge across from the first. Follows ring slots 0/1,
- * which the host corner drag does not preserve, so on a plain rectangle it can change
- * sides after one.
+ * The rotate handle, anchored at the middle of the edge across from the first and drawn
+ * {@link ROTATE_HANDLE_OFFSET_PX} outward from it. Follows ring slots 0/1, which the host
+ * corner drag does not preserve, so on a plain rectangle it can change sides after one.
  */
 function rotateControlPoint(draft: DraftObject): ControlPoint | undefined {
     const corners = positionPairs(draft.geometry.getAllPos());
@@ -34,13 +30,11 @@ function rotateControlPoint(draft: DraftObject): ControlPoint | undefined {
     const outward = far.clone().subtract(near);
     if (outward.len() === 0) return undefined;
 
-    const position = far.add(
-        outward
-            .clone()
-            .normalize()
-            .scale(outward.len() * ROTATE_HANDLE_OFFSET),
-    );
-    return { kind: "rotate", position: position.toLngLat().slice(0, 2) as [number, number] };
+    return {
+        kind: "rotate",
+        position: far.toLngLat().slice(0, 2) as [number, number],
+        pixelOffset: toMapOffset(outward.normalize().scale(ROTATE_HANDLE_OFFSET_PX)),
+    };
 }
 
 function rectangleControlPoints(draft: DraftObject): ControlPoint[] {
@@ -63,15 +57,10 @@ function rotateRing(
     const to = MercatorVector.fromLngLat(lngLat).subtract(centre);
     if (from.len() === 0 || to.len() === 0) return undefined;
 
-    const sweep = Math.atan2(to.y, to.x) - Math.atan2(from.y, from.x);
-    const [cos, sin] = [Math.cos(sweep), Math.sin(sweep)];
-    return vectors.flatMap((vector) => {
-        const offset = vector.clone().subtract(centre);
-        const turned = centre.clone();
-        turned.x += offset.x * cos - offset.y * sin;
-        turned.y += offset.x * sin + offset.y * cos;
-        return turned.toLngLat().slice(0, 2);
-    });
+    const radians = Math.atan2(to.y, to.x) - Math.atan2(from.y, from.x);
+    return vectors.flatMap((vector) =>
+        vector.rotateZ({ radians, origin: centre }).toLngLat().slice(0, 2),
+    );
 }
 
 export const rectangleEditModel: EditModel<RectangleElement> = {
@@ -131,10 +120,10 @@ export const rectangleEditModel: EditModel<RectangleElement> = {
         (geo as PolygonGeometry).setAllPos(positions);
     },
 
-    hitTest(element, screen, lngLat, project, tolerancePx): EditIntent {
-        const cp = hitControlPoint(rectangleControlPoints(element), screen, project, tolerancePx);
+    hitTest(element, screen, lngLat, project, tolerance): EditIntent {
+        const cp = hitControlPoint(rectangleControlPoints(element), screen, project, tolerance);
         if (cp) return { kind: "handle", controlPoint: cp };
-        if (hitBody(element, screen, lngLat, project, tolerancePx)) return { kind: "body" };
+        if (hitBody(element, screen, lngLat, project, tolerance)) return { kind: "body" };
         return { kind: "none" };
     },
 

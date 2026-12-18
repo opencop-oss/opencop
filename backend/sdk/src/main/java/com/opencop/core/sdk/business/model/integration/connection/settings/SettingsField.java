@@ -4,6 +4,7 @@
 package com.opencop.core.sdk.business.model.integration.connection.settings;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -73,11 +74,26 @@ public sealed interface SettingsField {
     }
   }
 
-  record BooleanField(String name, String label, Boolean defaultValue) implements SettingsField {
+  /**
+   * A switch. {@code controls} names the fields of the same section it turns on: while the switch
+   * is off they have no effect, so a client disables them. Its section checks that each one is a
+   * declared, non-BOOLEAN field.
+   */
+  record BooleanField(String name, String label, Boolean defaultValue, List<String> controls)
+      implements SettingsField {
 
     public BooleanField {
       requireIdentity(name, label);
       Objects.requireNonNull(defaultValue, "defaultValue");
+      controls = List.copyOf(Objects.requireNonNull(controls, "controls"));
+      if (new HashSet<>(controls).size() != controls.size()) {
+        throw new IllegalArgumentException("Duplicate controlled field for switch " + name);
+      }
+    }
+
+    /** A switch that controls no other field. */
+    public BooleanField(String name, String label, Boolean defaultValue) {
+      this(name, label, defaultValue, List.of());
     }
 
     @Override

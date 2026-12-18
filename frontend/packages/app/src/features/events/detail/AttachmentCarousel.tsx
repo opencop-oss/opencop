@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Box, Carousel, Dialog, Flex, IconButton, Image } from "@chakra-ui/react";
-import type { EventAttachment } from "@opencop/api";
+import type { ReadyAttachment } from "@opencop/api";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { FaCamera, FaChevronLeft, FaChevronRight, FaTimes } from "react-icons/fa";
-import { BaseDialog, DialogHeader, FileTypeIcon } from "@opencop/ui";
+import { BaseDialog, OcDialogHeader, FileTypeIcon } from "@opencop/ui";
 import { CarouselSlide } from "./CarouselSlide";
 import { truncate } from "lodash";
 import { getThumbnailUrl, isCameraFeed, urlAttachmentTitle } from "./attachment.util";
 
 interface AttachmentCarouselProps {
-    attachments: EventAttachment[];
+    attachments: ReadyAttachment[];
     sourceId: string;
     objectId: string;
     startIndex: number;
@@ -41,10 +41,10 @@ export function AttachmentCarousel({
 
     return (
         <BaseDialog open={isOpen} onClose={onClose} size="xl">
-            <DialogHeader title={title} />
+            <OcDialogHeader title={title} />
             <Dialog.CloseTrigger asChild>
                 <IconButton
-                    aria-label={t("common.close")}
+                    aria-label={t("common:close")}
                     variant="ghost"
                     size="sm"
                     position="absolute"
@@ -68,7 +68,7 @@ export function AttachmentCarousel({
                                 size="xs"
                                 variant="outline"
                                 flexShrink={0}
-                                aria-label={t("common.previous")}
+                                aria-label={t("common:previous")}
                             >
                                 <FaChevronLeft />
                             </IconButton>
@@ -97,7 +97,7 @@ export function AttachmentCarousel({
                                 size="xs"
                                 variant="outline"
                                 flexShrink={0}
-                                aria-label={t("common.next")}
+                                aria-label={t("common:next")}
                             >
                                 <FaChevronRight />
                             </IconButton>
@@ -143,7 +143,7 @@ export function AttachmentCarousel({
     );
 }
 
-function AttachmentThumbnailStrip({ attachment }: { attachment: EventAttachment }) {
+function AttachmentThumbnailStrip({ attachment }: { attachment: ReadyAttachment }) {
     const isUrl = attachment.kind === "URL";
     const showCameraIcon = isUrl && isCameraFeed(attachment.record.streamKind);
     const thumbnail = isUrl ? null : getThumbnailUrl(attachment);

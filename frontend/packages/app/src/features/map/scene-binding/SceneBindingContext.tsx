@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, use, useEffect, useMemo, type PropsWithChildren } from "react";
+import { useAppHost } from "~/features/contributions/HostContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { useScene } from "@opencop/scene";
 import { _useIngestContext } from "@opencop/ingest";
+import { useHiddenObjectGroups } from "~/features/filters/HiddenObjectGroupsContext";
 import { RenderSink } from "./RenderSink";
 import { ElementPipeline } from "./elements/ElementPipeline";
-import {
-    getElementMappers,
-    subscribeElementMappers,
-} from "~/features/contributions/element-mapper-registry";
-import { getTool } from "~/features/contributions/tool-registry";
+import { getElementMappers } from "~/features/contributions/element-mapper-registry";
+import { usePipelineEntries, type PipelineEntry } from "~/features/contributions/pipeline-registry";
 import { useHistoricalDataManager } from "~/features/historical/data-plane/HistoricalDataContext";
+import { mountContributedPipeline, pipelineSink } from "./contributed-pipeline";
 import { SessionPipeline } from "./session/SessionPipeline";
 import { createSessionStore } from "./session/SessionStore";
+import { useInteractionRuntime } from "~/features/map/interaction-runtime/RuntimeContext";
 
 export type SceneBindingContextValue = {
     /** The render state every pipeline reads. */
@@ -29,9 +30,14 @@ const SceneBindingContext = createContext<SceneBindingContextValue | null>(null)
 export function SceneBindingProvider({ children }: PropsWithChildren) {
     const client = useQueryClient();
     const { store } = _useIngestContext();
+    const hidden = useHiddenObjectGroups();
     const { scene } = useScene();
     const historical = useHistoricalDataManager();
-    const sink = useMemo(() => new RenderSink(client), [client]);
+    const interaction = useInteractionRuntime();
+    const sink = useMemo(
+        () => new RenderSink(client, interaction, hidden ?? undefined),
+        [client, interaction, hidden],
+    );
     useEffect(() => sink.setHistorical(historical), [sink, historical]);
     const elements = useMemo(
         () => new ElementPipeline({ store, scene, sink }),
@@ -49,31 +55,33 @@ export function useSceneBinding(): SceneBindingContextValue {
     return ctx;
 }
 
-/** Draws the running interaction session's non-element product through the scene while mounted. */
+/** Draws the running interaction session's construction path through the scene while mounted. */
 export function useInitializeSessionPipeline(): void {
     const { scene } = useScene();
-    const { sink } = useSceneBinding();
+    const host = useAppHost();
+    const interaction = useInteractionRuntime();
 
     useEffect(() => {
-        const store = createSessionStore(getTool);
+        const store = createSessionStore(interaction, host.registries.tools.get);
         const disconnect = store.connect();
-        const pipeline = new SessionPipeline({ scene, store, sink });
+        const pipeline = new SessionPipeline({ scene, store });
         pipeline.initialize();
         return () => {
             pipeline.dispose();
             disconnect();
         };
-    }, [scene, sink]);
+    }, [host, interaction, scene]);
 }
 
 /** Draws the element store through the scene while mounted, with every registered mapper. */
 export function useInitializeElementPipeline(): void {
     const { elements } = useSceneBinding();
+    const host = useAppHost();
 
     useEffect(() => {
         const removals = new Map<object, () => void>();
         const syncContributed = () => {
-            const current = new Set(getElementMappers());
+            const current = new Set(getElementMappers(host));
             for (const [mapper, remove] of removals) {
                 if (current.has(mapper as never)) continue;
                 remove();
@@ -84,7 +92,7 @@ export function useInitializeElementPipeline(): void {
             }
         };
         syncContributed();
-        const unsubscribe = subscribeElementMappers(syncContributed);
+        const unsubscribe = host.registries.elementMappers.subscribe(syncContributed);
 
         elements.initialize();
         return () => {
@@ -92,5 +100,45 @@ export function useInitializeElementPipeline(): void {
             for (const remove of removals.values()) remove();
             elements.dispose();
         };
-    }, [elements]);
+    }, [elements, host]);
+}
+
+/** Creates one registered pipeline on the scene while rendered; disposes it, and erases what it drew, after. */
+function ContributedPipelineMount({ entry }: { entry: PipelineEntry }) {
+    const { scene } = useScene();
+    const host = useAppHost();
+    const { sink } = useSceneBinding();
+    const interaction = useInteractionRuntime();
+    useEffect(
+        () =>
+            mountContributedPipeline(
+                interaction,
+                scene,
+                pipelineSink(sink),
+                entry.pipeline,
+                host.registries.tools.get,
+                (error) =>
+                    host.registries.containment.reportContributionFailure(
+                        {
+                            owner: entry,
+                            contribution: `pipeline/${entry.pipeline.id}`,
+                            phase: "scene",
+                        },
+                        error,
+                    ),
+            ),
+        [host, interaction, scene, sink, entry],
+    );
+    return null;
+}
+
+/**
+ * Runs every registered pipeline while rendered: one registered later is created then,
+ * and one removed is disposed and what it drew erased. Live or historical is each
+ * pipeline's own concern.
+ */
+export function ContributedPipelines() {
+    return usePipelineEntries().map((entry) => (
+        <ContributedPipelineMount key={`${entry.ownerId}/${entry.pipeline.id}`} entry={entry} />
+    ));
 }

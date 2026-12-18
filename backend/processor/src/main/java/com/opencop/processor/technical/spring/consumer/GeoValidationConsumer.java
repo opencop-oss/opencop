@@ -42,7 +42,10 @@ public class GeoValidationConsumer {
     log.debug("Consuming validation batch: count={}", records.size());
 
     try {
-      usecase.validate(records.stream().map(GeoValidationConsumer::envelope).toList());
+      ReadableGeoRecords.handOn(
+          records,
+          readable ->
+              usecase.validate(readable.stream().map(GeoValidationConsumer::envelope).toList()));
       log.info(
           "Validation batch processed successfully: count={}, durationMs={}",
           records.size(),
@@ -58,7 +61,8 @@ public class GeoValidationConsumer {
     }
   }
 
-  private static EventEnvelope<Feature> envelope(ConsumerRecord<String, Feature> record) {
-    return new EventEnvelope<>(record.value(), ProvenanceHeaders.forward(record.headers()));
+  private static EventEnvelope<Feature> envelope(ConsumerRecord<String, Feature> consumerRecord) {
+    return new EventEnvelope<>(
+        consumerRecord.value(), ProvenanceHeaders.forward(consumerRecord.headers()));
   }
 }

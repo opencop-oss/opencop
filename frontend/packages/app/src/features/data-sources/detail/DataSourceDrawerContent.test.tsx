@@ -14,7 +14,7 @@ import {
     waitFor,
     within,
 } from "~/test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { integrationQueries } from "../integrations.queries";
 import { DataSourceDrawerContent } from "./DataSourceDrawerContent";
 
@@ -43,6 +43,63 @@ const MAPPER_NAMES = new Map([
 ]);
 
 describe("DataSourceDrawerContent", () => {
+    beforeEach(() => {
+        server.use(
+            http.get(`${API_BASE}/integrations/:id/versions/:version/connection/settings`, () =>
+                HttpResponse.json({ sections: [] }),
+            ),
+        );
+    });
+
+    it("lists Settings under History for an integration that declares settings", async () => {
+        server.use(
+            http.get(`${API_BASE}/integrations`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/integrations/tak/versions/1/connection/settings`, () =>
+                HttpResponse.json({
+                    sections: [
+                        {
+                            name: "presence",
+                            label: "Presence",
+                            fields: [
+                                {
+                                    name: "callsign",
+                                    label: "Callsign",
+                                    kind: "TEXT",
+                                    default: "COP",
+                                    maxLength: 9,
+                                },
+                            ],
+                        },
+                    ],
+                }),
+            ),
+        );
+        const tabNames = async () => {
+            await screen.findByRole("tab", { name: "Settings" });
+            return screen.getAllByRole("tab").map((tab) => tab.textContent);
+        };
+
+        render(
+            <SideDrawer open onClose={() => {}}>
+                <DataSourceDrawerContent
+                    dataSource={{
+                        id: "admin-source",
+                        name: "TAK server",
+                        state: "CONNECTED",
+                        access: "R",
+                        transportType: "TCP",
+                        defaultVisible: true,
+                        integration: { integrationId: "tak", schemaVersion: 1 },
+                    }}
+                    onOpenModal={() => {}}
+                    mapperNames={new Map()}
+                />
+            </SideDrawer>,
+        );
+
+        expect((await tabNames()).at(-1)).toBe("Settings");
+    });
+
     it("resolves protocol, access and mapper, proving write support from the setup", async () => {
         let detailRequests = 0;
         server.use(
@@ -82,12 +139,52 @@ describe("DataSourceDrawerContent", () => {
         expect(within(drawer).queryByRole("alert")).not.toBeInTheDocument();
         await waitFor(() => expect(detailRequests).toBe(0));
 
+        // Editing happens in place; with no integration on record, access stays as it reads.
         await user.click(within(drawer).getByRole("button", { name: "Edit Data Source" }));
-        const write = within(drawer).getByRole("radio", { name: "Write" });
-        expect(write).toBeChecked();
-        expect(write).toBeEnabled();
-        expect(within(drawer).getByRole("radio", { name: "Read" })).toBeDisabled();
-        expect(within(drawer).getByRole("radio", { name: "Read & Write" })).toBeDisabled();
+        expect(within(drawer).getByRole("textbox", { name: "Name" })).toHaveValue(
+            "Admin TCP source",
+        );
+        expect(within(drawer).queryByRole("combobox", { name: "Access Mode" })).toBeNull();
+        expect(within(drawer).getByRole("link", { name: "Egress COT" })).toBeVisible();
+        expect(within(drawer).getByRole("button", { name: "Save" })).toBeDisabled();
+    });
+
+    it("edits the Overview, with its Save and Cancel, from whatever section is open", async () => {
+        server.use(
+            http.get(`${API_BASE}/sources/:sourceId/users`, () => HttpResponse.json([])),
+            http.get(`${API_BASE}/users/search`, () =>
+                HttpResponse.json({
+                    content: [],
+                    page: 0,
+                    size: 25,
+                    totalElements: 0,
+                    totalPages: 0,
+                }),
+            ),
+        );
+        const user = userEvent.setup();
+        render(
+            <SideDrawer open onClose={() => {}}>
+                <DataSourceDrawerContent
+                    dataSource={SOURCE}
+                    onOpenModal={() => {}}
+                    mapperNames={MAPPER_NAMES}
+                />
+            </SideDrawer>,
+        );
+
+        const drawer = await screen.findByRole("dialog");
+        await user.click(within(drawer).getByRole("tab", { name: "Users" }));
+        await user.click(within(drawer).getByRole("button", { name: "Edit Data Source" }));
+
+        expect(within(drawer).getByRole("textbox", { name: "Name" })).toBeVisible();
+        expect(within(drawer).getByRole("button", { name: "Save" })).toBeVisible();
+        await user.click(within(drawer).getByRole("button", { name: "Cancel" }));
+        expect(within(drawer).queryByRole("textbox", { name: "Name" })).toBeNull();
+        expect(within(drawer).getByRole("tab", { name: "Users" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
     });
 
     it("shows both mappers of a Read & Write source, each labelled by direction", async () => {
@@ -121,12 +218,9 @@ describe("DataSourceDrawerContent", () => {
         expect(within(drawer).getByRole("link", { name: "Egress COT" })).toBeVisible();
 
         await user.click(within(drawer).getByRole("button", { name: "Edit Data Source" }));
-        expect(within(drawer).getByRole("textbox", { name: "Mapper" })).toHaveValue(
-            "Read-only Mapper",
-        );
-        expect(within(drawer).getByRole("textbox", { name: "Egress Mapper" })).toHaveValue(
-            "Egress COT",
-        );
+        expect(within(drawer).getByRole("link", { name: "Read-only Mapper" })).toBeVisible();
+        expect(within(drawer).getByRole("link", { name: "Egress COT" })).toBeVisible();
+        expect(within(drawer).queryByRole("combobox", { name: "Mapper" })).toBeNull();
     });
 
     it("renders audit rows with createdBy/updatedBy resolved to usernames", async () => {
@@ -157,6 +251,10 @@ describe("DataSourceDrawerContent", () => {
         );
 
         const drawer = await screen.findByRole("dialog");
+        // Activity starts folded, and opens on its heading.
+        const activity = within(drawer).getByRole("button", { name: "Activity" });
+        expect(activity).toHaveAttribute("aria-expanded", "false");
+        await userEvent.setup().click(activity);
         // The raw ids render first, then flip to usernames once the lookups resolve.
         expect(await within(drawer).findByText("jsmith")).toBeVisible();
         expect(within(drawer).getByText("rlee")).toBeVisible();

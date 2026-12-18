@@ -7,7 +7,7 @@ import { useState } from "react";
 
 const MIN_SPIN_MS = 1000;
 import { useTranslation } from "react-i18next";
-import { Tooltip } from "../overlays/Tooltip.tsx";
+import { OcTooltip } from "../overlays/OcTooltip.tsx";
 
 interface RefreshButtonProps {
     onRefresh: () => Promise<unknown>;
@@ -31,7 +31,7 @@ export function RefreshButton({
     showLabel,
 }: RefreshButtonProps) {
     const { t } = useTranslation();
-    const resolvedTooltip = tooltip ?? t("common.refresh");
+    const resolvedTooltip = tooltip ?? t("common:refresh");
     const [spinning, setSpinning] = useState(false);
 
     const isRefreshing = spinning || (externalRefreshing ?? false);
@@ -67,7 +67,7 @@ export function RefreshButton({
     }
 
     return (
-        <Tooltip content={resolvedTooltip}>
+        <OcTooltip content={resolvedTooltip}>
             <IconButton
                 aria-label={resolvedTooltip}
                 onClick={handleClick}
@@ -79,6 +79,6 @@ export function RefreshButton({
             >
                 {icon}
             </IconButton>
-        </Tooltip>
+        </OcTooltip>
     );
 }

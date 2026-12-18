@@ -20,6 +20,13 @@ export const tokens = defineTokens({
         "8xl": { value: "6rem" }, // 96px
         "9xl": { value: "8rem" }, // 128px
     },
+    // Map-panel control heights: `panel` for form fields, `row` for controls inside a setting row.
+    sizes: {
+        control: {
+            panel: { value: "26px" },
+            row: { value: "24px" },
+        },
+    },
     radii: {
         none: { value: "0" },
         sm: { value: "0" },

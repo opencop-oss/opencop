@@ -1,0 +1,34 @@
+{
+    // Declarations for the packages published to plugin authors (scripts/package-build).
+    // The app's compiler settings, emitting .d.ts only, over the published packages' source.
+    "extends": "./tsconfig.app.json",
+    "compilerOptions": {
+        "noEmit": false,
+        "declaration": true,
+        "emitDeclarationOnly": true,
+        "rootDir": ".",
+        "outDir": "./dist/package-types",
+        "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.publish.tsbuildinfo"
+    },
+    "include": [
+        "packages/api/src",
+        "packages/contributions/src",
+        "packages/elements/src",
+        "packages/layers/src",
+        "packages/mil-std-core/src",
+        "packages/plugin-sdk/src",
+        "packages/scene/src",
+        "packages/tools/src",
+        "packages/ui/src",
+        "packages/utils/src",
+        "vite-env.d.ts"
+    ],
+    "exclude": [
+        "packages/**/*.test.ts",
+        "packages/**/*.test.tsx",
+        "packages/**/*.browser.test.ts",
+        "packages/**/__contract__/**",
+        "packages/plugin-sdk/src/check/**",
+        "packages/plugin-sdk/src/check-plugin/**"
+    ]
+}

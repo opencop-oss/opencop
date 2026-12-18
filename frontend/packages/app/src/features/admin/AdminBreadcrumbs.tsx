@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { Link } from "@chakra-ui/react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink, useLocation } from "react-router";
-import { Breadcrumbs, type BreadcrumbItem } from "@opencop/ui";
+import { Breadcrumbs, type OcBreadcrumbItem } from "@opencop/ui";
 
 const SEGMENT_LABELS = {
     users: "adminNav.users",
@@ -15,6 +15,7 @@ const SEGMENT_LABELS = {
     imagery: "adminNav.imagery",
     banners: "adminNav.banners",
     "runtime-features": "adminNav.runtimeFeatures",
+    license: "adminNav.license",
 } as const;
 
 type AdminSegment = keyof typeof SEGMENT_LABELS;
@@ -47,7 +48,7 @@ export function AdminBreadcrumbs() {
     const segments = pathname.split("/").filter(Boolean);
     const sectionSegment = segments[1] ?? null;
 
-    const items: BreadcrumbItem[] = [{ label: t("adminPanel.title") }];
+    const items: OcBreadcrumbItem[] = [{ label: t("adminPanel.title") }];
 
     if (sectionSegment) {
         items[0].href = "/admin";

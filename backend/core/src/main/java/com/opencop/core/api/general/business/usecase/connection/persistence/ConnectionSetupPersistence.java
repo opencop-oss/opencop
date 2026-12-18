@@ -11,10 +11,9 @@ import com.opencop.core.api.general.business.orchestrator.ConnectorRestart.Resta
 import com.opencop.core.api.general.business.policy.ResourceLifecyclePolicy;
 import com.opencop.core.api.general.business.policy.connection.ConnectionSetupReplacementPolicy;
 import com.opencop.core.api.general.business.policy.connection.ListenPortExclusivityPolicy;
-import com.opencop.core.api.general.business.usecase.connection.extension.ExtensionSecretEntries;
+import com.opencop.core.api.general.business.usecase.connection.facility.ConnectionFacilities;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionIntegrationSettingsGateway;
 import com.opencop.core.api.general.ports.gateway.connection.ConnectionMetadataGateway;
-import com.opencop.core.api.general.ports.gateway.connection.extension.ConnectionRecordGateway;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceListenPortConflictException;
 import com.opencop.core.api.general.ports.gateway.repository.DataSourceRepository;
 import com.opencop.core.sdk.business.model.integration.IntegrationConnectionSchemaReference;
@@ -36,8 +35,10 @@ import org.springframework.stereotype.Component;
  * change could have broken since it was resolved. Should that transaction, or the read before it,
  * fail, the setup's own material is compensated as on creation, and the replaced setup stays
  * untouched. Once it commits, an enabled connection restarts on it, and the secrets only the
- * replaced setup read are deleted, as are the secret entries of the extensions of an integration
- * the connection leaves.
+ * replaced setup read are deleted. A move to another integration is refused while one of the
+ * connection's facilities keeps what must stay with the integration it leaves; otherwise each
+ * facility lets go of the left integration's share, in the transaction where it can be undone with
+ * it, and once it commits where it cannot.
  */
 @Component
 public class ConnectionSetupPersistence {
@@ -48,10 +49,9 @@ public class ConnectionSetupPersistence {
   private final DataSourceRepository dataSources;
   private final ConnectionSetupRechecks rechecks;
   private final ConnectionIntegrationSettingsGateway settingsGateway;
-  private final ConnectionRecordGateway records;
+  private final ConnectionFacilities facilities;
   private final ConnectorRestart connectorRestart;
   private final ConnectionStore connectionStore;
-  private final ExtensionSecretEntries extensionSecretEntries;
   private final CompensatedTransaction transaction;
 
   public ConnectionSetupPersistence(
@@ -59,19 +59,17 @@ public class ConnectionSetupPersistence {
       DataSourceRepository dataSources,
       ConnectionSetupRechecks rechecks,
       ConnectionIntegrationSettingsGateway settingsGateway,
-      ConnectionRecordGateway records,
+      ConnectionFacilities facilities,
       ConnectorRestart connectorRestart,
       ConnectionStore connectionStore,
-      ExtensionSecretEntries extensionSecretEntries,
       CompensatedTransaction transaction) {
     this.connections = connections;
     this.dataSources = dataSources;
     this.rechecks = rechecks;
     this.settingsGateway = settingsGateway;
-    this.records = records;
+    this.facilities = facilities;
     this.connectorRestart = connectorRestart;
     this.connectionStore = connectionStore;
-    this.extensionSecretEntries = extensionSecretEntries;
     this.transaction = transaction;
   }
 
@@ -118,7 +116,7 @@ public class ConnectionSetupPersistence {
     deleteRetired(sourceId, replaced.retiredRefs());
     replaced
         .leftSchema()
-        .ifPresent(schema -> extensionSecretEntries.retire(sourceId, schema.integrationId()));
+        .ifPresent(schema -> facilities.afterIntegrationLeft(sourceId, schema.integrationId()));
   }
 
   /**
@@ -150,8 +148,15 @@ public class ConnectionSetupPersistence {
     // retired are those of the setup this one replaces.
     var previous = lockedSource(sourceId);
     rechecks.recheck(sourceId, setup.integration(), setup.access(), setup.spec());
-    ConnectionSetupReplacementPolicy.assertRecordsKept(
-        locked.integration(), setup.integration(), records.existsFor(sourceId));
+    var leavesIntegration =
+        ConnectionSetupReplacementPolicy.changesIntegration(
+            locked.integration(), setup.integration());
+    if (leavesIntegration) {
+      facilities.assertIntegrationChangeAllowed(sourceId);
+      // Before the setup binds the connection to the new integration, which what the left one
+      // kept, such as its tasks, must not outlive.
+      facilities.onIntegrationLeft(sourceId, locked.integration().integrationId());
+    }
     // The setup's settings replace the stored ones whole. Those name the integration they were
     // validated against, so they go before the setup can bind the connection to another one.
     settingsGateway.delete(sourceId);
@@ -168,8 +173,7 @@ public class ConnectionSetupPersistence {
             ? Optional.of(connectorRestart.request(sourceId, baseline, previous.assignedInstance()))
             : Optional.<PendingRestart>empty();
     var leftSchema =
-        ConnectionSetupReplacementPolicy.changesIntegration(
-                locked.integration(), setup.integration())
+        leavesIntegration
             ? Optional.of(locked.integration())
             : Optional.<IntegrationConnectionSchemaReference>empty();
     return new Replaced(
@@ -212,8 +216,8 @@ public class ConnectionSetupPersistence {
    *
    * @param restart the restart an enabled connection takes the setup up with
    * @param retiredRefs the secrets only the replaced setup read
-   * @param leftSchema the schema of an integration the connection leaves, whose extensions' secret
-   *     entries no extension reads again
+   * @param leftSchema the schema of an integration the connection leaves, whose share of each
+   *     facility goes once the move commits
    */
   private record Replaced(
       Optional<PendingRestart> restart,
